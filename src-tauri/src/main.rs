@@ -89,7 +89,7 @@ struct Endpoint {
 }
 #[tauri::command]
 fn connection(endpoint: State<Endpoint>, store: State<Arc<Service>>) -> serde_json::Value {
-    serde_json::json!({"mac":cfg!(target_os="macos"),"version":env!("CARGO_PKG_VERSION"),"url":format!("http://{}/mcp",endpoint.address),"error":endpoint.error,"running":endpoint.task.as_ref().is_some_and(|t|!t.is_finished()),"reviews":store.reviews().ok()})
+    serde_json::json!({"smoke":cfg!(debug_assertions) && std::env::var_os("DOCKETD_TEST_DIR").is_some(),"mac":cfg!(target_os="macos"),"version":env!("CARGO_PKG_VERSION"),"url":format!("http://{}/mcp",endpoint.address),"error":endpoint.error,"running":endpoint.task.as_ref().is_some_and(|t|!t.is_finished()),"reviews":store.reviews().ok()})
 }
 #[tauri::command]
 fn set_appearance(app: AppHandle, mode: &str) {

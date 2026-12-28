@@ -1,4 +1,13 @@
 import {
+  Drafts,
+  changesFrom,
+  editFields,
+  mergeChanges,
+  type Fields,
+  type LeaveReason,
+} from "./drafts.js";
+import { confirmDraft, confirmLeaving, showDrafts } from "./draft-ui.js";
+import {
   setupPeople,
   identityActive,
   identityLabel,
@@ -187,9 +196,17 @@ function applyAppearance() {
     mode === "system" ? (systemTheme.matches ? "dark" : "light") : mode;
   void invoke("set_appearance", { mode });
 }
-field("appearance").value = localStorage.getItem("appearance") || "system";
+try {
+  field("appearance").value = localStorage.getItem("appearance") || "system";
+} catch {
+  field("appearance").value = "system";
+}
 el("appearance").onchange = () => {
-  localStorage.setItem("appearance", val("appearance"));
+  try {
+    localStorage.setItem("appearance", val("appearance"));
+  } catch {
+    message("Appearance will reset at restart.");
+  }
   applyAppearance();
 };
 systemTheme.addEventListener("change", applyAppearance);
@@ -708,14 +725,90 @@ let page = 0,
   detailGeneration = 0;
 // Follow a linked ticket without losing the current query, project or page.
 const linkTrail: string[] = [];
-const drafts = new Map<string, string[]>();
-function saveDraft() {
-  if (el("comment"))
-    drafts.set(
-      el("comment").dataset.ticket!,
-      ["comment", "sources", "kind"].map(val),
+// The webview may initialize before we know whether this is a disposable
+// smoke session. Default to memory and never open persistent drafts for smoke.
+let drafts = new Drafts("local");
+let draftsReady = false;
+function loadDrafts(smoke: boolean) {
+  if (draftsReady) return;
+  draftsReady = true;
+  if (smoke === false) {
+    try {
+      const stored = new Drafts("local", window.localStorage);
+      for (const d of drafts.all)
+        stored.put(d.kind, d.id, d.revision, d.fields);
+      drafts = stored;
+    } catch {
+      /* Restricted webviews keep a memory-only store. */
+    }
+  }
+  draftStatus();
+}
+function draftStatus() {
+  const button = el("drafts");
+  const count = drafts.all.length;
+  const warn = drafts.temporary && button.dataset.temporary !== "true";
+  button.hidden = !count;
+  button.dataset.temporary = String(drafts.temporary);
+  button.textContent = "Drafts · " + count + (drafts.temporary ? " !" : "");
+  button.title = drafts.temporary
+    ? "Some drafts are only in memory"
+    : "Resume local drafts";
+  if (warn)
+    message(
+      "Sensitive text or unavailable storage. Some drafts will only last until you quit.",
     );
 }
+
+export function guardDraftsBeforeLeaving(reason: LeaveReason) {
+  return drafts.guard(reason, confirmLeaving);
+}
+
+el("drafts").onclick = () =>
+  showDrafts(
+    drafts,
+    async (draft) => {
+      if (draft.kind === "edit") {
+        edit(
+          draft.id
+            ? (await run("get_ticket", { id: draft.id })).ticket
+            : undefined,
+        );
+      } else {
+        if (selected && draft.id !== selected) linkTrail.push(selected);
+        selected = draft.id;
+        await refresh();
+        if (selected === draft.id) el("comment")?.focus();
+      }
+    },
+    (draft) => {
+      drafts.remove(draft.kind, draft.id, draft.requestId);
+      draftStatus();
+      if (
+        draft.kind === "note" &&
+        el("comment")?.dataset.ticket === draft.id &&
+        !drafts.get("note", draft.id)
+      ) {
+        field("comment").value = field("sources").value = "";
+        field("kind").value = "work";
+      }
+    },
+  );
+
+let switching: Promise<boolean> | undefined;
+async function leaveComment(id: string) {
+  if (!drafts.get("note", id)) return true;
+  if (!switching)
+    switching = confirmDraft(
+      "Leave your draft on " + id + "?",
+      "Return to this ticket or use Drafts to finish the note.",
+      "Keep draft and switch",
+    ).finally(() => {
+      switching = undefined;
+    });
+  return switching;
+}
+
 function date(s: string) {
   return new Date(s).toLocaleString();
 }
@@ -740,6 +833,15 @@ async function refresh(reset = false) {
   }
   if (!linkTrail.length && !hits.slice(0, 25).some((h) => h.id === selected))
     selected = hits[0]?.id || "";
+  const previous = el("comment")?.dataset.ticket;
+  if (previous && previous !== selected && drafts.get("note", previous)) {
+    const leave = await leaveComment(previous);
+    if (gen !== generation) return;
+    if (!leave) {
+      selected = previous;
+      linkTrail.length = 0;
+    }
+  }
   el("prev").toggleAttribute("disabled", page === 0);
   el("next").toggleAttribute("disabled", hits.length <= 25);
   el("page").textContent = "Page " + (page + 1);
@@ -1077,7 +1179,7 @@ async function show() {
     id = selected,
     root = el("detail");
   if (!id) {
-    saveDraft();
+    delete root.dataset.ticket;
     if ((el("project") as HTMLSelectElement).options.length === 1) {
       root.replaceChildren(
         node("h2", "Create your first project"),
@@ -1098,7 +1200,6 @@ async function show() {
   const focused = document.activeElement as HTMLTextAreaElement | null;
   const selection = focused?.selectionStart;
   const scroll = root.dataset.ticket === id ? root.scrollTop : 0;
-  saveDraft();
   root.dataset.ticket = id;
   const heading = node("div", "", "row ticket-heading");
   const project = node("div");
@@ -1154,36 +1255,69 @@ async function show() {
       ? ticketBody(t.description)
       : node("p", "No description"),
   );
-  const draft = drafts.get(id) || ["", "", "work"];
+  const draft = drafts.get("note", id);
   const comment = node("textarea");
   comment.id = "comment";
   comment.dataset.ticket = id;
   comment.placeholder = "Add a comment or research finding…";
-  comment.value = draft[0];
+  comment.value = draft?.fields.comment ?? "";
   comment.rows = 3;
   const sources = node("input");
   sources.id = "sources";
   sources.placeholder = "Source URLs · space separated (optional)";
-  sources.value = draft[1];
+  sources.value = draft?.fields.sources ?? "";
   const kind = node("select");
   kind.id = "kind";
+  let noteRevision = draft?.revision ?? t.revision;
+  function captureNote() {
+    const fields = {
+      comment: comment.value,
+      kind: kind.value,
+      sources: sources.value,
+    };
+    if (!fields.comment && !fields.sources) {
+      drafts.remove("note", id);
+      noteRevision = t.revision;
+    } else drafts.put("note", id, noteRevision, fields);
+    draftStatus();
+  }
+  comment.oninput = sources.oninput = kind.onchange = captureNote;
   const row = node("footer");
   row.append(
     kind,
     action(
       "Add note",
       async () => {
+        captureNote();
+        const pending = drafts.get("note", id);
+        if (!pending || !comment.value.trim()) {
+          message("Enter a note before submitting.");
+          return;
+        }
+        if (
+          kind.value === "review" &&
+          pending.revision !== t.revision &&
+          !(await confirmDraft(
+            "Review a newer revision?",
+            "This ticket changed while you were writing. Check revision " +
+              t.revision +
+              " before posting.",
+            "Post review note",
+          ))
+        )
+          return;
         await run("add_note", {
           id,
-          text: comment.value,
-          kind: kind.value,
-          urls: sources.value.split(/\s+/).filter(Boolean),
-          request_id: crypto.randomUUID(),
+          text: pending.fields.comment,
+          kind: pending.fields.kind,
+          urls: pending.fields.sources?.split(/\s+/).filter(Boolean),
+          request_id: pending.requestId,
         });
-        drafts.delete(id);
-        if (selected === id) {
-          field("comment").value = "";
-          field("sources").value = "";
+        // Another note may have been started while the request was in flight.
+        drafts.remove("note", id, pending.requestId);
+        draftStatus();
+        if (!drafts.get("note", id) && el("comment")?.dataset.ticket === id) {
+          field("comment").value = field("sources").value = "";
         }
         await refresh();
       },
@@ -1192,10 +1326,26 @@ async function show() {
   );
   root.append(node("h3", "Activity"), comment, sources, row);
   options("kind", ["work", "research", "review"]);
-  kind.value = draft[2];
+  kind.value = draft?.fields.kind ?? "work";
+  if (draft?.fields.kind === "review" && draft.revision !== t.revision)
+    root.append(
+      node(
+        "p",
+        "The ticket changed since this review began. Check the latest details before posting.",
+      ),
+    );
   if (t.status === "In review")
     row.append(
       action("Mark reviewed", async () => {
+        if (
+          drafts.get("note", id) &&
+          !(await confirmDraft(
+            "Approve with an unsent note?",
+            "Approval does not submit your draft. Add the note first or keep it for later.",
+            "Approve and keep draft",
+          ))
+        )
+          return;
         await run("review", {
           id,
           expected_revision: t.revision,
@@ -1213,8 +1363,11 @@ async function show() {
   }
   root.scrollTop = scroll;
 }
-let editing: Ticket | undefined,
-  requestId = "";
+let editing: Ticket | undefined;
+let baseFields: Fields = {};
+let editRevision = 0;
+let latest: Ticket | undefined;
+let saving = false;
 function commitVisibility() {
   el("commit").hidden =
     !editing || editing.status === "Done" || val("state") !== "Done";
@@ -1233,30 +1386,132 @@ function setPreview(show: boolean) {
     preview.append(ticketBody(val("description") || "Nothing to preview."));
 }
 el("togglePreview").onclick = () => setPreview(el("preview").hidden);
-function edit(t?: Ticket) {
+const editor = dialog("editor");
+function editable(t?: Ticket): Fields {
+  return {
+    prefix: t?.project ?? val("project"),
+    title: t?.title ?? "",
+    description: t?.description ?? "",
+    state: t?.status ?? "Backlog",
+    priority: t?.priority ?? "Normal",
+    assignee: t?.assignee_id ?? "",
+    labels: t?.labels.join(", ") ?? "",
+    targetVersion: t?.target_version ?? "",
+    repo: "",
+    hash: "",
+    branch: "",
+  };
+}
+function fillEditor(values: Fields) {
   setPreview(false);
+  populateAssignees(values.assignee ?? "");
+  for (const key of editFields) field(key).value = values[key] ?? "";
+  commitVisibility();
+}
+function editChanges() {
+  const values = Object.fromEntries(editFields.map((key) => [key, val(key)]));
+  const changes = changesFrom(baseFields, values);
+  if (!editing && Object.keys(changes).length) changes.prefix = val("prefix");
+  return changes;
+}
+function captureEdit() {
+  const changes = editChanges();
+  const id = editing?.id ?? "";
+  if (Object.keys(changes).length)
+    drafts.put("edit", id, editRevision, changes);
+  else drafts.remove("edit", id);
+  draftStatus();
+}
+el("edit").oninput = captureEdit;
+el("edit").onchange = captureEdit;
+function compare(ticket: Ticket) {
+  if (ticket.revision <= (latest?.revision ?? editRevision)) return;
+  latest = ticket;
+  el("conflict").hidden = false;
+  el("conflictMessage").textContent =
+    "This draft started on revision " +
+    editRevision +
+    ". Revision " +
+    ticket.revision +
+    " is newer. Compare before keeping your edited fields. Other fields will use the latest values.";
+  el("latestValues").textContent = [
+    ticket.title,
+    ticket.status + " · " + ticket.priority,
+    "Assignee · " + person(ticket.assignee_id),
+    "Target · " + (ticket.target_version || "Unscheduled"),
+    "Labels · " + (ticket.labels.join(", ") || "None"),
+    "",
+    ticket.description,
+  ].join("\n");
+}
+async function checkRevision() {
+  const original = editing;
+  if (!editor.open || !original || saving) return;
+  const current = await run("get_ticket", { id: original.id });
+  if (editor.open && editing === original && !saving) compare(current.ticket);
+}
+el("rebase").onclick = () => {
+  if (!latest) return;
+  const changes = editChanges();
+  editing = latest;
+  editRevision = latest.revision;
+  baseFields = editable(latest);
+  latest = undefined;
+  fillEditor(mergeChanges(baseFields, changes));
+  el("conflict").hidden = true;
+  el("draftMessage").textContent =
+    "Review the merged fields. Save ticket to submit.";
+  captureEdit();
+};
+function edit(t?: Ticket) {
   editing = t;
-  requestId = crypto.randomUUID();
+  latest = undefined;
+  const existing = drafts.get("edit", t?.id ?? "");
+  editRevision = existing?.revision ?? t?.revision ?? 0;
+  baseFields = editable(t);
+  el("conflict").hidden = true;
+  el("draftMessage").textContent = existing ? "Resumed local draft." : "";
   el("heading").textContent = t ? "Edit " + t.id : "New ticket";
   field("prefix").disabled = !!t;
   el("newProjectInline").hidden = !!t;
-  field("prefix").value = t?.project || val("project");
-  for (const key of ["title", "description"] as const)
-    field(key).value = t?.[key] || "";
-  field("state").value = t?.status || "Backlog";
-  field("priority").value = t?.priority || "Normal";
-  populateAssignees(t?.assignee_id ?? "");
-  field("labels").value = t?.labels.join(", ") || "";
-  field("targetVersion").value = t?.target_version || "";
-  void run("list_target_versions").then((versions) =>
-    options("versionChoices", versions),
-  );
-  for (const id of ["repo", "hash", "branch"]) field(id).value = "";
-  commitVisibility();
-  dialog("editor").showModal();
+  fillEditor(mergeChanges(baseFields, existing?.fields ?? {}));
+  if (t) compare(t);
+  void run("list_target_versions")
+    .then((versions) => {
+      if (editor.open && editing === t) options("versionChoices", versions);
+    })
+    .catch(() => {
+      /* A draft remains editable offline without suggestions. */
+    });
+  editor.showModal();
 }
+async function closeEditor() {
+  if (saving) return;
+  captureEdit();
+  if (
+    drafts.get("edit", editing?.id ?? "") &&
+    !(await confirmDraft(
+      "Close with unsaved changes?",
+      "Resume these changes from Drafts. You can also discard the draft there.",
+      "Keep draft and close",
+    ))
+  )
+    return;
+  editor.close();
+}
+editor.oncancel = (e) => {
+  e.preventDefault();
+  void closeEditor();
+};
 el("edit").onsubmit = async (e) => {
   e.preventDefault();
+  if (saving) return;
+  captureEdit();
+  if (latest) {
+    editor.scrollTop = 0;
+    el("rebase").focus();
+    return;
+  }
   const assignee = val("assignee");
   const unchanged = assignee === (editing?.assignee_id ?? "");
   if (!unchanged && assignee && !activeIds.has(assignee)) {
@@ -1283,18 +1538,41 @@ el("edit").onsubmit = async (e) => {
           branch: val("branch").trim() || undefined,
         }
       : undefined;
-  const result = editing
-    ? await run("update_ticket", {
-        ...data,
-        id: editing.id,
-        expected_revision: editing.revision,
-        commit,
-      })
-    : await run("create_ticket", {
-        ...data,
-        project: val("prefix"),
-        request_id: requestId,
-      });
+  const id = editing?.id ?? "";
+  const requestId = drafts.get("edit", id)?.requestId ?? crypto.randomUUID();
+  let result: Receipt;
+  saving = true;
+  el("edit").inert = true;
+  try {
+    result = editing
+      ? await run("update_ticket", {
+          ...data,
+          id: editing.id,
+          expected_revision: editRevision,
+          commit,
+        })
+      : await run("create_ticket", {
+          ...data,
+          project: val("prefix"),
+          request_id: requestId,
+        });
+  } catch (error) {
+    saving = false;
+    el("draftMessage").textContent =
+      "Could not save. Your draft is still here. " + String(error);
+    editor.scrollTop = 0;
+    try {
+      await checkRevision();
+    } catch {
+      /* The original error remains visible while offline. */
+    }
+    return;
+  } finally {
+    saving = false;
+    el("edit").inert = false;
+  }
+  drafts.remove("edit", id, requestId);
+  draftStatus();
   if (!editing) {
     linkTrail.length = 0;
     const scoped = !!val("project");
@@ -1331,9 +1609,14 @@ for (const id of quickFilters)
     clearTimeout(delay);
     delay = window.setTimeout(() => refresh(true), 130);
   };
-document
-  .querySelectorAll<HTMLButtonElement>(".close")
-  .forEach((btn) => (btn.onclick = () => btn.closest("dialog")!.close()));
+document.querySelectorAll<HTMLButtonElement>(".close").forEach(
+  (btn) =>
+    (btn.onclick = () => {
+      const owner = btn.closest("dialog")!;
+      if (owner === editor) return closeEditor();
+      owner.close();
+    }),
+);
 const login = el("login") as HTMLInputElement;
 async function loginStart(enabled?: boolean) {
   login.disabled = true;
@@ -1353,7 +1636,9 @@ el("settings").onclick = () => {
   dialog("preferences").showModal();
   connection();
 };
-el("quit").onclick = () => invoke("quit_app");
+el("quit").onclick = async () => {
+  if (await guardDraftsBeforeLeaving("quit")) await invoke("quit_app");
+};
 function newProject() {
   (el("addProject") as HTMLFormElement).reset();
   el("projectError").textContent = "";
@@ -1386,6 +1671,7 @@ el("addProject").onsubmit = async (e) => {
     dialog("projectDialog").close();
     if (dialog("editor").open) {
       field("prefix").value = prefix;
+      captureEdit();
     } else {
       clearFilters();
       field("project").value = prefix;
@@ -1410,6 +1696,7 @@ function reviewCount(n: number) {
 }
 async function connection() {
   const c = await invoke<{
+    smoke: boolean;
     url: string;
     running: boolean;
     mac: boolean;
@@ -1417,6 +1704,7 @@ async function connection() {
     error?: string;
     reviews: number;
   }>("connection");
+  loadDrafts(c.smoke);
   reviewCount(c.reviews);
   const info = el("updates");
   info.replaceChildren(node("h3", "docketd " + c.version));
@@ -1472,6 +1760,11 @@ async function start() {
       await loadViews();
       if (!restored && !identities_changed) return;
     }
+    void checkRevision().catch(() =>
+      message(
+        "Could not check the latest revision. Your edits are still here.",
+      ),
+    );
     reviewCount(e.payload.reviews);
     await projects();
     await refresh();

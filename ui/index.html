@@ -12,6 +12,7 @@
     <header>
       <strong><b aria-hidden="true"></b> docketd</strong>
       <button id="inbox">In review</button>
+      <button id="drafts" hidden aria-haspopup="dialog">Drafts</button>
       <span></span>
       <button id="settings">Settings</button>
       <button id="newProject" type="button">+ New project</button>
@@ -285,6 +286,17 @@
         </button>
       </div>
       <form id="edit">
+        <div id="conflict" hidden>
+          <p id="conflictMessage" role="alert"></p>
+          <details>
+            <summary>Compare the latest ticket</summary>
+            <pre id="latestValues"></pre>
+          </details>
+          <button type="button" id="rebase">
+            Keep my edits on the latest revision
+          </button>
+        </div>
+        <p id="draftMessage" role="status"></p>
         <label for="prefix">Project</label>
         <div class="row">
           <select id="prefix" required></select
