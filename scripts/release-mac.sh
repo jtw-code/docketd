@@ -9,7 +9,7 @@ fi
 [[ $(uname -sm) == "Darwin arm64" ]] || fail "Build on Apple Silicon."
 version=$(node -p "require('./package.json').version")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Expected a stable version."
-tag="mac-v$version"
+tag="v$version"
 repo=jtw-code/docketd
 commit=$(git rev-parse HEAD)
 check_source() {
@@ -37,6 +37,6 @@ npm run package:mac
 check_source
 if [[ ${1:-} == --draft ]]; then
   gh release create "$tag" "src-tauri/target/release/bundle/dmg/docketd-$version-arm64.dmg" \
-    --repo "$repo" --target "$commit" --draft --title "docketd $version for Apple Silicon" \
-    --notes "Personal build for Apple Silicon. Ad hoc signed without Apple notarization."
+    --repo "$repo" --target "$commit" --draft --title "docketd $version" \
+    --notes "Available for Apple Silicon. Ad hoc signed without Apple notarization."
 fi

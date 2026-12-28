@@ -4,25 +4,15 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 
-export async function codexSearch(dir, token, url, id) {
+export async function codexSearch(dir, url, id) {
   const env = {
     ...process.env,
     CODEX_HOME: mkdtempSync(join(dir, "codex-")),
-    DOCKETD_TOKEN: token,
   };
-  execFileSync(
-    "codex",
-    [
-      "mcp",
-      "add",
-      "docketd",
-      "--url",
-      url.href,
-      "--bearer-token-env-var",
-      "DOCKETD_TOKEN",
-    ],
-    { env, cwd: dir },
-  );
+  execFileSync("codex", ["mcp", "add", "docketd", "--url", url.href], {
+    env,
+    cwd: dir,
+  });
   const child = spawn("codex", ["app-server"], {
     env,
     cwd: dir,

@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:net";
+import { createServer as httpServer, request } from "node:http";
 import { once } from "node:events";
 import {
   mkdirSync,
@@ -16,7 +17,24 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 const url = new URL("http://127.0.0.1:47831/mcp");
 const dir = mkdtempSync(join(tmpdir(), "docketd-test-"));
-let child, client, token;
+let child, client;
+const proxy = httpServer((req, res) => {
+  assert.equal(req.headers.authorization, undefined);
+  const upstream = request(
+    url,
+    {
+      method: req.method,
+      headers: { ...req.headers, host: "localhost:" + proxy.address().port },
+    },
+    (reply) => {
+      res.writeHead(reply.statusCode, reply.headers);
+      reply.pipe(res);
+    },
+  );
+  upstream.on("error", () => res.destroy());
+  res.on("close", () => upstream.destroy());
+  req.pipe(upstream);
+});
 const mac = process.platform === "darwin";
 if (mac) mkdirSync(join(dir, "Library"));
 async function dockPolicy(expected) {
@@ -93,32 +111,23 @@ async function collision() {
     listener.close();
   }
 }
-async function start() {
+async function start(endpoint = url) {
   assert.equal(await fetch(url).catch(() => null), null, "Port in use");
   launch();
   for (let i = 0; i < 150; i++) {
     await sleep(100);
     if (child.exitCode !== null) throw Error("App exited");
-    if ((await fetch(url).catch(() => null))?.status === 401) break;
+    if (await fetch(url, { method: "OPTIONS" }).catch(() => null)) break;
   }
-  const first = !token;
-  if (first) await measure("No client");
-  const value = readFileSync(join(dir, "token"), "utf8");
-  if (token) assert.equal(token, value);
-  token = value;
-  const headers = { Authorization: "Bearer " + token };
+  assert.equal(existsSync(join(dir, "token")), false);
+  if (endpoint !== url) await measure("No client");
   assert.equal(
-    (
-      await fetch(url, {
-        headers: { ...headers, Origin: "https://example.org" },
-      })
-    ).status,
+    (await fetch(endpoint, { headers: { Origin: "https://example.org" } }))
+      .status,
     403,
   );
   client = new Client({ name: "docketd-smoke", version: "1" });
-  await client.connect(
-    new StreamableHTTPClientTransport(url, { requestInit: { headers } }),
-  );
+  await client.connect(new StreamableHTTPClientTransport(endpoint));
 }
 async function stop() {
   await client?.close();
@@ -140,7 +149,10 @@ async function call(name, args, fail = false) {
   return r.structuredContent;
 }
 try {
-  await start();
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  const proxyUrl = new URL("http://127.0.0.1:" + proxy.address().port + "/mcp");
+  await start(proxyUrl);
   await measure("Connected");
   await dockPolicy(1);
   const tools = (await client.listTools()).tools;
@@ -162,7 +174,7 @@ try {
   };
   await call("add_note", note);
   if (process.env.TEST_CODEX)
-    await (await import("./codex.mjs")).codexSearch(dir, token, url, id);
+    await (await import("./codex.mjs")).codexSearch(dir, proxyUrl, id);
   assert.equal(
     (await call("search_tickets", { query: "circuitbreaker" })).items[0].id,
     id,
@@ -238,8 +250,11 @@ try {
   console.log("Close-to-tray and continuing MCP service passed");
   await stop();
   await collision();
-  console.log("Hidden startup, auth, MCP workflow, restart and history passed");
+  console.log(
+    "Hidden startup, token-free proxy, direct MCP workflow, restart and history passed",
+  );
 } finally {
+  proxy.close();
   await stop();
   rmSync(dir, { recursive: true, force: true });
 }

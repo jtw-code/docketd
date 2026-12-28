@@ -48,7 +48,7 @@ Use **SQLite with rusqlite and FTS5** if the pinned NookDB Rust API cannot perfo
 
 Allow a request ID on creates and note appends so clients can retry after a dropped response without duplicating work. Record the request ID and result in the same commit. Emit a ticket-changed event to the UI after a successful write.
 
-Bind only to `127.0.0.1` on a port that stays stable across launches. Validate HTTP origins and require a local bearer token for the endpoint. Show the URL, connection status, and registration instructions in the app. Use Codex's documented environment-variable setting for the token in copied configuration examples. Test registering a real MCP client, opening a session while the window is hidden, and reconnecting after an app restart. [MCP transport rules](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) · [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+Bind only to `127.0.0.1:47831`. Keep Host and Origin checks. Support direct and proxied Streamable HTTP without credentials. Show the URL, connection status, risk of unrestricted local access and URL-only registration instructions. Track authentication for multiple users and proxy deployments separately in the docketd backlog. Test registering a real MCP client, opening a session while the window is hidden, and reconnecting after an app restart. [MCP transport rules](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) · [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
 ## Desktop experience
 
@@ -56,7 +56,7 @@ The tray menu opens the ticket window and surfaces the number of items in review
 
 ## Build and release
 
-Build and test locally on each target OS. Keep GitHub Actions disabled. Push source commits normally. The maintainer runs the release script on the build machine and explicitly uploads tested artifacts to a draft GitHub Release targeting the pushed commit. GitHub hosts the files. Tags do not trigger builds. Publish after the install and workflow checks below.
+Use one semantic version, one Git tag (`vX.Y.Z`) and one release across all supported platforms. Build every available package from the exact tagged commit. Omit unavailable platforms until tested. Build and test locally on each target OS. Keep GitHub Actions disabled. Push source commits normally. The maintainer runs the release script on the build machine and explicitly uploads tested artifacts to a draft GitHub Release targeting the pushed commit. GitHub hosts the files. Tags do not trigger builds. Publish after the install and workflow checks below.
 
 | Target | First release artifact and validation |
 |---|---|
@@ -66,7 +66,7 @@ Build and test locally on each target OS. Keep GitHub Actions disabled. Push sou
 
 ## Planned desktop updates through GitHub Releases
 
-Version 0.1.3 uses manual DMG replacement. Ship one more manually installed build with the [Tauri 2 updater](https://v2.tauri.app/plugin/updater/) and its public verification key. From that build onward, users can update from Settings without Git, GitHub CLI, an account, or a token.
+The current build uses manual DMG replacement. Ship one more manually installed build with the [Tauri 2 updater](https://v2.tauri.app/plugin/updater/) and its public verification key. From that build onward, users can update from Settings without Git, GitHub CLI, an account, or a token.
 
 ### Hosting and trust
 
@@ -85,7 +85,7 @@ Version 0.1.3 uses manual DMG replacement. Ship one more manually installed buil
 ### In-app behavior and acceptance tests
 
 - **Settings → Check for updates** performs a user-initiated check. Show current version, offered version, notes and explicit **Install and restart** and **Later** actions. Do not poll or contact GitHub while hidden. Keep archive export and manual installation available.
-- Before installing, protect unsaved edits, download and verify the update with Tauri, and display progress. On failure, keep the running app and MCP service usable. On success, finish pending writes, close the listener and storage, then relaunch. Retain the app identifier, data directory, login preference, token and `127.0.0.1:47831/mcp` address. Clients initialize a fresh session.
+- Before installing, protect unsaved edits, download and verify the update with Tauri, and display progress. On failure, keep the running app and MCP service usable. On success, finish pending writes, close the listener and storage, then relaunch. Retain the app identifier, data directory, login preference and `127.0.0.1:47831/mcp` address. Clients initialize a fresh session.
 - Test from a machine without GitHub credentials. Cover current version, newer version, cancellation, offline and missing feeds, missing platform, malformed manifest, tampered package, wrong key and interrupted download. Exercise an actual upgrade with existing projects, comments, commit references and retry records. Confirm search, menu bar behavior, start at login and MCP reconnect after restart.
 
 ## Implementation order

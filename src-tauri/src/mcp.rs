@@ -1,23 +1,16 @@
 use crate::{model::*, storage::Store};
-use axum::{
-    extract::Request,
-    http::StatusCode,
-    middleware::{self, Next},
-    response::Response,
-    Router,
-};
+use axum::Router;
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::CallToolResult,
     tool, tool_handler, tool_router,
     transport::streamable_http_server::{
-        session::local::LocalSessionManager, StreamableHttpService,
+        session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
     },
     ServerHandler,
 };
 use serde_json::json;
-use std::{fs, io::Write, path::Path, sync::Arc};
-use subtle::ConstantTimeEq;
+use std::sync::Arc;
 
 pub const ADDRESS: &str = "127.0.0.1:47831";
 #[derive(Clone)]
@@ -85,58 +78,13 @@ impl Tools {
     }
 }
 
-pub fn token(path: &Path) -> anyhow::Result<String> {
-    if path.exists() {
-        let value = fs::read_to_string(path)?;
-        anyhow::ensure!(
-            value.len() == 64 && value.bytes().all(|v| v.is_ascii_hexdigit()),
-            "Invalid token file"
-        );
-        return Ok(value);
-    }
-    let value = format!(
-        "{}{}",
-        uuid::Uuid::new_v4().simple(),
-        uuid::Uuid::new_v4().simple()
-    );
-    let mut options = fs::OpenOptions::new();
-    options.create_new(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path)?.write_all(value.as_bytes())?;
-    Ok(value)
-}
-async fn authorize(
-    req: Request,
-    next: Next,
-    expected: Arc<String>,
-) -> Result<Response, StatusCode> {
-    let headers = req.headers();
-    if headers.get("host").map(|v| v.as_bytes()) != Some(ADDRESS.as_bytes())
-        || headers
-            .get_all("origin")
-            .iter()
-            .any(|o| o != "http://127.0.0.1:47831")
-    {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    let auth = headers
-        .get("authorization")
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    if !bool::from(auth.as_bytes().ct_eq(expected.as_bytes())) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    Ok(next.run(req).await)
-}
-pub async fn start(
-    store: Arc<Store>,
-    secret: String,
-) -> anyhow::Result<tokio::task::JoinHandle<()>> {
+pub async fn start(store: Arc<Store>) -> anyhow::Result<tokio::task::JoinHandle<()>> {
     let listener = tokio::net::TcpListener::bind(ADDRESS).await?;
-    let auth = Arc::new(format!("Bearer {secret}"));
+    // Keep rmcp's loopback Host allowlist. A local proxy can preserve its own port.
+    let config = StreamableHttpServerConfig::default().with_allowed_origins([
+        format!("http://{ADDRESS}"),
+        "http://localhost:47831".to_string(),
+    ]);
     let service = StreamableHttpService::new(
         move || {
             Ok(Tools {
@@ -145,13 +93,9 @@ pub async fn start(
             })
         },
         Arc::new(LocalSessionManager::default()),
-        Default::default(),
+        config,
     );
-    let router = Router::new()
-        .route_service("/mcp", service)
-        .layer(middleware::from_fn(move |req, next| {
-            authorize(req, next, auth.clone())
-        }));
+    let router = Router::new().route_service("/mcp", service);
     Ok(tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, router).await {
             eprintln!("{e}");

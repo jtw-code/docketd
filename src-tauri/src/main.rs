@@ -63,21 +63,19 @@ fn show(app: &AppHandle) {
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
         let _ = w.unminimize();
         let _ = w.show();
-        let _ = w.set_focus();
+        // Automated webview checks should not steal keyboard input from the desktop.
+        if !cfg!(debug_assertions) || std::env::var_os("DOCKETD_TEST_DIR").is_none() {
+            let _ = w.set_focus();
+        }
     }
 }
 struct Endpoint {
     task: Option<tokio::task::JoinHandle<()>>,
     error: Option<String>,
-    secret: String,
 }
 #[tauri::command]
 fn connection(endpoint: State<Endpoint>, store: State<Arc<Store>>) -> serde_json::Value {
     serde_json::json!({"mac":cfg!(target_os="macos"),"version":env!("CARGO_PKG_VERSION"),"url":format!("http://{}/mcp",mcp::ADDRESS),"error":endpoint.error,"running":endpoint.task.as_ref().is_some_and(|t|!t.is_finished()),"reviews":store.reviews().ok()})
-}
-#[tauri::command]
-fn reveal(endpoint: State<Endpoint>) -> String {
-    endpoint.secret.clone()
 }
 #[tauri::command]
 fn quit_app(app: AppHandle) {
@@ -115,7 +113,6 @@ fn main() {
             archive,
             open_link,
             connection,
-            reveal,
             quit_app,
             login_start
         ])
@@ -174,18 +171,13 @@ fn main() {
                 let _ = handle.emit("ticket-changed", n);
             })?);
             review.set_text(format!("In review ({})", store.reviews()?))?;
-            let secret = mcp::token(&dir.join("token"))?;
-            let result = tauri::async_runtime::block_on(mcp::start(store.clone(), secret.clone()));
+            let result = tauri::async_runtime::block_on(mcp::start(store.clone()));
             let failed = result.is_err();
             let (task, error) = match result {
                 Ok(t) => (Some(t), None),
                 Err(e) => (None, Some(e.to_string())),
             };
-            app.manage(Endpoint {
-                task,
-                error,
-                secret,
-            });
+            app.manage(Endpoint { task, error });
             app.manage(store);
             let tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())

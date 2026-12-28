@@ -2,7 +2,7 @@
 
 Local desktop tickets shared with coding agents. Closing the window leaves the app running. Open the review queue from the tray or launch the app again. Quit from the tray or **Settings** to stop the local server.
 
-Enable **Settings → Start at login** to run in the background when you sign in. It defaults to off and uses the operating system’s per-user startup registration. On macOS closing the window hides the Dock icon. Reopen it from the menu bar. The same local MCP URL and token work after a restart. A client must initialize a new session after losing the old one.
+Enable **Settings → Start at login** to run in the background when you sign in. It defaults to off and uses the operating system’s per-user startup registration. On macOS closing the window hides the Dock icon. Reopen it from the menu bar. The same local MCP URL works after a restart. A client must initialize a new session after losing the old one.
 
 ## Install and update on this Mac
 
@@ -10,7 +10,7 @@ Updates are manual. The desktop app does not contact GitHub or read credentials 
 
 1. Check the installed version under **Settings**. Export a backup before major upgrades.
 2. Quit docketd completely. Closing its window leaves the service running.
-3. Open the new DMG, drag docketd into Applications, choose Replace, eject the volume and relaunch. Tickets, projects and the MCP token remain in the local data directory.
+3. Open the new DMG, drag docketd into Applications, choose Replace, eject the volume and relaunch. Tickets and projects remain in the local data directory.
 
 To build an installer from a local checkout with dependencies installed, run `npm run package:mac`. The DMG is written to `src-tauri/target/release/bundle/dmg/`. Keep package.json, both lockfiles, Cargo.toml and tauri.conf.json versions in sync when preparing a new build.
 
@@ -27,22 +27,22 @@ For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` and 
 
 ## Connect Codex
 
-Start docketd first. Check the listening status under **Settings**. Set `DOCKETD_TOKEN` in the environment that launches Codex. On macOS, in the same shell that starts Codex, run
+Start docketd first and check the listener under **Settings**. Register with the URL alone.
 
 ```sh
-export DOCKETD_TOKEN="$(cat "$HOME/Library/Application Support/dev.docketd.desktop/token")"
-codex mcp add docketd --url http://127.0.0.1:47831/mcp --bearer-token-env-var DOCKETD_TOKEN
+codex mcp add docketd --url http://127.0.0.1:47831/mcp
 ```
 
-Alternatively add this block to `~/.codex/config.toml` and restart Codex with the variable set.
+Alternatively use this entry in `~/.codex/config.toml`. For an existing registration remove the old `bearer_token_env_var` line and restart the client. Existing token files are ignored.
 
 ```toml
 [mcp_servers.docketd]
 url = "http://127.0.0.1:47831/mcp"
-bearer_token_env_var = "DOCKETD_TOKEN"
 ```
 
-The token grants access to all tickets. Keep it private. To rotate it, quit docketd, move the token file aside, relaunch and update the environment. The listener accepts only the loopback authority and rejects foreign HTTP origins. If the port is occupied, the desktop remains usable. Free port 47831 and restart before connecting an agent.
+**No client authentication.** Any process or user able to reach the listener can read and change all tickets. Keep the endpoint private. If the port is occupied, free port 47831 and restart docketd.
+
+For a local MCP proxy use Streamable HTTP upstream at the same URL, without credentials. Forward the session and protocol headers and stream responses without buffering. Use a loopback Host such as `127.0.0.1:47831`. Non-browser clients can omit Origin. Browser origins are restricted to HTTP on localhost or 127.0.0.1 at port 47831. If your proxy is reachable from another machine, restrict access at the proxy before connecting it.
 
 ## Tool contract
 
@@ -75,13 +75,13 @@ The repository and 7–64 hex digit hash go together. Branch is optional. Omit t
 
 The pinned nookdb-core 1.1.0 source exposes transactions but lacks a ranked full-text search API. This implementation uses rusqlite 0.37.0 with bundled SQLite and FTS5. SQLite triggers maintain the index in the same transaction as writes. The database opens without any webview interaction.
 
-| OS | Directory containing tickets.sqlite3 and token |
+| OS | Directory containing tickets.sqlite3 |
 |---|---|
 | macOS | `~/Library/Application Support/dev.docketd.desktop` |
 | Linux | `$XDG_DATA_HOME/dev.docketd.desktop` or `~/.local/share/dev.docketd.desktop` |
 | Windows | `%LOCALAPPDATA%\dev.docketd.desktop` |
 
-**Export JSON** writes a new file with version 1, projects, tickets, notes, closure references and retry records. The token is excluded. Treat backups as private. **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
+**Export JSON** writes a new file with version 1, projects, tickets, notes, closure references and retry records. Treat backups as private. **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
 
 ## Verification and release
 
@@ -99,7 +99,7 @@ The smoke test uses a temporary database and the official MCP client. Set `TEST_
 GitHub Actions is disabled. Commits and tags do not start builds. Run these commands on the Apple Silicon build machine after installing dependencies and committing the version bump.
 
 - `npm run release:mac` runs the frontend and Rust tests, builds the personal DMG locally and verifies it. No upload occurs.
-- `npm run release:mac -- --draft` runs the same checks and build, then uploads the DMG to a draft GitHub Release for the current commit. Push the commit to main first. Only the maintainer needs the GitHub CLI for this step. The script derives the proposed tag from the app version and refuses to reuse a release tag.
+- `npm run release:mac -- --draft` runs the same checks and build, then uploads the DMG to a draft GitHub Release for the current commit. Push the commit to main first. Only the maintainer needs the GitHub CLI for this step. Use one release tag (for example, `v0.1.1`) for all platforms. The script derives it from the app version and refuses to reuse an existing tag. Build each available platform from the same commit and attach the platform-specific packages to that draft.
 
 The current script produces ad hoc signed personal builds. Keep them private. Public distribution and signed updater artifacts are planned in [PLAN.md](PLAN.md). Before publishing, test the exact draft assets, review the release notes and publish manually from GitHub Releases. Build Windows and Linux packages locally on their respective platforms.
 

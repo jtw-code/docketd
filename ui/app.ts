@@ -516,29 +516,19 @@ async function connection() {
     );
     return;
   }
-  const config =
-    '[mcp_servers.docketd]\nurl = "' +
-    c.url +
-    '"\nbearer_token_env_var = "DOCKETD_TOKEN"';
-  const token = node("code");
-  token.hidden = true;
+  const config = '[mcp_servers.docketd]\nurl = "' + c.url + '"';
   el("connection").replaceChildren(
     node("h3", c.running ? "MCP listening" : "MCP offline"),
     node("p", c.error || c.url),
     node(
       "p",
-      "Set DOCKETD_TOKEN in the environment that starts Codex. Add this to ~/.codex/config.toml and restart Codex.",
+      "Local access without authentication. Any process that can reach this port can change tickets. Keep proxies private. For Codex, use this entry in ~/.codex/config.toml and restart Codex.",
     ),
     node("code", config),
     action("Copy config", async () => {
       await navigator.clipboard.writeText(config);
       message("Copied");
     }),
-    action("Show / hide token", async () => {
-      token.hidden = !token.hidden;
-      token.textContent = token.hidden ? "" : await invoke<string>("reveal");
-    }),
-    token,
   );
 }
 dialog("preferences").onclose = () => el("connection").replaceChildren();
