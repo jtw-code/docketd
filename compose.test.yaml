@@ -62,18 +62,25 @@ services:
     environment:
       DOCKETD_TEST_RUN: ${COMPOSE_PROJECT_NAME}
     volumes:
+      - frontend:/source/dist
       - ./node_modules:/source/node_modules:ro
       - ./package.json:/source/package.json:ro
       - ./build.mjs:/source/build.mjs:ro
       - ./tsconfig.json:/source/tsconfig.json:ro
       - ./ui:/source/ui:ro
       - ./tests:/source/tests:ro
-    command: ["npm", "run", "build"]
+    command:
+      [
+        "sh",
+        "-ec",
+        "npm run build && node --experimental-default-type=module --test tests/dql.mjs",
+      ]
 
 networks:
   prepare: {}
   test:
     internal: true
 volumes:
+  frontend:
   build:
   data:

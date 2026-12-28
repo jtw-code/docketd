@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
+import { DqlDraft } from "../dist/dql.js";
 import { checkLinks } from "./links.mjs";
 import { afterRestart, connect, makeProxy, seed, toolsFor } from "./mcp.mjs";
 
@@ -30,6 +31,48 @@ async function waitForServer() {
   }
 }
 
+async function checkEditor(call) {
+  const draft = new DqlDraft();
+  const validate = (dql) => call("validate_query", { dql });
+  const search = async (priority) => {
+    const result = await call("search_tickets", {
+      project: "EXP",
+      priority,
+      sort: "title",
+      direction: "desc",
+      dql: draft.applied,
+    });
+    return result.items.map((ticket) => ticket.id);
+  };
+  const source =
+    '(priority = Urgent OR status = "In review") ORDER BY title ASC';
+  draft.advanced = true;
+  draft.edit(source);
+  await draft.validate(validate);
+  assert.equal(draft.applied, source);
+  const ordered = await search();
+  assert.deepEqual(ordered, ["EXP-2", "EXP-1"]);
+  draft.advanced = false;
+  assert.deepEqual(await search("Urgent"), ["EXP-2"]);
+  draft.advanced = true;
+  assert.equal(draft.source, source);
+  assert.deepEqual(await search(), ordered);
+
+  draft.edit('title ~ "🙂" AND missing = 1');
+  await draft.validate(validate);
+  assert.equal(
+    draft.source.slice(draft.error.start, draft.error.end),
+    "missing",
+  );
+  assert.deepEqual(await search(), ordered);
+  await call("search_tickets", { dql: draft.source }, true);
+  draft.restore();
+  assert.deepEqual(await search(), ["EXP-1", "EXP-2"]);
+  console.log(
+    "DQL validation, mode switching and ordered results passed through proxy",
+  );
+}
+
 let client;
 try {
   await waitForServer();
@@ -40,6 +83,7 @@ try {
       new URL("http://127.0.0.1:" + proxy.address().port + "/mcp"),
     );
     await seed(client, run);
+    await checkEditor(toolsFor(client));
     console.log("MCP workflow through a proxy passed for", run);
   } else {
     client = await connect(url);

@@ -35,6 +35,12 @@ Search ranks ticket IDs, titles, bodies, labels and note text. Enter a full tick
 
 Select a project, status (including All open) or priority in the sidebar. **Filters** adds label suggestions, any-word matching, activity type, author, source links, commit history and inclusive UTC update dates. Select a label on a ticket to filter by it. **Clear all** resets filters and query. Pick a sort and use the arrow to reverse it. Auto sorts by recent updates until you enter a query, then ranks by relevance.
 
+### Advanced search
+
+Select **DQL** to add an expression such as `(status = Blocked OR priority = Urgent) ORDER BY updated DESC`. The expression and Basic filters stay active together when switching editors. An `ORDER BY` clause takes precedence over the basic sort until removed. **Clear all** resets both filters and the expression.
+
+Type a field or value to see suggestions, or press Ctrl+Space. Use the arrow keys and Enter to choose one. The editor validates as you type. Select an inline error to highlight the problem. Results keep using the last valid expression while you edit. See [DQL syntax and examples](docs/dql.md).
+
 ### Target versions
 
 Use **Target version** in the ticket editor to schedule a ticket for a release. Enter a semantic version such as `0.10.0` or `1.0.0-rc.1`. A leading `v` is optional. Leave it blank for unscheduled work. Click the target on a ticket or choose **Filters → Target version** to see a release. Sorting by version uses semantic order and keeps unscheduled tickets last.

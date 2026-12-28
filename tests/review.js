@@ -67,6 +67,50 @@
   await until(() =>
     byId("hits").firstChild.textContent.includes("Export retry"),
   );
+  // Both editors modify the same search. Switching must retain complex
+  // clauses and DQL ordering, even after changing a basic filter.
+  const dql = "(priority = Urgent OR status = Done) ORDER BY title ASC";
+  byId("dqlMode").click();
+  change("dql", "sta", "input");
+  await until(() => byId("dqlSuggestions").textContent.includes("status"));
+  byId("dqlSuggestions").firstChild.click();
+  if (byId("dql").value !== "status") throw Error("Field completion failed");
+  change("dql", "status = D", "input");
+  await until(() => byId("dqlSuggestions").textContent.includes("Done"));
+  byId("dqlSuggestions").firstChild.click();
+  if (byId("dql").value !== "status = Done")
+    throw Error("Value completion failed");
+  change("dql", dql, "input");
+  const ordered = () =>
+    Array.from(
+      byId("hits").querySelectorAll(".hit-meta small"),
+      (item) => item.textContent.split(" ")[0],
+    ).join(",");
+  await until(() => ordered() === "EXP-2,EXP-1" && byId("sort").disabled);
+  if (!document.querySelector("#dqlPaint .field"))
+    throw Error("No DQL highlighting");
+  byId("basicMode").click();
+  change("filterPriority", "Urgent", "input");
+  await until(() => ordered() === "EXP-2");
+  byId("dqlMode").click();
+  if (byId("dql").value !== dql || byId("filterPriority").value !== "Urgent")
+    throw Error("Switching filters lost a clause");
+  change("dql", 'title ~ "🙂" AND missing = 1', "input");
+  await until(() => byId("dqlError").textContent.includes("column"));
+  byId("dqlError").click();
+  const input = byId("dql");
+  if (
+    input.value.slice(input.selectionStart, input.selectionEnd) !== "missing" ||
+    ordered() !== "EXP-2"
+  )
+    throw Error("Invalid DQL location or previous query lost");
+  change("dql", dql, "input");
+  await until(() => byId("dqlMode").textContent.includes("On"));
+  byId("basicMode").click();
+  change("filterPriority", "", "input");
+  await until(() => ordered() === "EXP-2,EXP-1");
+  byId("clearFilters").click();
+  await until(() => ordered() === "EXP-1,EXP-2" && !byId("sort").disabled);
   const dismiss = async (id) => {
     await until(() => byId(id).open);
     const button = byId(id).querySelector(".dialog-title button.dismiss");

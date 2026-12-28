@@ -71,6 +71,7 @@ export async function seed(client, projectName, afterNote) {
     "list_projects",
     "create_project",
     "search_tickets",
+    "validate_query",
     "create_ticket",
     "get_ticket",
     "update_ticket",
@@ -130,6 +131,12 @@ export async function seed(client, projectName, afterNote) {
     status: "In review",
     expected_revision: 2,
   });
+  const other = await call("create_ticket", {
+    project: "EXP",
+    title: "Alpha",
+    priority: "Urgent",
+  });
+  assert.equal(other.id, "EXP-2");
 }
 
 export async function afterRestart(client, projectName) {
@@ -160,11 +167,6 @@ export async function afterRestart(client, projectName) {
     expected_revision: 4,
     status: "In review",
   });
-  const other = await call("create_ticket", {
-    project: "EXP",
-    title: "Alpha",
-    priority: "Urgent",
-  });
   const partial = await call("search_tickets", {
     query: "breaker",
     note_kind: "research",
@@ -176,9 +178,8 @@ export async function afterRestart(client, projectName) {
     partial.items.map((h) => h.id),
     [id],
   );
-  assert.equal(other.id, "EXP-2");
   console.log(
     "Restart, idempotency, filters, commit and research history passed",
   );
-  return { id, other: other.id };
+  return { id, other: "EXP-2" };
 }

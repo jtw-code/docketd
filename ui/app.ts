@@ -1,3 +1,5 @@
+import { queryEditor } from "./query-editor.js";
+import type { Validation } from "./dql.js";
 import { renderBody } from "./markdown.js";
 declare global {
   interface Window {
@@ -78,6 +80,7 @@ interface Operations {
   list_labels: string[];
   list_target_versions: string[];
   search_tickets: Hit[];
+  validate_query: Validation;
   get_ticket: Detail;
   add_project: Project;
   create_ticket: Receipt;
@@ -169,10 +172,38 @@ const emptyFilters = () => ({
   hasLinks: false,
   hasCommit: false,
 });
+const dql = queryEditor({
+  validate: (dql) => run("validate_query", { dql }),
+  choices: async () => {
+    const [labels, versions] = await Promise.all([
+      run("list_labels"),
+      run("list_target_versions"),
+    ]);
+    const dates = ["-7d", "now()", "startOfWeek()", "startOfMonth()"];
+    const quoted = labels.map((label) => JSON.stringify(label));
+    return {
+      project: Array.from(projectNames.keys()),
+      status: statuses.map((status) =>
+        status.includes(" ") ? JSON.stringify(status) : status,
+      ),
+      priority: ["Low", "Normal", "High", "Urgent"],
+      label: quoted,
+      labels: quoted,
+      target_version: versions,
+      created: dates,
+      updated: dates,
+      "note.created": dates,
+      "note.kind": ["work", "research", "review", "status", "link"],
+      "note.author": ["human", "agent"],
+    };
+  },
+  onApply: () => refresh(true),
+});
 let filters = emptyFilters();
 let direction = "desc";
 const quickFilters = ["project", "status", "filterPriority", "query"];
 function clearFilters() {
+  dql.reset();
   for (const key of quickFilters) field(key).value = "";
   filters = emptyFilters();
 }
@@ -197,23 +228,42 @@ function searchOptions() {
     ? "Filters · " + active.length
     : "Filters";
   el("filters").classList.toggle("active", !!active.length);
-  el("activeFilters").hidden =
-    !active.length && !quickFilters.some((id) => val(id));
+  const basic = [
+    val("project"),
+    val("status") === "open" ? "All open" : val("status"),
+    val("filterPriority"),
+    ...active,
+  ].filter(Boolean);
+  el("basicMode").textContent = basic.length
+    ? "Basic · " + basic.length
+    : "Basic";
+  const summaryParts = [...basic];
+  if (dql.applied) summaryParts.unshift("DQL");
+  el("activeFilters").hidden = !summaryParts.length && !query;
   const summary = el("activeFilters").querySelector("span")!;
-  summary.textContent = active.join(" · ") || "Filtered tickets";
-  summary.title = summary.textContent;
+  summary.textContent = summaryParts.join(" · ") || "Filtered tickets";
+  summary.title = [dql.applied, ...basic].filter(Boolean).join(" · ");
+  const orderedBy = dql.sort;
+  const sortField = el("sort") as HTMLSelectElement;
+  sortField.disabled = !!orderedBy;
+  sortField.title = orderedBy ? "Ordered by DQL" : "Sort by";
   el("sort").querySelector("option")!.textContent = query
     ? "Best match"
     : "Auto · recent";
   const arrow = el("direction") as HTMLButtonElement;
-  arrow.disabled = best;
+  arrow.disabled = best || !!orderedBy;
   arrow.textContent = best ? "★" : direction === "asc" ? "↑" : "↓";
   arrow.title = best
     ? "Ranked by relevance"
     : (direction === "asc" ? "Ascending" : "Descending") +
       " · Click to reverse";
+  if (orderedBy) {
+    arrow.textContent = "DQL";
+    arrow.title = "Ordered by DQL";
+  }
   arrow.setAttribute("aria-label", arrow.title);
   return {
+    dql: dql.applied,
     query,
     project: val("project") || undefined,
     status: val("status") === "open" ? undefined : val("status") || undefined,
@@ -384,7 +434,7 @@ async function refresh(reset = false) {
       document.createTextNode(hit.title),
       node("p", hit.excerpt),
     );
-    const created = opts.sort === "created";
+    const created = (dql.sort ?? opts.sort) === "created";
     const when = new Date(created ? hit.created : hit.updated);
     const stamp = node(
       "time",

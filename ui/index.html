@@ -25,26 +25,75 @@
             placeholder="Search tickets and notes…"
             aria-label="Search tickets and notes"
           />
-          <select id="project" aria-label="Project"></select>
-          <div class="row">
-            <select id="status" aria-label="Status"></select>
-            <select id="filterPriority" aria-label="Priority filter"></select>
+          <div class="row query-modes" role="group" aria-label="Edit filters">
+            <button
+              id="basicMode"
+              aria-controls="basicFields"
+              aria-pressed="true"
+            >
+              Basic
+            </button>
+            <button
+              id="dqlMode"
+              aria-controls="advancedFields"
+              aria-pressed="false"
+            >
+              DQL
+            </button>
           </div>
-          <div class="row sortRow">
-            <select id="sort" aria-label="Sort by">
-              <option value="relevance">Best match</option>
-              <option value="updated">Updated</option>
-              <option value="created">Created</option>
-              <option value="priority">Priority</option>
-              <option value="target_version">Target version</option>
-              <option value="status">Status</option>
-              <option value="title">Title</option>
-              <option value="id">Ticket ID</option>
-              <option value="project">Project</option>
-              <option value="revision">Revision</option>
-            </select>
-            <button id="direction" aria-label="Reverse sort order">↓</button>
-            <button id="filters">Filters</button>
+          <div id="basicFields">
+            <select id="project" aria-label="Project"></select>
+            <div class="row">
+              <select id="status" aria-label="Status"></select>
+              <select id="filterPriority" aria-label="Priority filter"></select>
+            </div>
+            <div class="row sortRow">
+              <select id="sort" aria-label="Sort by">
+                <option value="relevance">Best match</option>
+                <option value="updated">Updated</option>
+                <option value="created">Created</option>
+                <option value="priority">Priority</option>
+                <option value="target_version">Target version</option>
+                <option value="status">Status</option>
+                <option value="title">Title</option>
+                <option value="id">Ticket ID</option>
+                <option value="project">Project</option>
+                <option value="revision">Revision</option>
+              </select>
+              <button id="direction" aria-label="Reverse sort order">↓</button>
+              <button id="filters">Filters</button>
+            </div>
+          </div>
+          <div id="advancedFields" hidden>
+            <div class="query-editor">
+              <pre id="dqlPaint" aria-hidden="true"></pre>
+              <textarea
+                id="dql"
+                aria-label="DQL expression"
+                aria-autocomplete="list"
+                aria-controls="dqlSuggestions"
+                aria-describedby="dqlHint dqlError"
+                rows="4"
+                maxlength="4096"
+                spellcheck="false"
+                autocapitalize="off"
+                autocorrect="off"
+                placeholder="status != Done AND priority >= High"
+              ></textarea>
+              <div
+                id="dqlSuggestions"
+                role="listbox"
+                aria-label="Suggestions"
+                hidden
+              ></div>
+            </div>
+            <div aria-live="polite">
+              <button id="dqlError" type="button"></button>
+            </div>
+            <small id="dqlHint"
+              >Adds to Basic filters. ORDER BY overrides sorting. Ctrl+Space for
+              suggestions.</small
+            >
           </div>
           <div id="activeFilters" hidden>
             <span></span><button id="clearFilters">Clear all</button>
