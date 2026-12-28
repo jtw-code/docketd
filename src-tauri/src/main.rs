@@ -20,6 +20,15 @@ fn ticket(
     store: State<Arc<Store>>,
     operation: model::Operation,
 ) -> Result<serde_json::Value, String> {
+    #[cfg(debug_assertions)]
+    if matches!(&operation, model::Operation::SearchTickets(_)) {
+        if let Some(path) = std::env::var_os("DOCKETD_TEST_DIR") {
+            let _ = fs::write(
+                std::path::PathBuf::from(path).join("ready"),
+                std::process::id().to_string(),
+            );
+        }
+    }
     store.run(operation, "human").map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -78,6 +87,14 @@ fn connection(endpoint: State<Endpoint>, store: State<Arc<Store>>) -> serde_json
     serde_json::json!({"mac":cfg!(target_os="macos"),"version":env!("CARGO_PKG_VERSION"),"url":format!("http://{}/mcp",mcp::ADDRESS),"error":endpoint.error,"running":endpoint.task.as_ref().is_some_and(|t|!t.is_finished()),"reviews":store.reviews().ok()})
 }
 #[tauri::command]
+fn set_appearance(app: AppHandle, mode: &str) {
+    app.set_theme(match mode {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
+    });
+}
+#[tauri::command]
 fn quit_app(app: AppHandle) {
     app.exit(0)
 }
@@ -113,6 +130,7 @@ fn main() {
             archive,
             open_link,
             connection,
+            set_appearance,
             quit_app,
             login_start
         ])
@@ -125,6 +143,14 @@ fn main() {
                     for line in std::io::stdin().lines() {
                         if line.as_deref().ok() == Some("close") {
                             handle.get_webview_window("main").unwrap().close().unwrap();
+                            continue;
+                        }
+                        if line.as_deref().ok() == Some("appearance") {
+                            handle
+                                .get_webview_window("main")
+                                .unwrap()
+                                .eval(include_str!("../../tests/appearance.js"))
+                                .unwrap();
                             continue;
                         }
                         if line.as_deref().ok() == Some("login") {

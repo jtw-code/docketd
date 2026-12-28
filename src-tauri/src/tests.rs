@@ -265,3 +265,306 @@ fn retire_only_unused_legacy_placeholder() {
     drop(db);
     std::fs::remove_file(file).unwrap();
 }
+
+#[test]
+fn partial_search_and_exact_phrases() {
+    let db = empty();
+    add_project(&db);
+    for title in [
+        "Authentication design",
+        "Reauthentication path",
+        "Export worker",
+    ] {
+        call(&db, "create_ticket", json!({"title":title,"project":"DKT"})).unwrap();
+    }
+    let find = |q: &str| call(&db, "search_tickets", json!({"query":q})).unwrap();
+    assert_eq!(find("auth")[0]["id"], "DKT-1");
+    assert_eq!(find("auth").as_array().unwrap().len(), 2);
+    assert_eq!(find("auth*").as_array().unwrap().len(), 1);
+    assert_eq!(find("thent").as_array().unwrap().len(), 2);
+    assert_eq!(find("au").as_array().unwrap().len(), 1);
+    assert_eq!(find("thent de")[0]["id"], "DKT-1");
+    assert_eq!(find("thent \"path\"")[0]["id"], "DKT-2");
+    assert_eq!(find("\"auth\""), json!([]));
+    assert_eq!(
+        find("\"authentication design\"").as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(find("DKT-")[0]["id"], "DKT-3");
+    assert_eq!(find("dkt-2").as_array().unwrap().len(), 1);
+    assert_eq!(find("auth export"), json!([]));
+    assert_eq!(
+        call(
+            &db,
+            "search_tickets",
+            json!({"query":"auth export","match_any":true})
+        )
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .len(),
+        3
+    );
+    call(
+        &db,
+        "add_note",
+        json!({"id":"DKT-3","text":format!("{}CircuitBreaker","old ".repeat(500))}),
+    )
+    .unwrap();
+    assert!(find("breaker")[0]["excerpt"]
+        .as_str()
+        .unwrap()
+        .contains("Breaker"));
+    call(
+        &db,
+        "update_ticket",
+        json!({"id":"DKT-1","title":"Other","expected_revision":1}),
+    )
+    .unwrap();
+    assert_eq!(find("thent").as_array().unwrap().len(), 1);
+    for q in ["*", "-", "OR", "()", "a+b", "\"", "@*", "x OR y", "\"%\""] {
+        find(q);
+    }
+}
+
+#[test]
+fn filters_sort_and_page_before_returning_hits() {
+    let db = empty();
+    add_project(&db);
+    for (title, priority) in [("Zulu", "Low"), ("alpha", "High"), ("Bravo", "Urgent")] {
+        call(
+            &db,
+            "create_ticket",
+            json!({"project":"DKT","priority":priority,"title":title,"labels":["Web"]}),
+        )
+        .unwrap();
+    }
+    let id = "DKT-2";
+    call(
+        &db,
+        "add_note",
+        json!({"id":id,"kind":"research","urls":["https://example.org"],"text":"New decision"}),
+    )
+    .unwrap();
+    call(&db,"update_ticket",json!({"id":id,"status":"Done","expected_revision":2,"commit":{"hash":"123abcd","repository":"team/service"}})).unwrap();
+    let search = |input| call(&db, "search_tickets", input).unwrap();
+    let day = search(json!({"query":id}))[0]["updated"].as_str().unwrap()[..10].to_owned();
+    let filters = json!({"updated_from":day,"updated_to":day,"author":"agent","priority":"High","note_kind":"research","has_commit":true,"has_links":true,"label":"web"});
+    assert_eq!(search(filters.clone())[0]["id"], id);
+    for (field, v) in [
+        ("priority", json!("Low")),
+        ("author", json!("human")),
+        ("open_only", json!(true)),
+        ("note_kind", json!("work")),
+    ] {
+        let mut changed = filters.clone();
+        changed[field] = v;
+        assert_eq!(search(changed), json!([]));
+    }
+    assert_eq!(search(json!({"updated_to":"2000-01-01"})), json!([]));
+    assert_eq!(
+        search(json!({"open_only":true})).as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(search(json!({"sort":"priority"}))[0]["id"], "DKT-3");
+    assert_eq!(
+        search(json!({"sort":"priority","offset":1,"limit":1}))[0]["id"],
+        id
+    );
+    assert_eq!(search(json!({"sort":"title"}))[0]["id"], id);
+    assert_eq!(
+        search(json!({"sort":"title","direction":"desc"}))[0]["id"],
+        "DKT-1"
+    );
+    assert_eq!(search(json!({"sort":"revision"}))[0]["id"], id);
+    assert_eq!(
+        db.run(Operation::ListLabels, "human").unwrap(),
+        json!(["Web"])
+    );
+    for sort in [
+        "relevance",
+        "title",
+        "status",
+        "priority",
+        "created",
+        "updated",
+        "revision",
+        "id",
+        "project",
+    ] {
+        assert_eq!(
+            search(json!({"sort":sort,"direction":"asc"}))
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+    }
+    for bad in [
+        json!({"updated_from":"2026-02-30"}),
+        json!({"sort":"oops"}),
+        json!({"priority":"Fast"}),
+        json!({"updated_from":"2026-01-02","updated_to":"2026-01-01"}),
+    ] {
+        assert!(call(&db, "search_tickets", bad).is_err());
+    }
+}
+
+#[test]
+fn target_versions_preserve_retries_sort_filter_clear_and_restore() {
+    let db = empty();
+    add_project(&db);
+    for version in [
+        None,
+        Some("v0.10.0"),
+        Some("0.9.0"),
+        Some("1.0.0"),
+        Some("1.0.0-rc.1"),
+    ] {
+        let create = json!({"project":"DKT","title":"Fix","target_version":version,"request_id":version.unwrap_or("old")});
+        let first = call(&db, "create_ticket", create.clone()).unwrap();
+        assert_eq!(call(&db, "create_ticket", create).unwrap(), first);
+    }
+    let versions = json!(["0.9.0", "0.10.0", "1.0.0-rc.1", "1.0.0"]);
+    assert_eq!(
+        db.run(Operation::ListTargetVersions, "human").unwrap(),
+        versions
+    );
+    let search = |input| call(&db, "search_tickets", input).unwrap();
+    let hits = search(json!({"sort":"target_version"}));
+    for i in 0..4 {
+        assert_eq!(hits[i]["target_version"], versions[i]);
+    }
+    assert_eq!(hits[4]["id"], "DKT-1");
+    assert_eq!(
+        search(json!({"sort":"target_version","direction":"desc","limit":1,"offset":1}))[0]["id"],
+        "DKT-5"
+    );
+    assert_eq!(
+        search(json!({"target_version":""}))
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        search(json!({"target_version":"v0.10.0","query":"fix","project":"DKT"}))[0]["id"],
+        "DKT-2"
+    );
+    assert_eq!(
+        search(json!({"target_version":"0.9.0","query":"DKT-2"})),
+        json!([])
+    );
+    let id = "DKT-2";
+    for invalid in ["v", "1.3", "01.0.0", "1.2.3-"] {
+        assert!(call(
+            &db,
+            "update_ticket",
+            json!({"id":id,"target_version":invalid,"expected_revision":1})
+        )
+        .is_err());
+    }
+    call(
+        &db,
+        "update_ticket",
+        json!({"id":id,"title":"Revised","expected_revision":1}),
+    )
+    .unwrap();
+    let read =
+        || call(&db, "get_ticket", json!({"id":id})).unwrap()["ticket"]["target_version"].clone();
+    assert_eq!(read(), "0.10.0");
+    call(
+        &db,
+        "update_ticket",
+        json!({"id":id,"target_version":"v1.0.0","expected_revision":2}),
+    )
+    .unwrap();
+    assert_eq!(read(), "1.0.0");
+    assert!(call(
+        &db,
+        "update_ticket",
+        json!({"id":id,"target_version":"","expected_revision":2})
+    )
+    .is_err());
+    call(
+        &db,
+        "update_ticket",
+        json!({"id":id,"target_version":"","expected_revision":3}),
+    )
+    .unwrap();
+    assert!(read().is_null());
+    let archive = db.export().unwrap();
+    assert_eq!(archive.version, 3);
+    let dest = empty();
+    dest.restore(archive.clone()).unwrap();
+    assert_eq!(json!(dest.export().unwrap()), json!(archive));
+}
+
+#[test]
+fn restore_pre_version_archive_and_replay_create() {
+    let db = empty();
+    add_project(&db);
+    let input = json!({"title":"Existing","project":"DKT","request_id":"legacy"});
+    let first = call(&db, "create_ticket", input.clone()).unwrap();
+    let mut archive = json!(db.export().unwrap());
+    archive["version"] = json!(2);
+    archive["tickets"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("target_version");
+    assert!(!archive["requests"][0][1]
+        .as_str()
+        .unwrap()
+        .contains("target_version"));
+    let dest = empty();
+    dest.restore(serde_json::from_value(archive).unwrap())
+        .unwrap();
+    assert_eq!(call(&dest, "create_ticket", input).unwrap(), first);
+    assert!(dest.export().unwrap().tickets[0].target_version.is_none());
+}
+
+#[test]
+fn closing_commit_survives_activity_paging_but_not_reopening() {
+    let db = empty();
+    add_project(&db);
+    let id = "DKT-1";
+    let commit = json!({"repository":"team/export","branch":"fix/retry","hash":"abc1234"});
+    call(
+        &db,
+        "create_ticket",
+        json!({"project":"DKT","title":"Export"}),
+    )
+    .unwrap();
+    call(
+        &db,
+        "update_ticket",
+        json!({"id":id,"expected_revision":1,"status":"Done","commit":commit}),
+    )
+    .unwrap();
+    for _ in 0..20 {
+        call(&db, "add_note", json!({"id":id,"text":"Verified"})).unwrap();
+    }
+    let detail = call(&db, "get_ticket", json!({"id":id})).unwrap();
+    assert_eq!(detail["closing_commit"], commit);
+    assert!(detail["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|n| n["commit"].is_null()));
+    for (rev, status) in [(22, "In progress"), (23, "Done")] {
+        call(
+            &db,
+            "update_ticket",
+            json!({"id":id,"expected_revision":rev,"status":status}),
+        )
+        .unwrap();
+        assert!(call(&db, "get_ticket", json!({"id":id})).unwrap()["closing_commit"].is_null());
+    }
+    let history = call(
+        &db,
+        "get_ticket",
+        json!({"id":id,"before":detail["next_before"]}),
+    )
+    .unwrap();
+    assert_eq!(history["notes"][0]["commit"], commit);
+}

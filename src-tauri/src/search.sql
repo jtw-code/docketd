@@ -1,11 +1,32 @@
-WITH matches AS (
- SELECT rowid AS rid,snippet(ft,-1,'','','…',22) AS excerpt,bm25(ft,6,2,3,1) AS score
- FROM ft WHERE ft MATCH ?1 AND ?2 IS NULL
- UNION ALL
- SELECT rowid,substr(description,1,160),0 FROM tickets WHERE ?2='' OR id=?2
+WITH words AS MATERIALIZED (
+  SELECT rowid AS rid,snippet(ft,-1,'','','…',22) AS excerpt,bm25(ft,6,2,3,1) AS score
+  FROM ft WHERE ft MATCH :words AND :exact IS NULL
+), matches AS (
+  SELECT rid,excerpt,score,0 AS tier FROM words
+  UNION ALL
+  SELECT rowid,snippet(fragments,-1,'','','…',64),bm25(fragments,6,2,3,1),1
+  FROM fragments
+  WHERE fragments MATCH :parts AND :exact IS NULL
+    AND rowid NOT IN (SELECT rid FROM words)
+    AND (:required IS NULL OR rowid IN (SELECT rowid FROM ft WHERE ft MATCH :required))
+  UNION ALL
+  SELECT rowid,substr(description,1,160),0,0 FROM tickets WHERE :exact='' OR id=:exact
 )
-SELECT id,title,status,project,substr(excerpt,1,280),priority,updated,revision
+SELECT id,title,status,project,substr(excerpt,1,280),priority,updated,revision,created,target_version
 FROM matches JOIN tickets t ON t.rowid=rid
-WHERE (?3 IS NULL OR project=?3) AND (?4 IS NULL OR status=?4)
-AND (?5 IS NULL OR EXISTS(SELECT 1 FROM json_each(labels) WHERE value=?5 COLLATE NOCASE))
-ORDER BY score, updated DESC, rid DESC LIMIT ?6 OFFSET ?7
+WHERE (:project IS NULL OR project=:project)
+  AND (:status IS NULL OR status=:status)
+  AND (:target IS NULL OR coalesce(target_version,'')=:target)
+  AND (:priority IS NULL OR priority=:priority)
+  AND (NOT :open OR status!='Done')
+  AND (:label IS NULL OR EXISTS(SELECT 1 FROM json_each(labels) WHERE value=:label COLLATE NOCASE))
+  AND (:since IS NULL OR updated>=:since)
+  AND (:until IS NULL OR substr(updated,1,10)<=:until)
+  AND (NOT :commit OR EXISTS(SELECT 1 FROM notes n WHERE n.ticket=t.id AND n.commit_ref IS NOT NULL))
+  AND ((:kind IS NULL AND :author IS NULL AND :links=0)
+       OR EXISTS(SELECT 1 FROM notes n WHERE n.ticket=t.id
+         AND (:author IS NULL OR n.author=:author)
+         AND (:kind IS NULL OR n.kind=:kind)
+         AND (NOT :links OR json_array_length(n.urls)>0)
+         ))
+ORDER BY {order},updated DESC,rid DESC LIMIT :limit OFFSET :offset

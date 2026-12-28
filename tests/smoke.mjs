@@ -117,7 +117,10 @@ async function start(endpoint = url) {
   for (let i = 0; i < 150; i++) {
     await sleep(100);
     if (child.exitCode !== null) throw Error("App exited");
-    if (await fetch(url, { method: "OPTIONS" }).catch(() => null)) break;
+    const ready = join(dir, "ready");
+    if (existsSync(ready) && readFileSync(ready, "utf8") === String(child.pid))
+      break;
+    if (i === 149) assert.fail("Webview did not initialize search");
   }
   assert.equal(existsSync(join(dir, "token")), false);
   if (endpoint !== url) await measure("No client");
@@ -173,6 +176,8 @@ try {
   console.log("Empty startup and explicit project creation passed");
   const create = {
     title: "Export retry",
+    target_version: "1.0.0-rc.1",
+    labels: ["release"],
     project: "EXP",
     description: "Draft",
     request_id: "create",
@@ -204,12 +209,31 @@ try {
     ).current_revision,
     2,
   );
+  const markdown = [
+    "## Revised",
+    "",
+    "**Important**",
+    "",
+    "- [x] Tested",
+    "",
+    "```js",
+    "a < b",
+    "```",
+    "",
+    "[source](https://example.org/spec)",
+    "[local](file:///tmp/file)",
+    "[unsafe](javascript:alert(1))",
+    "![diagram](https://example.org/image)",
+    '<img src="x" onerror="alert(1)">',
+  ].join("\n");
   await call("update_ticket", {
     id,
-    description: "Revised",
+    description: markdown,
     status: "In review",
     expected_revision: 2,
   });
+  child.stdin.write("appearance\n");
+  await sleep(700);
   await stop();
   await start();
   assert.equal((await call("add_note", note)).revision, 2);
@@ -225,7 +249,8 @@ try {
     commit,
   });
   const d = await call("get_ticket", { id });
-  assert.equal(d.ticket.description, "Revised");
+  assert.equal(d.ticket.description, markdown);
+  assert.deepEqual(d.closing_commit, commit);
   assert.deepEqual(d.notes[0].commit, commit);
   assert.deepEqual(d.notes[2].urls, note.urls);
   assert.equal(d.notes[2].kind, "research");
@@ -234,6 +259,22 @@ try {
     expected_revision: 4,
     status: "In review",
   });
+  await call("create_ticket", {
+    project: "EXP",
+    title: "Alpha",
+    priority: "Urgent",
+  });
+  const partial = await call("search_tickets", {
+    query: "breaker",
+    note_kind: "research",
+    has_links: true,
+    has_commit: true,
+    sort: "priority",
+  });
+  assert.deepEqual(
+    partial.items.map((h) => h.id),
+    [id],
+  );
   child.stdin.write("review\n");
   let reviewed;
   for (let i = 0; i < 80; i++) {
@@ -248,14 +289,23 @@ try {
   for (let i = 0; i < 100; i++) {
     results = (await call("search_tickets", { project: "APP" })).items;
     if (results.length) break;
+    const latest = (await call("get_ticket", { id })).notes[0].text;
+    if (latest.startsWith("Test failed:")) assert.fail(latest);
     await sleep(100);
   }
   assert.equal(results[0]?.id, "APP-1");
   assert.equal(results[0].title, "Preserved draft");
+  const draft = await call("get_ticket", { id: results[0].id });
+  assert.equal(draft.ticket.description, "**Draft**");
+  console.log(
+    "Markdown rendering, link safety, preview and source preservation passed",
+  );
   assert.ok(
     (await call("list_projects", {})).items.some((p) => p.prefix === "LAB"),
   );
-  console.log("Sidebar and inline project creation passed");
+  console.log(
+    "Appearance, filtering, sorting, header and inline project creation passed",
+  );
   await dockPolicy(0);
   await testLogin();
   child.stdin.write("close\n");

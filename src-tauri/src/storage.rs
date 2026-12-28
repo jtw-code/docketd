@@ -1,6 +1,7 @@
 use crate::model::*;
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Row};
+use semver::Version;
 use serde_json::{json, Value};
 use std::{path::Path, sync::Mutex};
 
@@ -53,6 +54,16 @@ fn status(s: &str) -> Result<()> {
     );
     Ok(())
 }
+fn target_version(value: &str) -> Result<String> {
+    let value = value.trim();
+    let version = value.strip_prefix('v').unwrap_or(value);
+    ensure!(
+        version.len() <= 64 && Version::parse(version).is_ok(),
+        "Expected a target version like 1.2.0 or 1.2.0-rc.1 (64 characters max)"
+    );
+    Ok(version.to_owned())
+}
+
 fn validate(t: &Ticket) -> Result<()> {
     ensure!(
         required(&t.title, 300) && t.description.len() <= 100000,
@@ -62,11 +73,18 @@ fn validate(t: &Ticket) -> Result<()> {
         t.revision > 0 && t.labels.len() <= 32 && t.labels.iter().all(|l| required(l, 60)),
         "Invalid revision or labels"
     );
+    if let Some(v) = &t.target_version {
+        ensure!(target_version(v)? == *v, "Noncanonical target version");
+    }
+    priority(&t.priority)?;
+    status(&t.status)
+}
+fn priority(value: &str) -> Result<()> {
     ensure!(
-        matches!(t.priority.as_str(), "Low" | "Normal" | "High" | "Urgent"),
+        matches!(value, "Low" | "Normal" | "High" | "Urgent"),
         "Unknown priority"
     );
-    status(&t.status)
+    Ok(())
 }
 pub fn evidence(s: &str) -> Result<()> {
     let url = url::Url::parse(s)?;
@@ -93,6 +111,7 @@ fn ticket(r: &Row) -> rusqlite::Result<Ticket> {
         created: r.get(7)?,
         updated: r.get(8)?,
         revision: r.get(9)?,
+        target_version: r.get(10)?,
     })
 }
 fn note(r: &Row) -> rusqlite::Result<Note> {
@@ -156,58 +175,159 @@ fn detail(db: &Connection, a: Lookup) -> Result<Detail> {
     } else {
         None
     };
+    // A later page may contain the close. Never attach an older closure's
+    // commit to a ticket that has been reopened and closed without one.
+    let closing_commit = if ticket.status == "Done" {
+        db.query_row(
+            "SELECT commit_ref FROM notes WHERE ticket=? AND kind='status' ORDER BY seq DESC LIMIT 1",
+            [&ticket.id],
+            |r| r.get::<_, Option<String>>(0),
+        ).optional()?.flatten().map(|raw| serde_json::from_str(&raw)).transpose()?
+    } else {
+        None
+    };
     Ok(Detail {
         ticket,
+        closing_commit,
         notes,
         next_before,
     })
 }
-// Quote every term so user input cannot introduce FTS operators.
-fn search(db: &Connection, s: Search) -> Result<Vec<Hit>> {
-    let q = s.query.as_deref().unwrap_or("").trim();
-    ensure!(q.len() <= 512, "Query too long");
-    if let Some(ref st) = s.status {
-        status(st)?;
-    }
-    let exact = if q.is_empty()
-        || db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM tickets WHERE id=?)",
-            [q.to_ascii_uppercase()],
-            |r| r.get::<_, bool>(0),
-        )? {
-        Some(q.to_ascii_uppercase())
-    } else {
-        None
-    };
-    let mut terms = vec![];
+// Quoted input is an exact phrase. Unquoted terms match word starts first,
+// then interior fragments. FTS operators are never taken from untrusted text.
+fn search_terms(q: &str, any: bool) -> (String, String, Option<String>) {
+    let mut words = Vec::new();
+    let mut fragments = Vec::new();
+    let mut required = Vec::new();
     for (i, part) in q.split('"').enumerate() {
         if i % 2 == 1 {
             if !part.trim().is_empty() {
-                terms.push(format!("\"{part}\""));
+                let phrase = format!("\"{part}\"");
+                words.push(phrase.clone());
+                required.push(phrase);
             }
-        } else {
-            for word in part.split_whitespace() {
-                let term = word.trim_end_matches('*');
-                if !term.is_empty() {
-                    terms.push(format!("\"{term}\"{}", if term != word { "*" } else { "" }));
-                }
+            continue;
+        }
+        for token in part.split_whitespace() {
+            let term = token.trim_end_matches('*');
+            if term.is_empty() {
+                continue;
+            }
+            let prefix = format!("\"{term}\"*");
+            words.push(prefix.clone());
+            if term.chars().count() >= 3 && token == term {
+                fragments.push(format!("\"{term}\""))
+            } else {
+                required.push(prefix);
             }
         }
     }
-    if terms.is_empty() {
-        terms.push("\"\"".to_owned());
+    let join = |terms: Vec<String>| {
+        if terms.is_empty() {
+            "\"\"".into()
+        } else {
+            terms.join(if any { " OR " } else { " AND " })
+        }
+    };
+    (
+        join(words),
+        join(fragments),
+        (!any && !required.is_empty()).then(|| join(required)),
+    )
+}
+
+fn ordering(sort: Option<Sort>, direction: Option<Direction>) -> String {
+    let sort = sort.unwrap_or(Sort::Relevance);
+    let dir = match direction {
+        Some(Direction::Asc) => "ASC",
+        Some(Direction::Desc) => "DESC",
+        None => match sort {
+            Sort::Updated | Sort::Created | Sort::Priority | Sort::Revision => "DESC",
+            _ => "ASC",
+        },
+    };
+    // Only these constants enter the SQL template. Every user value is bound.
+    let column=match sort{
+        Sort::Relevance=>return format!("tier {dir},score {dir}"),
+        Sort::Updated=>"updated",
+        Sort::Created=>"created",
+        Sort::Title=>"title COLLATE NOCASE",
+        Sort::Project=>"project",
+        Sort::Status=>"CASE status WHEN 'Backlog' THEN 1 WHEN 'In progress' THEN 2 WHEN 'Blocked' THEN 3 WHEN 'In review' THEN 4 ELSE 5 END",
+        Sort::Priority=>"CASE priority WHEN 'Low' THEN 1 WHEN 'Normal' THEN 2 WHEN 'High' THEN 3 ELSE 4 END",
+        Sort::Revision=>"revision",
+        Sort::TargetVersion=>return format!("target_version IS NULL, target_version COLLATE release_version {dir}"),
+        Sort::Id=>return format!("project {dir}, CAST(substr(id,length(project)+2) AS INTEGER) {dir}"),
+    };
+    format!("{column} {dir}")
+}
+
+fn search(db: &Connection, s: Search) -> Result<Vec<Hit>> {
+    let target = match s.target_version.as_deref() {
+        None => None,
+        Some("") => Some(String::new()),
+        Some(v) => Some(target_version(v)?),
+    };
+    let q = s.query.as_deref().unwrap_or("").trim();
+    ensure!(
+        q.len() <= 512 && !q.contains('\0'),
+        "Invalid or oversized query"
+    );
+    if let Some(ref st) = s.status {
+        status(st)?
     }
-    let mut stmt = db.prepare(include_str!("search.sql"))?;
+    if let Some(ref p) = s.priority {
+        priority(p)?
+    }
+    ensure!(
+        matches!(s.author.as_deref(), None | Some("agent" | "human")),
+        "Unknown author"
+    );
+    ensure!(
+        matches!(
+            s.note_kind.as_deref(),
+            None | Some("work" | "review" | "research" | "status")
+        ),
+        "Unknown note kind"
+    );
+    for date in [s.updated_from.as_ref(), s.updated_to.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        ensure!(
+            date.len() == 10
+                && db.query_row("SELECT date(?1,'+0 days') IS ?1", [date], |r| r
+                    .get::<_, bool>(0))?,
+            "Expected a valid date (YYYY-MM-DD)"
+        );
+    }
+    if let (Some(from), Some(to)) = (&s.updated_from, &s.updated_to) {
+        ensure!(from <= to, "Start date must not be after end date");
+    }
+    let id = q.to_ascii_uppercase();
+    let exact = if q.is_empty()
+        || db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tickets WHERE id=?)",
+            [&id],
+            |r| r.get::<_, bool>(0),
+        )? {
+        Some(id)
+    } else {
+        None
+    };
+    let (words, parts, required) = search_terms(q, s.match_any.unwrap_or_default());
+    let sql = include_str!("search.sql").replace("{order}", &ordering(s.sort, s.direction));
+    let mut stmt = db.prepare_cached(&sql)?;
     let rows = stmt.query_map(
-        params![
-            terms.join(" "),
-            exact,
-            s.project,
-            s.status,
-            s.label,
-            s.limit.unwrap_or(30).clamp(1, 100),
-            s.offset.unwrap_or(0)
-        ],
+        rusqlite::named_params! {
+            ":words":words,":parts":parts,":required":required,":exact":exact,
+            ":target":target,":project":s.project,":status":s.status,":priority":s.priority,
+            ":open":s.open_only.unwrap_or(false),":label":s.label,
+            ":since":s.updated_from,":until":s.updated_to,
+            ":kind":s.note_kind,":author":s.author,
+            ":links":s.has_links.unwrap_or(false),":commit":s.has_commit.unwrap_or(false),
+            ":limit":s.limit.unwrap_or(30).clamp(1,100),":offset":s.offset.unwrap_or(0),
+        },
         |r| {
             Ok(Hit {
                 id: r.get(0)?,
@@ -218,6 +338,8 @@ fn search(db: &Connection, s: Search) -> Result<Vec<Hit>> {
                 priority: r.get(5)?,
                 updated: r.get(6)?,
                 revision: r.get(7)?,
+                created: r.get(8)?,
+                target_version: r.get(9)?,
             })
         },
     )?;
@@ -226,7 +348,7 @@ fn search(db: &Connection, s: Search) -> Result<Vec<Hit>> {
 fn insert(db: &Connection, t: &Ticket) -> Result<()> {
     validate(t)?;
     db.execute(
-        "INSERT INTO tickets VALUES(?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO tickets(id,project,title,description,status,priority,labels,created,updated,revision,target_version) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
         params![
             t.id,
             t.project,
@@ -237,7 +359,8 @@ fn insert(db: &Connection, t: &Ticket) -> Result<()> {
             json!(t.labels).to_string(),
             t.created,
             t.updated,
-            t.revision
+            t.revision,
+            t.target_version
         ],
     )?;
     Ok(())
@@ -306,6 +429,11 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
                 id: format!("{project}-{seq}"),
                 project,
                 title: a.title.trim().into(),
+                target_version: a
+                    .target_version
+                    .as_deref()
+                    .map(target_version)
+                    .transpose()?,
                 description: a.description.clone().unwrap_or_default(),
                 priority: a.priority.clone().unwrap_or_else(|| "Normal".into()),
                 status: a.status.clone().unwrap_or_else(|| "Backlog".into()),
@@ -345,6 +473,7 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
             ensure!(
                 p.title.is_some()
                     || p.description.is_some()
+                    || p.target_version.is_some()
                     || p.priority.is_some()
                     || p.status.is_some()
                     || p.labels.is_some(),
@@ -355,6 +484,13 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
             }
             if let Some(v) = p.description {
                 t.description = v
+            }
+            if let Some(v) = p.target_version {
+                t.target_version = if v.is_empty() {
+                    None
+                } else {
+                    Some(target_version(&v)?)
+                };
             }
             if let Some(v) = p.status {
                 t.status = v
@@ -401,8 +537,8 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
     t.revision += 1;
     validate(&t)?;
     db.execute(
- "UPDATE tickets SET title=?, description=?, status=?, priority=?, labels=?, updated=?, revision=? WHERE id=?",
- params![t.title,t.description,t.status,t.priority,json!(t.labels).to_string(),time,t.revision,t.id]
+ "UPDATE tickets SET title=?, description=?, status=?, priority=?, labels=?, updated=?, revision=?, target_version=? WHERE id=?",
+ params![t.title,t.description,t.status,t.priority,json!(t.labels).to_string(),time,t.revision,t.target_version,t.id]
  )?;
     Ok(json!(Receipt {
         id: t.id,
@@ -438,6 +574,25 @@ impl Store {
             tx.pragma_update(None, "user_version", 1)?;
             tx.commit()?;
         }
+        if db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == 1 {
+            let tx = db.transaction()?;
+            tx.execute_batch(include_str!("fragments.sql"))?;
+            tx.pragma_update(None, "user_version", 2)?;
+            tx.commit()?;
+        }
+        if db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == 2 {
+            let tx = db.transaction()?;
+            tx.execute("ALTER TABLE tickets ADD COLUMN target_version TEXT", [])?;
+            tx.pragma_update(None, "user_version", 3)?;
+            tx.commit()?;
+        }
+        // Use semantic precedence so 0.10.0 follows 0.9.0 and release candidates sort first.
+        db.create_collation("release_version", |a, b| {
+            match (Version::parse(a), Version::parse(b)) {
+                (Ok(a), Ok(b)) => a.cmp(&b),
+                _ => a.cmp(b),
+            }
+        })?;
         Ok(Self {
             db: Mutex::new(db),
             changed: Box::new(changed),
@@ -450,6 +605,19 @@ impl Store {
         use Operation::*;
         let mut db = self.db.lock().unwrap();
         let request = match &op {
+            ListTargetVersions => {
+                return Ok(json!(all(&db,
+                    "SELECT DISTINCT target_version FROM tickets WHERE target_version IS NOT NULL ORDER BY target_version COLLATE release_version",
+                    |r| r.get::<_, String>(0)
+                )?))
+            }
+            ListLabels => {
+                return Ok(json!(all(
+                &db,
+                "SELECT DISTINCT value COLLATE NOCASE FROM tickets, json_each(labels) ORDER BY 1",
+                |r| r.get::<_, String>(0)
+            )?))
+            }
             ListProjects => return Ok(json!(projects(&db)?)),
             CreateTicket(a) => a.request_id.as_ref(),
             AddNote(a) => a.request_id.as_ref(),
@@ -499,7 +667,7 @@ impl Store {
     pub fn export(&self) -> Result<Archive> {
         let db = self.db.lock().unwrap();
         Ok(Archive {
-            version: 2,
+            version: 3,
             projects: projects(&db)?,
             tickets: all(&db, "SELECT * FROM tickets ORDER BY id", ticket)?,
             notes: all(&db, "SELECT * FROM notes ORDER BY seq", note)?,
@@ -509,7 +677,7 @@ impl Store {
         })
     }
     pub fn restore(&self, a: Archive) -> Result<()> {
-        ensure!(matches!(a.version, 1 | 2), "Unsupported archive version");
+        ensure!(matches!(a.version, 1..=3), "Unsupported archive version");
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         ensure!(

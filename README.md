@@ -23,7 +23,21 @@ npm ci
 npm run dev
 ```
 
-For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` and open `src-tauri/target/release/bundle/macos/docketd.app`. Pass `--hidden` to the executable to start in the background. The first launch starts with no projects. Every ticket requires an explicit project. Select **＋ New project** beside the sidebar project picker or in the new ticket form. Each project has a permanent prefix and its own ticket counter.
+For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` and open `src-tauri/target/release/bundle/macos/docketd.app`. Pass `--hidden` to the executable to start in the background. The first launch starts with no projects. Every ticket requires an explicit project. Select **+ New project** between **Settings** and **New ticket** or in the new ticket form. Each project has a permanent prefix and its own ticket counter.
+
+## Appearance and search
+
+**Settings → Appearance** offers Follow system, Dark and Light. The choice stays on this device. System mode follows changes while the app is open.
+
+Search ranks ticket IDs, titles, bodies, labels and note text. Enter a full ticket ID for a single lookup. Ordinary terms match word starts and, from three characters, fragments inside words. For example, `auth` and `thent` both match “authentication”. Put a phrase in quotes to require whole words in sequence. Use `auth*` to limit a term to word starts. This is partial matching, without typo correction.
+
+Select a project, status (including All open) or priority in the sidebar. **Filters** adds label suggestions, any-word matching, activity type, author, source links, commit history and inclusive UTC update dates. Select a label on a ticket to filter by it. **Clear all** resets filters and query. Pick a sort and use the arrow to reverse it. Auto sorts by recent updates until you enter a query, then ranks by relevance.
+
+### Target versions
+
+Use **Target version** in the ticket editor to schedule a ticket for a release. Enter a semantic version such as `0.10.0` or `1.0.0-rc.1`. A leading `v` is optional. Leave it blank for unscheduled work. Click the target on a ticket or choose **Filters → Target version** to see a release. Sorting by version uses semantic order and keeps unscheduled tickets last.
+
+MCP returns `target_version` on tickets and search results. Supply a version on create or update, omit it to preserve an existing target, or send `"target_version": ""` on update to clear it. The same empty string on search finds unscheduled tickets.
 
 ## Connect Codex
 
@@ -50,15 +64,24 @@ For a local MCP proxy use Streamable HTTP upstream at the same URL, without cred
 |---|---|
 | `create_project` | Required `name` and permanent unique `prefix` (1–12 uppercase letters). Returns both. |
 | `list_projects` | No arguments. Returns `items` with prefix and name. |
-| `search_tickets` | Optional `query`, `project` prefix, `status`, `label`, `limit` (1–100), `offset`. Returns compact `items`. Try `DKT-42`, `export retry`, `"export retry"` or `retr*`. Empty queries sort by update time. |
-| `get_ticket` | `id`, optional `before`. Returns `ticket`, newest 20 `notes`, and `next_before` for earlier history. |
-| `create_ticket` | Required `title` and `project` prefix. Optional `description`, `priority`, `status`, `labels`, `request_id`. Returns ID and revision. |
-| `update_ticket` | `id`, `expected_revision` and any changed title, description, priority, status or labels. Replaces supplied fields. Optionally include `commit` on transition to Done. A conflict returns `current_revision`. Reread before retrying. |
+| `search_tickets` | Returns compact `items`. All arguments are optional. See search options below. |
+| `get_ticket` | `id`, optional `before`. Returns `ticket`, the current `closing_commit` when present, newest 20 `notes`, and `next_before` for earlier history. |
+| `create_ticket` | Required `title` and `project` prefix. Optional `description`, `target_version`, `priority`, `status`, `labels`, `request_id`. Returns ID and revision. |
+| `update_ticket` | `id`, `expected_revision` and any changed title, description, target_version, priority, status or labels. Replaces supplied fields. Optionally include `commit` on transition to Done. A conflict returns `current_revision`. Reread before retrying. |
 | `add_note` | `id`, `text`, optional `kind` (work, research, review), `urls` and `request_id`. Returns ID, new revision and timestamped note. |
+
+### MCP search options
+
+- `query`, `match_any` (default false), `project` prefix, `target_version`, `status`, `open_only` (exclude Done), `priority` and `label`.
+- `note_kind` (work, research, review or status), `author` (human or agent) and `has_links` require a single matching activity record. `has_commit` independently checks for a closing commit, including past closures.
+- `updated_from` and `updated_to` accept inclusive UTC dates in YYYY-MM-DD format.
+- `sort` accepts relevance, updated, created, priority, target_version, status, title, id, project or revision. Use `direction` asc or desc. Results are ordered before `limit` (1–100) and `offset` are applied.
+
+### Ticket workflow
 
 Start with `list_projects`. If the intended project is missing, call `create_project` with `{"name":"Exports","prefix":"EXP"}`, then call `create_ticket` with `{"project":"EXP","title":"Test export retries"}`. If a project creation response is lost, check the project list before retrying.
 
-Use plain text for the body (`description`) and comments. The app attributes authors by entry point and records UTC timestamps. A note advances the ticket revision. Reuse a request ID only for identical retries, including across restarts. Status choices are Backlog, In progress, Blocked, In review and Done. Priorities are Low, Normal, High and Urgent.
+Ticket bodies (`description`) accept Markdown. The editor and MCP preserve the source text. Use Preview to check formatting before saving. HTTP(S) links open in the browser, raw HTML displays literally, and images show only their alt text. Comments remain plain text. The app attributes authors by entry point and records UTC timestamps. A note advances the ticket revision. Reuse a request ID only for identical retries, including across restarts. Status choices are Backlog, In progress, Blocked, In review and Done. Priorities are Low, Normal, High and Urgent.
 
 For example, append a research comment with `add_note`
 
@@ -84,7 +107,7 @@ The pinned nookdb-core 1.1.0 source exposes transactions but lacks a ranked full
 | Linux | `$XDG_DATA_HOME/dev.docketd.desktop` or `~/.local/share/dev.docketd.desktop` |
 | Windows | `%LOCALAPPDATA%\dev.docketd.desktop` |
 
-**Export JSON** writes a new file with version 2 (restore also accepts version 1), projects, tickets, notes, closure references and retry records. Treat backups as private. **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
+**Export JSON** writes a new file with version 3 (restore also accepts versions 1 and 2), projects, tickets with target versions, notes, closure references and retry records. Treat backups as private. **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
 
 ## Verification and release
 

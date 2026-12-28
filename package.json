@@ -1,7 +1,7 @@
 {
   "name": "docketd",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "scripts": {
     "build": "tsc && node build.mjs",
     "tauri": "tauri",
@@ -14,7 +14,11 @@
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",
     "@tauri-apps/cli": "2.8.4",
+    "@types/markdown-it": "14.2.0",
     "prettier": "3.6.2",
     "typescript": "5.2.2"
+  },
+  "dependencies": {
+    "markdown-it": "14.4.1"
   }
 }

@@ -53,7 +53,7 @@ impl Tools {
         self.execute(Operation::ListProjects).await
     }
     #[tool(
-        description = "Search IDs or text including research and closed work. Quote phrases or use prefix*. Omit query for recent tickets. Limit 1–100."
+        description = "Search by ID or partial words. Quote phrases, use prefix* for word starts, or match_any for OR. Filters include target_version (SemVer or empty string for unscheduled), priority, open_only, note_kind (work, research, review, status), author (agent, human), links, commits, and inclusive updated_from / updated_to dates (YYYY-MM-DD UTC). Sort by relevance, updated, created, priority, status, title, id, project, target_version or revision. Limit 1–100."
     )]
     async fn search_tickets(&self, Parameters(p): Parameters<Search>) -> CallToolResult {
         self.execute(Operation::SearchTickets(p)).await
@@ -65,13 +65,13 @@ impl Tools {
         self.execute(Operation::GetTicket(p)).await
     }
     #[tool(
-        description = "Create a ticket. description is the plain text body. Supply an existing project prefix from list_projects. If none exist, call create_project first. Defaults to Backlog, Normal. Supply unique request_id for retries."
+        description = "Create a ticket. description accepts plain text or Markdown. Supply an existing project prefix from list_projects. If none exist, call create_project first. Optional target_version is SemVer. Defaults to Backlog, Normal. Supply unique request_id for retries."
     )]
     async fn create_ticket(&self, Parameters(p): Parameters<Create>) -> CallToolResult {
         self.execute(Operation::CreateTicket(p)).await
     }
     #[tool(
-        description = "Patch fields at expected_revision. description replaces the body. Status: Backlog, In progress, Blocked, In review, Done. Priority: Low, Normal, High, Urgent. On transition to Done optionally include commit {repository, hash, branch?}."
+        description = "Patch fields at expected_revision. Set target_version to a SemVer string or clear it with an empty string. description replaces the body with plain text or Markdown. Status: Backlog, In progress, Blocked, In review, Done. Priority: Low, Normal, High, Urgent. On transition to Done optionally include commit {repository, hash, branch?}."
     )]
     async fn update_ticket(&self, Parameters(p): Parameters<Patch>) -> CallToolResult {
         self.execute(Operation::UpdateTicket(p)).await

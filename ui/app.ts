@@ -1,4 +1,4 @@
-export {};
+import { renderBody } from "./markdown.js";
 declare global {
   interface Window {
     __TAURI__: {
@@ -29,6 +29,7 @@ interface Ticket {
   status: string;
   priority: string;
   labels: string[];
+  target_version: string | null;
   revision: number;
   updated: string;
   created: string;
@@ -44,10 +45,11 @@ interface Note {
 }
 interface Detail {
   ticket: Ticket;
+  closing_commit: Commit | null;
   notes: Note[];
   next_before: number | null;
 }
-interface Hit extends Omit<Ticket, "description" | "labels" | "created"> {
+interface Hit extends Omit<Ticket, "description" | "labels"> {
   excerpt: string;
 }
 interface Receipt {
@@ -56,6 +58,8 @@ interface Receipt {
 }
 interface Operations {
   list_projects: Project[];
+  list_labels: string[];
+  list_target_versions: string[];
   search_tickets: Hit[];
   get_ticket: Detail;
   add_project: Project;
@@ -113,11 +117,173 @@ function message(text: string) {
 window.onunhandledrejection = (e) => message(String(e.reason));
 const statuses = ["Backlog", "In progress", "Blocked", "In review", "Done"];
 options("status", statuses);
+el("status").prepend(new Option("All open", "open"));
+options("filterPriority", ["Urgent", "High", "Normal", "Low"]);
+el("filterPriority").prepend(new Option("All priorities", "", true, true));
 el("status").prepend(new Option("All statuses", "", true, true));
 options("state", statuses);
 options("priority", ["Low", "Normal", "High", "Urgent"]);
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+function applyAppearance() {
+  const mode = val("appearance");
+  document.documentElement.dataset.theme =
+    mode === "system" ? (systemTheme.matches ? "dark" : "light") : mode;
+  void invoke("set_appearance", { mode });
+}
+field("appearance").value = localStorage.getItem("appearance") || "system";
+el("appearance").onchange = () => {
+  localStorage.setItem("appearance", val("appearance"));
+  applyAppearance();
+};
+systemTheme.addEventListener("change", applyAppearance);
+applyAppearance();
+
+const checkbox = (id: string) => el(id) as HTMLInputElement;
+const emptyFilters = () => ({
+  label: "",
+  filterVersion: "",
+  noteKind: "",
+  author: "",
+  from: "",
+  to: "",
+  match: "all",
+  hasLinks: false,
+  hasCommit: false,
+});
+let filters = emptyFilters();
+let direction = "desc";
+const quickFilters = ["project", "status", "filterPriority", "query"];
+function clearFilters() {
+  for (const key of quickFilters) field(key).value = "";
+  filters = emptyFilters();
+}
+function searchOptions() {
+  const query = val("query").trim();
+  const sort = val("sort");
+  const best = sort === "relevance" && !!query;
+  const active = [
+    filters.filterVersion === "none"
+      ? "Unscheduled"
+      : filters.filterVersion && "Target " + filters.filterVersion,
+    filters.label && "#" + filters.label,
+    filters.noteKind,
+    filters.author,
+    filters.from && "From " + filters.from,
+    filters.to && "To " + filters.to,
+    filters.hasLinks && "Links",
+    filters.hasCommit && "Commit",
+    filters.match === "any" && "Any word",
+  ].filter(Boolean);
+  el("filters").textContent = active.length
+    ? "Filters · " + active.length
+    : "Filters";
+  el("filters").classList.toggle("active", !!active.length);
+  el("activeFilters").hidden =
+    !active.length && !quickFilters.some((id) => val(id));
+  const summary = el("activeFilters").querySelector("span")!;
+  summary.textContent = active.join(" · ") || "Filtered tickets";
+  summary.title = summary.textContent;
+  el("sort").querySelector("option")!.textContent = query
+    ? "Best match"
+    : "Auto · recent";
+  const arrow = el("direction") as HTMLButtonElement;
+  arrow.disabled = best;
+  arrow.textContent = best ? "★" : direction === "asc" ? "↑" : "↓";
+  arrow.title = best
+    ? "Ranked by relevance"
+    : (direction === "asc" ? "Ascending" : "Descending") +
+      " · Click to reverse";
+  arrow.setAttribute("aria-label", arrow.title);
+  return {
+    query,
+    project: val("project") || undefined,
+    status: val("status") === "open" ? undefined : val("status") || undefined,
+    open_only: val("status") === "open",
+    priority: val("filterPriority") || undefined,
+    label: filters.label || undefined,
+    target_version:
+      filters.filterVersion === "none"
+        ? ""
+        : filters.filterVersion || undefined,
+    note_kind: filters.noteKind || undefined,
+    author: filters.author || undefined,
+    updated_from: filters.from || undefined,
+    updated_to: filters.to || undefined,
+    match_any: filters.match === "any",
+    has_links: filters.hasLinks,
+    has_commit: filters.hasCommit,
+    sort: !query && sort === "relevance" ? "updated" : sort,
+    direction: best ? undefined : direction,
+  };
+}
+function fillFilters(data: ReturnType<typeof emptyFilters>) {
+  for (const [key, v] of Object.entries(data)) {
+    if (typeof v === "boolean") checkbox(key).checked = v;
+    else field(key).value = v;
+  }
+}
+el("filters").onclick = async () => {
+  const [labels, versions] = await Promise.all([
+    run("list_labels"),
+    run("list_target_versions"),
+  ]);
+  if (
+    filters.filterVersion &&
+    filters.filterVersion !== "none" &&
+    !versions.includes(filters.filterVersion)
+  )
+    versions.push(filters.filterVersion);
+  el("filterVersion").replaceChildren(
+    new Option("Any version", ""),
+    new Option("Unscheduled", "none"),
+    ...versions.map((v) => new Option(v, v)),
+  );
+  el("labelChoices").replaceChildren(...labels.map((v) => new Option(v, v)));
+  fillFilters(filters);
+  dialog("filterDialog").showModal();
+};
+el("resetMore").onclick = () => fillFilters(emptyFilters());
+el("filterForm").onsubmit = (e) => {
+  e.preventDefault();
+  if (val("from") && val("to") && val("from") > val("to")) {
+    message("Start date must be on or before end date.");
+    return;
+  }
+  filters = {
+    label: val("label").trim(),
+    filterVersion: val("filterVersion"),
+    noteKind: val("noteKind"),
+    author: val("author"),
+    from: val("from"),
+    to: val("to"),
+    match: val("match"),
+    hasLinks: checkbox("hasLinks").checked,
+    hasCommit: checkbox("hasCommit").checked,
+  };
+  dialog("filterDialog").close();
+  return refresh(true);
+};
+el("clearFilters").onclick = () => {
+  clearFilters();
+  return refresh(true);
+};
+el("sort").onchange = () => {
+  direction = ["title", "status", "project", "id", "target_version"].includes(
+    val("sort"),
+  )
+    ? "asc"
+    : "desc";
+  return refresh(true);
+};
+el("direction").onclick = () => {
+  direction = direction === "desc" ? "asc" : "desc";
+  return refresh(true);
+};
+
+let projectNames = new Map<string, string>();
 async function projects() {
   const all = await run("list_projects");
+  projectNames = new Map(all.map((p) => [p.prefix, p.name]));
   for (const id of ["project", "prefix"]) {
     const previous = val(id);
     el(id).replaceChildren(
@@ -149,12 +315,11 @@ async function refresh(reset = false) {
   if (reset) {
     page = 0;
     selected = "";
+    el("hits").scrollTop = 0;
   }
+  const opts = searchOptions();
   const hits = await run("search_tickets", {
-    project: val("project") || undefined,
-    status: val("status") || undefined,
-    label: val("label").trim() || undefined,
-    query: val("query"),
+    ...opts,
     limit: 26,
     offset: 25 * page,
   });
@@ -163,10 +328,7 @@ async function refresh(reset = false) {
     page--;
     return refresh();
   }
-  if (
-    !selected ||
-    (val("status") === "In review" && !hits.some((h) => h.id === selected))
-  )
+  if (!selected || !hits.slice(0, 25).some((h) => h.id === selected))
     selected = hits[0]?.id || "";
   el("prev").toggleAttribute("disabled", page === 0);
   el("next").toggleAttribute("disabled", hits.length <= 25);
@@ -182,11 +344,38 @@ async function refresh(reset = false) {
       },
       hit.id === selected ? "active" : "",
     );
+    const meta = node("span", "", "hit-meta");
+    const target = node(
+      "span",
+      hit.target_version ? "v" + hit.target_version : "Unscheduled",
+      hit.target_version ? "hit-version" : "hit-unscheduled",
+    );
+    target.title = "Target version · " + (hit.target_version ?? "Unscheduled");
+    target.setAttribute("aria-label", target.title);
+    meta.append(
+      node("small", [hit.id, hit.status, hit.priority].join(" · ")),
+      target,
+    );
     btn.append(
-      node("small", hit.id + "   ·   " + hit.status + "   ·   " + hit.priority),
+      meta,
       document.createTextNode(hit.title),
       node("p", hit.excerpt),
     );
+    const created = opts.sort === "created";
+    const when = new Date(created ? hit.created : hit.updated);
+    const stamp = node(
+      "time",
+      (created ? "Created " : "Updated ") +
+        when.toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }) +
+        "  ·  r" +
+        hit.revision,
+    );
+    stamp.title = when.toLocaleString();
+    btn.append(stamp);
     list.append(btn);
   }
   if (!hits.length) list.append(node("section", "No tickets match."));
@@ -199,15 +388,7 @@ function history(parent: HTMLElement, d: Detail, gen: number) {
       node("small", n.author + "  ·  " + n.kind + "  ·  " + date(n.created)),
       node("div", n.text, "body"),
     );
-    if (n.commit) {
-      const c = n.commit;
-      entry.append(
-        node(
-          "code",
-          c.repository + (c.branch ? "  ·  " + c.branch : "") + "\n" + c.hash,
-        ),
-      );
-    }
+    if (n.commit) entry.append(commitFields(n.commit));
     for (const url of n.urls)
       entry.append(action(url, () => invoke("open_link", { url }), "link"));
     parent.append(entry);
@@ -226,6 +407,76 @@ function history(parent: HTMLElement, d: Detail, gen: number) {
     parent.append(older);
   }
 }
+function property(label: string, value: string | HTMLElement) {
+  const group = node("div");
+  const dd = node("dd");
+  dd.append(value);
+  group.append(node("dt", label), dd);
+  return group;
+}
+function commitFields(c: Commit) {
+  const fields = node("dl", "", "commit-fields");
+  fields.setAttribute("aria-label", "Closing commit");
+  fields.append(
+    property("Repository", c.repository),
+    property("Branch", c.branch || "Not specified"),
+    property("Commit hash", node("code", c.hash)),
+  );
+  return fields;
+}
+function ticketFields(t: Ticket) {
+  const fields = node("dl", "", "ticket-fields");
+  const version = t.target_version;
+  const target = action(
+    version ?? "Unscheduled",
+    () => {
+      filters.filterVersion = version ?? "none";
+      return refresh(true);
+    },
+    version ? "target" : "target unscheduled",
+  );
+  target.title = version
+    ? "Filter by target version " + version
+    : "Show unscheduled tickets";
+  const labels = node("div", "", "labels");
+  for (const label of t.labels) {
+    const chip = action(
+      "#" + label,
+      () => {
+        filters.label = label;
+        return refresh(true);
+      },
+      "badge",
+    );
+    chip.title = "Filter by " + label;
+    labels.append(chip);
+  }
+  if (!t.labels.length) labels.append(node("span", "None", "muted"));
+  fields.append(
+    property("Status", node("span", t.status, "badge")),
+    property("Priority", t.priority),
+    property("Target version", target),
+    property("Labels", labels),
+  );
+  return fields;
+}
+function ticketDate(label: string, timestamp: string) {
+  const time = node(
+    "time",
+    label +
+      " " +
+      new Date(timestamp).toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+  );
+  time.dateTime = timestamp;
+  time.title = date(timestamp);
+  return time;
+}
 async function show() {
   const gen = ++detailGeneration,
     id = selected,
@@ -236,7 +487,7 @@ async function show() {
       root.replaceChildren(
         node("h2", "Create your first project"),
         node("p", "Choose a name and ticket prefix to get started."),
-        action("＋ New project", newProject, "primary"),
+        action("+ New project", newProject, "primary"),
       );
       return;
     }
@@ -254,21 +505,32 @@ async function show() {
   const scroll = root.dataset.ticket === id ? root.scrollTop : 0;
   saveDraft();
   root.dataset.ticket = id;
-  root.replaceChildren(
-    action("Edit", () => edit(t), "right"),
-    node(
-      "small",
-      id +
-        "   /   revision " +
-        t.revision +
-        "   ·   Updated " +
-        date(t.updated),
-    ),
-    node("h2", t.title),
+  const heading = node("div", "", "row ticket-heading");
+  const project = node("div");
+  project.append(
+    projectNames.get(t.project) ?? t.project,
+    "  /  ",
+    node("b", id),
   );
-  for (const text of [t.status, t.priority, ...t.labels])
-    root.append(node("span", text, "badge"));
-  root.append(node("div", t.description, "body"));
+  heading.append(
+    project,
+    action("Edit", () => edit(t)),
+  );
+  const dates = node("small", "", "ticket-dates");
+  dates.append(
+    ticketDate("Created", t.created),
+    ticketDate("Updated", t.updated),
+    node("span", "Revision " + t.revision),
+  );
+  root.replaceChildren(heading, node("h2", t.title), ticketFields(t));
+  if (d.closing_commit) root.append(commitFields(d.closing_commit));
+  root.append(
+    dates,
+    node("h3", "Description"),
+    t.description.trim()
+      ? ticketBody(t.description)
+      : node("p", "No description"),
+  );
   const draft = drafts.get(id) || ["", "", "work"];
   const comment = node("textarea");
   comment.id = "comment";
@@ -335,7 +597,21 @@ function commitVisibility() {
     !editing || editing.status === "Done" || val("state") !== "Done";
 }
 el("state").onchange = commitVisibility;
+function ticketBody(source: string) {
+  return renderBody(source, (url) => invoke("open_link", { url }));
+}
+function setPreview(show: boolean) {
+  const preview = el("preview");
+  preview.hidden = !show;
+  el("description").hidden = show;
+  el("togglePreview").textContent = show ? "Edit source" : "Preview";
+  preview.replaceChildren();
+  if (show)
+    preview.append(ticketBody(val("description") || "Nothing to preview."));
+}
+el("togglePreview").onclick = () => setPreview(el("preview").hidden);
 function edit(t?: Ticket) {
+  setPreview(false);
   editing = t;
   requestId = crypto.randomUUID();
   el("heading").textContent = t ? "Edit " + t.id : "New ticket";
@@ -347,6 +623,10 @@ function edit(t?: Ticket) {
   field("state").value = t?.status || "Backlog";
   field("priority").value = t?.priority || "Normal";
   field("labels").value = t?.labels.join(", ") || "";
+  field("targetVersion").value = t?.target_version || "";
+  void run("list_target_versions").then((versions) =>
+    options("versionChoices", versions),
+  );
   for (const id of ["repo", "hash", "branch"]) field(id).value = "";
   commitVisibility();
   dialog("editor").showModal();
@@ -357,6 +637,7 @@ el("edit").onsubmit = async (e) => {
     title: val("title"),
     description: val("description"),
     priority: val("priority"),
+    target_version: val("targetVersion").trim() || (editing ? "" : undefined),
     status: val("state"),
     labels: val("labels")
       .split(",")
@@ -383,9 +664,12 @@ el("edit").onsubmit = async (e) => {
         project: val("prefix"),
         request_id: requestId,
       });
-  if (!editing && val("project") && val("project") !== val("prefix")) {
-    field("project").value = val("prefix");
-    for (const key of ["status", "query", "label"]) field(key).value = "";
+  if (!editing) {
+    const scoped = !!val("project");
+    clearFilters();
+    if (scoped) field("project").value = val("prefix");
+    field("sort").value = "relevance";
+    direction = "desc";
     page = 0;
   }
   dialog("editor").close();
@@ -393,7 +677,7 @@ el("edit").onsubmit = async (e) => {
   await refresh();
 };
 function inbox() {
-  for (const key of ["project", "label", "query"]) field(key).value = "";
+  clearFilters();
   field("status").value = "In review";
   return refresh(true);
 }
@@ -410,7 +694,7 @@ el("next").onclick = () => {
   return refresh();
 };
 let delay = 0;
-for (const id of ["query", "project", "status", "label"])
+for (const id of quickFilters)
   el(id).oninput = () => {
     clearTimeout(delay);
     delay = window.setTimeout(() => refresh(true), 130);
@@ -471,7 +755,7 @@ el("addProject").onsubmit = async (e) => {
     if (dialog("editor").open) {
       field("prefix").value = prefix;
     } else {
-      for (const key of ["status", "query", "label"]) field(key).value = "";
+      clearFilters();
       field("project").value = prefix;
       await refresh(true);
     }

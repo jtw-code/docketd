@@ -4,13 +4,17 @@
     <meta charset="utf-8" />
     <title>docketd</title>
     <link rel="stylesheet" href="style.css" />
+    <script src="markdown-it.min.js"></script>
     <script type="module" src="app.js"></script>
   </head>
   <body>
     <header>
-      <strong><b>✓</b> docketd</strong><button id="inbox">In review</button
-      ><span></span><button id="settings">Settings</button
-      ><button id="new" class="primary">＋ New ticket</button>
+      <strong><b aria-hidden="true"></b> docketd</strong>
+      <button id="inbox">In review</button>
+      <span></span>
+      <button id="settings">Settings</button>
+      <button id="newProject" type="button">+ New project</button>
+      <button id="new" class="primary">+ New ticket</button>
     </header>
     <main>
       <aside>
@@ -21,17 +25,29 @@
             placeholder="Search tickets and notes…"
             aria-label="Search tickets and notes"
           />
-          <div class="row">
-            <select id="project" aria-label="Project"></select>
-            <button id="newProject" type="button">＋ New project</button>
-          </div>
+          <select id="project" aria-label="Project"></select>
           <div class="row">
             <select id="status" aria-label="Status"></select>
-            <input
-              id="label"
-              placeholder="Filter by label"
-              aria-label="Filter by label"
-            />
+            <select id="filterPriority" aria-label="Priority filter"></select>
+          </div>
+          <div class="row sortRow">
+            <select id="sort" aria-label="Sort by">
+              <option value="relevance">Best match</option>
+              <option value="updated">Updated</option>
+              <option value="created">Created</option>
+              <option value="priority">Priority</option>
+              <option value="target_version">Target version</option>
+              <option value="status">Status</option>
+              <option value="title">Title</option>
+              <option value="id">Ticket ID</option>
+              <option value="project">Project</option>
+              <option value="revision">Revision</option>
+            </select>
+            <button id="direction" aria-label="Reverse sort order">↓</button>
+            <button id="filters">Filters</button>
+          </div>
+          <div id="activeFilters" hidden>
+            <span></span><button id="clearFilters">Clear all</button>
           </div>
         </section>
         <nav id="hits"></nav>
@@ -42,22 +58,121 @@
       </aside>
       <article id="detail"></article>
     </main>
-    <dialog id="editor">
-      <form id="edit">
+    <dialog id="filterDialog" aria-labelledby="filterHeading">
+      <div class="dialog-title">
+        <h2 id="filterHeading">More filters</h2>
+        <button
+          type="button"
+          class="close dismiss"
+          aria-label="Close"
+          title="Close (Esc)"
+        >
+          ×
+        </button>
+      </div>
+      <form id="filterForm">
+        <label
+          >Search terms<select id="match" autofocus>
+            <option value="all">Match all words</option>
+            <option value="any">Match any word</option>
+          </select></label
+        >
+        <small
+          >Partial words match automatically. Use quotes for an exact
+          phrase.</small
+        >
+        <label
+          >Label<input
+            id="label"
+            list="labelChoices"
+            placeholder="Any label"
+            autocomplete="off"
+        /></label>
+        <datalist id="labelChoices"></datalist>
+        <label
+          >Target version<select id="filterVersion">
+            <option value="">Any version</option>
+            <option value="none">Unscheduled</option>
+          </select></label
+        >
+        <div class="row">
+          <label
+            >Activity<select id="noteKind">
+              <option value="">Any activity</option>
+              <option value="work">Work note</option>
+              <option value="research">Research</option>
+              <option value="review">Review</option>
+              <option value="status">Status change</option>
+            </select></label
+          >
+          <label
+            >Activity by<select id="author">
+              <option value="">Anyone</option>
+              <option value="human">Human</option>
+              <option value="agent">Agent</option>
+            </select></label
+          >
+        </div>
+        <label class="startup"
+          ><input type="checkbox" id="hasLinks" />Activity includes source
+          links</label
+        >
+        <label class="startup"
+          ><input type="checkbox" id="hasCommit" />Ticket has a closing
+          commit</label
+        >
+        <div class="row">
+          <label>Updated from<input type="date" id="from" /></label>
+          <label>Through<input type="date" id="to" /></label>
+        </div>
+        <small>Both dates are inclusive, in UTC.</small>
+        <footer>
+          <button type="button" id="resetMore">Reset</button><span></span
+          ><button type="button" class="close">Cancel</button
+          ><button class="primary">Apply filters</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="editor" aria-labelledby="heading">
+      <div class="dialog-title">
         <h2 id="heading"></h2>
+        <button
+          type="button"
+          class="close dismiss"
+          aria-label="Close"
+          title="Close (Esc)"
+        >
+          ×
+        </button>
+      </div>
+      <form id="edit">
         <label for="prefix">Project</label>
         <div class="row">
           <select id="prefix" required></select
-          ><button type="button" id="newProjectInline">＋ New project</button>
+          ><button type="button" id="newProjectInline">+ New project</button>
         </div>
         <label>Title<input id="title" required autofocus /></label>
-        <label
-          >Ticket body<textarea id="description" rows="6"></textarea>
-        </label>
+        <div class="row body-controls">
+          <label for="description">Ticket body · Markdown</label>
+          <button type="button" id="togglePreview" aria-controls="preview">
+            Preview
+          </button>
+        </div>
+        <textarea id="description" rows="6"></textarea>
+        <div id="preview" hidden></div>
         <div class="row">
           <label>Status<select id="state"></select></label
           ><label>Priority<select id="priority"></select></label>
         </div>
+        <label
+          >Target version · optional<input
+            id="targetVersion"
+            list="versionChoices"
+            placeholder="e.g. 1.0.0 or 1.0.0-rc.1"
+            autocomplete="off"
+            maxlength="65"
+        /></label>
+        <datalist id="versionChoices"></datalist>
         <label>Labels · comma separated<input id="labels" /></label>
         <div id="commit" hidden>
           <h3>Closing commit · optional</h3>
@@ -75,9 +190,25 @@
         </footer>
       </form>
     </dialog>
-    <dialog id="preferences">
-      <button class="close right">Close</button>
-      <h2>Settings</h2>
+    <dialog id="preferences" aria-labelledby="settingsHeading">
+      <div class="dialog-title">
+        <h2 id="settingsHeading">Settings</h2>
+        <button
+          type="button"
+          class="close dismiss"
+          aria-label="Close"
+          title="Close (Esc)"
+        >
+          ×
+        </button>
+      </div>
+      <label
+        >Appearance<select id="appearance">
+          <option value="system">Follow system</option>
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+        </select></label
+      >
       <label class="startup"
         ><input id="login" type="checkbox" disabled />Start at login</label
       >
@@ -95,8 +226,18 @@
       <button class="right" id="quit">Quit docketd</button>
     </dialog>
     <dialog id="projectDialog" aria-labelledby="projectHeading">
-      <form id="addProject">
+      <div class="dialog-title">
         <h2 id="projectHeading">New project</h2>
+        <button
+          type="button"
+          class="close dismiss"
+          aria-label="Close"
+          title="Close (Esc)"
+        >
+          ×
+        </button>
+      </div>
+      <form id="addProject">
         <label
           >Project name<input
             id="name"
