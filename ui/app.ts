@@ -75,7 +75,19 @@ interface Receipt {
   id: string;
   revision: number;
 }
+type ViewSearch = Partial<ReturnType<typeof searchOptions>>;
+interface SavedView {
+  id: string;
+  name: string;
+  pinned: boolean;
+  search: ViewSearch;
+  revision: number;
+}
 interface Operations {
+  list_saved_views: SavedView[];
+  run_saved_view: Hit[];
+  save_view: SavedView;
+  delete_view: { deleted: string };
   list_projects: Project[];
   list_labels: string[];
   list_target_versions: string[];
@@ -285,6 +297,180 @@ function searchOptions() {
     direction: best ? undefined : direction,
   };
 }
+const viewDialog = dialog("viewDialog");
+let views: SavedView[] = [];
+let editingView: SavedView | undefined;
+let viewSearch: ViewSearch = {};
+let loadingViews = 0;
+async function loadViews() {
+  const current = ++loadingViews;
+  const items = await run("list_saved_views");
+  if (current !== loadingViews) return;
+  views = items;
+  const pinned = el("pinnedViews");
+  pinned.replaceChildren(
+    ...views
+      .filter((v) => v.pinned)
+      .map((v) => {
+        const button = action(v.name, () => applyView(v));
+        button.title = v.name;
+        return button;
+      }),
+  );
+  pinned.hidden = !pinned.childElementCount;
+}
+
+async function applyView(view: SavedView) {
+  const s = view.search;
+  try {
+    if (s.project && !projectNames.has(s.project))
+      throw Error("This view refers to an unavailable project.");
+    // Verify before replacing the current filter state. A broken view remains editable.
+    await run("run_saved_view", { id: view.id, limit: 1 });
+    if (viewDialog.open) viewDialog.close();
+    clearTimeout(delay);
+    field("project").value = s.project ?? "";
+    field("query").value = s.query ?? "";
+    field("status").value = s.open_only ? "open" : (s.status ?? "");
+    field("filterPriority").value = s.priority ?? "";
+    field("sort").value = s.sort ?? "relevance";
+    direction = s.direction ?? "desc";
+    filters = {
+      filterVersion:
+        s.target_version === "" ? "none" : (s.target_version ?? ""),
+      label: s.label ?? "",
+      noteKind: s.note_kind ?? "",
+      author: s.author ?? "",
+      from: s.updated_from ?? "",
+      to: s.updated_to ?? "",
+      match: s.match_any ? "any" : "all",
+      hasLinks: !!s.has_links,
+      hasCommit: !!s.has_commit,
+    };
+    dql.restore(s.dql ?? undefined);
+    await refresh(true);
+  } catch (error) {
+    if (!viewDialog.open) viewDialog.showModal();
+    editView(view);
+    el("viewError").textContent = String(error);
+  }
+}
+
+function describeView(search: ViewSearch) {
+  viewSearch = { ...search };
+  field("viewDql").value = search.dql ?? "";
+  el("viewSummary").textContent = [
+    search.project || "All projects",
+    ...Object.entries(search)
+      .filter(
+        ([k, v]) =>
+          !["dql", "project", "limit", "offset"].includes(k) &&
+          (v || (k === "target_version" && v === "")),
+      )
+      .map(
+        ([k, v]) => k.replace(/_/g, " ") + " " + (v === "" ? "unscheduled" : v),
+      ),
+  ].join(" · ");
+}
+function currentViewSearch() {
+  // Never label an earlier valid expression as the user's new search.
+  return {
+    ...searchOptions(),
+    dql: val("dql").trim() ? val("dql") : undefined,
+  };
+}
+function editView(view?: SavedView, copy = false) {
+  editingView = copy ? undefined : view;
+  el("viewError").textContent = "";
+  el("viewTitle").textContent = copy
+    ? "Duplicate view"
+    : view
+      ? "Edit view"
+      : "Save current view";
+  el("viewList").hidden = true;
+  el("viewForm").hidden = false;
+  field("viewName").value = copy ? view!.name + " copy" : (view?.name ?? "");
+  checkbox("viewPinned").checked = copy ? false : (view?.pinned ?? true);
+  describeView(view?.search ?? currentViewSearch());
+  el("useCurrent").hidden = !view;
+  el("deleteView").hidden = !editingView;
+  el("deleteView").textContent = "Delete";
+  el("viewName").focus();
+}
+function showViews() {
+  el("viewTitle").textContent = "Saved views";
+  el("viewForm").hidden = true;
+  el("viewError").textContent = "";
+  const list = el("viewList");
+  list.hidden = false;
+  list.replaceChildren(
+    action("Save current view", () => editView(), "primary"),
+  );
+  if (!views.length)
+    list.append(
+      node(
+        "p",
+        "Save a search with its project, filters and sort order. Pin it for quick access.",
+      ),
+    );
+  for (const v of views) {
+    const row = node("div", "", "row");
+    const button = action((v.pinned ? "★ " : "") + v.name, () => applyView(v));
+    button.title = v.name;
+    row.append(
+      button,
+      action("Edit", () => editView(v)),
+      action("Duplicate", () => editView(v, true)),
+    );
+    list.append(row);
+  }
+}
+el("views").onclick = () => {
+  showViews();
+  viewDialog.showModal();
+};
+el("backToViews").onclick = showViews;
+el("useCurrent").onclick = () => describeView(currentViewSearch());
+el("deleteView").onclick = async () => {
+  if (!editingView) return;
+  if (el("deleteView").textContent === "Delete") {
+    el("deleteView").textContent = "Confirm delete";
+    return;
+  }
+  await run("delete_view", {
+    id: editingView.id,
+    expected_revision: editingView.revision,
+  });
+  await loadViews();
+  showViews();
+};
+el("viewForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const save = el("viewForm").querySelector(
+    "button[type=submit]",
+  ) as HTMLButtonElement;
+  if (save.disabled) return;
+  save.disabled = true;
+  try {
+    await run("save_view", {
+      id: editingView?.id,
+      expected_revision: editingView?.revision,
+      name: val("viewName"),
+      pinned: checkbox("viewPinned").checked,
+      search: {
+        ...viewSearch,
+        dql: val("viewDql").trim() ? val("viewDql") : undefined,
+      },
+    });
+    await loadViews();
+    showViews();
+  } catch (error) {
+    el("viewError").textContent = String(error);
+  } finally {
+    save.disabled = false;
+  }
+};
+
 function fillFilters(data: ReturnType<typeof emptyFilters>) {
   for (const [key, v] of Object.entries(data)) {
     if (typeof v === "boolean") checkbox(key).checked = v;
@@ -1067,13 +1253,20 @@ async function connection() {
 }
 dialog("preferences").onclose = () => el("connection").replaceChildren();
 async function start() {
-  await listen<{ reviews: number }>("ticket-changed", async (e) => {
-    reviewCount(e.payload.reviews);
-    await projects();
-    await refresh();
-  });
+  await listen<{ reviews: number; views_changed: boolean; restored: boolean }>(
+    "ticket-changed",
+    async (e) => {
+      if (e.payload.views_changed) {
+        await loadViews();
+        if (!e.payload.restored) return;
+      }
+      reviewCount(e.payload.reviews);
+      await projects();
+      await refresh();
+    },
+  );
   await listen("reviews", inbox);
-  await Promise.all([projects(), connection()]);
+  await Promise.all([projects(), connection(), loadViews()]);
   await refresh();
 }
 start();

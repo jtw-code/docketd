@@ -105,6 +105,8 @@ pub enum Caller {
     Agent,
 }
 impl Caller {
+    // In an unauthenticated instance, both transports belong to Default User.
+    pub const DEFAULT_OWNER: &'static str = "default";
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Human => "human",

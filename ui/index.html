@@ -40,7 +40,9 @@
             >
               DQL
             </button>
+            <button id="views" aria-haspopup="dialog">Views</button>
           </div>
+          <div id="pinnedViews" aria-label="Pinned views" hidden></div>
           <div id="basicFields">
             <select id="project" aria-label="Project"></select>
             <div class="row">
@@ -107,6 +109,45 @@
       </aside>
       <article id="detail"></article>
     </main>
+    <dialog id="viewDialog" aria-labelledby="viewTitle">
+      <div class="dialog-title">
+        <h2 id="viewTitle">Saved views</h2>
+        <button
+          type="button"
+          class="close dismiss"
+          aria-label="Close"
+          title="Close (Esc)"
+        >
+          ×
+        </button>
+      </div>
+      <div id="viewList"></div>
+      <form id="viewForm" hidden>
+        <label>View name<input id="viewName" required maxlength="100" /></label>
+        <label
+          >Advanced query<textarea
+            id="viewDql"
+            rows="3"
+            maxlength="4096"
+            spellcheck="false"
+            placeholder="Optional DQL"
+          ></textarea>
+        </label>
+        <small id="viewSummary"></small>
+        <button id="useCurrent" type="button">
+          Use current filters and sort
+        </button>
+        <label class="startup"
+          ><input type="checkbox" id="viewPinned" /> Pin to sidebar</label
+        >
+        <footer>
+          <button type="button" id="backToViews">Back</button>
+          <button type="button" id="deleteView">Delete</button>
+          <button type="submit" class="primary">Save view</button>
+        </footer>
+      </form>
+      <p id="viewError" role="alert"></p>
+    </dialog>
     <dialog id="filterDialog" aria-labelledby="filterHeading">
       <div class="dialog-title">
         <h2 id="filterHeading">More filters</h2>

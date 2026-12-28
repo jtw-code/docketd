@@ -3,7 +3,7 @@ use anyhow::{ensure, Context, Result};
 use docketd_core::model::{Archive, Ticket};
 use rusqlite::{Connection, TransactionBehavior};
 
-pub(super) const ARCHIVE_VERSION: u32 = 5;
+pub(super) const ARCHIVE_VERSION: u32 = 6;
 
 // Entry n upgrades SQLite user_version n to n + 1. Version zero covers
 // both an empty database and the original unversioned desktop schema.
@@ -25,6 +25,7 @@ const MIGRATIONS: &[fn(&Connection) -> Result<()>] = &[
         Ok(())
     },
     |db| Ok(db.execute_batch(include_str!("storage/links.sql"))?),
+    |db| Ok(db.execute_batch(include_str!("views.sql"))?),
 ];
 
 fn schema_version(db: &Connection) -> Result<usize> {
@@ -161,7 +162,7 @@ mod tests {
     fn failure_in_final_step_rolls_back_all_steps_and_allows_retry() -> Result<()> {
         let mut db = legacy_db()?;
         // Fail after both the original FTS table and its triggers have been replaced.
-        db.execute("CREATE TABLE ticket_links(conflict INTEGER)", [])?;
+        db.execute("CREATE TABLE saved_views(conflict INTEGER)", [])?;
         assert!(migrate(&mut db).is_err());
         assert_eq!(schema_version(&db)?, 0);
         assert_eq!(
@@ -182,7 +183,7 @@ mod tests {
             ),
             0
         );
-        db.execute("DROP TABLE ticket_links", [])?;
+        db.execute("DROP TABLE saved_views", [])?;
         migrate(&mut db)?;
         assert_eq!(schema_version(&db)?, MIGRATIONS.len());
         Ok(())
@@ -233,6 +234,13 @@ mod tests {
         if version >= 5 {
             data["project_counters"] = json!({"DKT":12});
         }
+        if version >= 6 {
+            data["saved_views"] = json!([{
+                "id":"0123456789abcdef0123456789abcdef",
+                "owner":"Default User", "name":"Weekly review", "revision":3,
+                "pinned":true, "search":{"project":"DKT","dql":"updated >= startOfWeek()"}
+            }]);
+        }
         serde_json::from_value(data).unwrap()
     }
 
@@ -248,6 +256,7 @@ mod tests {
                 if version >= 5 { 12 } else { 7 }
             );
             assert_eq!(backup.links.len(), usize::from(version >= 4));
+            assert_eq!(backup.saved_views.len(), usize::from(version >= 6));
             assert_eq!(backup.notes[0].seq, 9);
             assert_eq!(
                 backup.notes[0].commit.as_ref().unwrap().branch.as_deref(),

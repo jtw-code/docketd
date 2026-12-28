@@ -43,6 +43,18 @@ impl Tools {
     async fn create_project(&self, Parameters(p): Parameters<Project>) -> CallToolResult {
         self.execute(Operation::AddProject(p)).await
     }
+    #[tool(
+        description = "List the current user's saved searches, including their IDs, names, pins, scope, ordering and original DQL."
+    )]
+    async fn list_saved_views(&self) -> CallToolResult {
+        self.execute(Operation::ListSavedViews).await
+    }
+    #[tool(
+        description = "Run a saved view by id with optional limit (1–100) and offset. Relative dates are evaluated now. Errors leave the saved view unchanged."
+    )]
+    async fn run_saved_view(&self, Parameters(p): Parameters<RunSavedView>) -> CallToolResult {
+        self.execute(Operation::RunSavedView(p)).await
+    }
     #[tool(description = "List project names and prefixes. Use a prefix as project.")]
     async fn list_projects(&self) -> CallToolResult {
         self.execute(Operation::ListProjects).await

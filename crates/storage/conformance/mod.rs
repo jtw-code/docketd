@@ -431,7 +431,7 @@ fn target_versions_preserve_retries_sort_filter_clear_and_restore() {
     .unwrap();
     assert!(read().is_null());
     let archive = db.export().unwrap();
-    assert_eq!(archive.version, 5);
+    assert_eq!(archive.version, 6);
     let dest = empty();
     dest.restore(archive.clone()).unwrap();
     assert_eq!(json!(dest.export().unwrap()), json!(archive));
@@ -767,4 +767,91 @@ fn only_committed_writes_notify_and_review_is_human_only() {
     let archive = db.export().unwrap();
     assert!(db.restore(archive).is_err());
     assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn saved_views_keep_scope_sort_and_relative_dates_across_restarts_and_backups() {
+    let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let db = open(&path);
+    add_project(&db);
+    call(
+        &db,
+        "add_project",
+        json!({"name":"Elsewhere","prefix":"OUT"}),
+    )
+    .unwrap();
+    for (title, project) in [("Zebra", "DKT"), ("Apple", "DKT"), ("Banana", "OUT")] {
+        call(
+            &db,
+            "create_ticket",
+            json!({"title":title,"project":project,"priority":"High"}),
+        )
+        .unwrap();
+    }
+    let search = json!({"dql":"updated >= -7d OR project = OUT","project":"DKT","priority":"High","sort":"title","direction":"asc"});
+    let expected = call(&db, "search_tickets", search.clone()).unwrap();
+    assert_eq!(expected.as_array().unwrap().len(), 2);
+    assert_eq!(expected[0]["title"], "Apple");
+    let mut input = json!({"name":"Recent","pinned":true,"search":search});
+    let first = call(&db, "save_view", input.clone()).unwrap();
+    drop(db);
+    let db = open(&path);
+    let run = json!({"id":first["id"]});
+    assert_eq!(call(&db, "run_saved_view", run.clone()).unwrap(), expected);
+    assert_eq!(
+        call(
+            &db,
+            "run_saved_view",
+            json!({"id":first["id"],"limit":1,"offset":1})
+        )
+        .unwrap(),
+        json!([expected[1]])
+    );
+    let mut archive = db.export().unwrap();
+    assert_eq!(
+        archive.saved_views[0].search.dql.as_deref(),
+        Some("updated >= -7d OR project = OUT")
+    );
+    let restored = empty();
+    restored.restore(archive.clone()).unwrap();
+    assert_eq!(
+        call(&restored, "run_saved_view", run.clone()).unwrap(),
+        expected
+    );
+    input["name"] = json!("Copy");
+    input["pinned"] = json!(false);
+    let copy = call(&db, "save_view", input.clone()).unwrap();
+    assert_ne!(copy["id"], first["id"]);
+    input["id"] = copy["id"].clone();
+    input["expected_revision"] = json!(1);
+    input["name"] = json!("Renamed");
+    assert_eq!(
+        call(&db, "save_view", input.clone()).unwrap()["revision"],
+        2
+    );
+    assert!(call(&db, "save_view", input).is_err());
+    call(
+        &db,
+        "delete_view",
+        json!({"id":copy["id"],"expected_revision":2}),
+    )
+    .unwrap();
+    assert_eq!(
+        db.run(Operation::ListSavedViews, Caller::Human).unwrap(),
+        json!([first])
+    );
+    let broken = empty();
+    archive.saved_views[0].search.dql = Some("obsolete = 1".into());
+    broken.restore(archive).unwrap();
+    let error = call(&broken, "run_saved_view", run).unwrap_err();
+    assert_eq!(docketd_storage::fault(&error)["start"], 0);
+    assert_eq!(
+        broken.export().unwrap().saved_views[0]
+            .search
+            .dql
+            .as_deref(),
+        Some("obsolete = 1")
+    );
+    drop(db);
+    std::fs::remove_file(path).unwrap();
 }

@@ -5,10 +5,11 @@ mod migrations;
 mod search;
 #[cfg(test)]
 mod tests;
+mod views;
 use anyhow::{ensure, Context, Result};
 use docketd_core::{model::*, *};
 use docketd_storage::{
-    ArchiveStore, Outcome, ProjectRepository, TicketRepository, TransactionalWriter,
+    ArchiveStore, Outcome, ProjectRepository, TicketRepository, TransactionalWriter, ViewRepository,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use search::search;
@@ -173,6 +174,9 @@ fn append(db: &Connection, mut n: Note) -> Result<Note> {
 }
 fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
     use Operation::*;
+    if matches!(op, SaveView(_) | DeleteView(_)) {
+        return views::write(db, op, Caller::DEFAULT_OWNER);
+    }
     let time = now(db)?;
     let (id, expected) = match &op {
         LinkTickets(p) | UnlinkTickets(p) => {
@@ -355,6 +359,11 @@ impl ProjectRepository for SqliteStore {
         projects(&*self.connection()?)
     }
 }
+impl ViewRepository for SqliteStore {
+    fn saved_views(&self, owner: &str) -> Result<Vec<SavedView>> {
+        views::list(&*self.connection()?, owner)
+    }
+}
 impl TicketRepository for SqliteStore {
     fn reviews(&self) -> Result<i64> {
         count(&*self.connection()?)
@@ -427,6 +436,7 @@ impl ArchiveStore for SqliteStore {
         let db = conn.transaction()?;
         let archive = Archive {
             version: migrations::ARCHIVE_VERSION,
+            saved_views: views::export(&db)?,
             project_counters: all(&db, "SELECT prefix,seq FROM projects", |r| {
                 Ok((r.get(0)?, r.get(1)?))
             })?
@@ -449,7 +459,9 @@ impl ArchiveStore for SqliteStore {
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         ensure!(
             tx.query_row(
-                "SELECT NOT EXISTS(SELECT 1 FROM projects) AND NOT EXISTS(SELECT 1 FROM requests)",
+                "SELECT NOT EXISTS(SELECT 1 FROM projects)
+                    AND NOT EXISTS(SELECT 1 FROM requests)
+                    AND NOT EXISTS(SELECT 1 FROM saved_views)",
                 [],
                 |r| r.get::<_, bool>(0)
             )?,
@@ -479,6 +491,9 @@ impl ArchiveStore for SqliteStore {
         }
         for link in a.links {
             links::restore(&tx, &link)?;
+        }
+        for view in a.saved_views {
+            views::restore(&tx, &view)?;
         }
         for n in a.notes {
             ensure!(

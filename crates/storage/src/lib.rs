@@ -8,6 +8,9 @@ use std::sync::Mutex;
 pub trait ProjectRepository {
     fn projects(&self) -> Result<Vec<Project>>;
 }
+pub trait ViewRepository {
+    fn saved_views(&self, owner: &str) -> Result<Vec<SavedView>>;
+}
 pub trait TicketRepository {
     fn labels(&self) -> Result<Vec<String>>;
     fn target_versions(&self) -> Result<Vec<String>>;
@@ -30,11 +33,23 @@ pub trait ArchiveStore {
     fn restore(&self, archive: Archive) -> Result<i64>;
 }
 pub trait Provider:
-    ProjectRepository + TicketRepository + TransactionalWriter + ArchiveStore + Send + Sync
+    ProjectRepository
+    + ViewRepository
+    + TicketRepository
+    + TransactionalWriter
+    + ArchiveStore
+    + Send
+    + Sync
 {
 }
 impl<T> Provider for T where
-    T: ProjectRepository + TicketRepository + TransactionalWriter + ArchiveStore + Send + Sync
+    T: ProjectRepository
+        + ViewRepository
+        + TicketRepository
+        + TransactionalWriter
+        + ArchiveStore
+        + Send
+        + Sync
 {
 }
 
@@ -45,6 +60,7 @@ pub struct Change {
     pub project: Option<String>,
     pub tickets: Vec<Revision>,
     pub restored: bool,
+    pub views_changed: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -86,6 +102,19 @@ impl Service {
         use Operation::*;
         operation.authorize(caller)?;
         match operation {
+            ListSavedViews => Ok(json!(self.provider.saved_views(Caller::DEFAULT_OWNER)?)),
+            RunSavedView(input) => {
+                let view = self
+                    .provider
+                    .saved_views(Caller::DEFAULT_OWNER)?
+                    .into_iter()
+                    .find(|v| v.id == input.id)
+                    .ok_or_else(|| anyhow::anyhow!("Saved view not found"))?;
+                let mut search = view.search;
+                search.offset = input.offset;
+                search.limit = input.limit;
+                self.run(SearchTickets(search), caller)
+            }
             ListProjects => Ok(json!(self.provider.projects()?)),
             ListLabels => Ok(json!(self.provider.labels()?)),
             ListTargetVersions => Ok(json!(self.provider.target_versions()?)),
@@ -98,20 +127,33 @@ impl Service {
                 let query = s.dql.as_deref().map(docketd_query::parse).transpose()?;
                 Ok(json!(self.provider.search(s, query)?))
             }
-            mutation => {
+            mut mutation => {
+                let views_changed = matches!(mutation, SaveView(_) | DeleteView(_));
+                if let SaveView(input) = &mut mutation {
+                    // A view starts with a fresh page. Keep the expression as
+                    // written, so relative dates resolve anew on each run.
+                    input.search.limit = None;
+                    input.search.offset = None;
+                    if let Some(dql) = input.search.dql.as_deref() {
+                        docketd_query::parse(dql)?;
+                    }
+                }
                 let publish = self.publish.lock().unwrap_or_else(|e| e.into_inner());
                 match self.provider.write(mutation, caller)? {
                     Outcome::Unchanged(value) => Ok(value),
                     Outcome::Committed { value, reviews } => {
                         let mut tickets = Vec::new();
-                        for (key, rev) in [("id", "revision"), ("target_id", "target_revision")] {
-                            if let (Some(id), Some(revision)) =
-                                (value[key].as_str(), value[rev].as_i64())
+                        if !views_changed {
+                            for (key, rev) in [("id", "revision"), ("target_id", "target_revision")]
                             {
-                                tickets.push(Revision {
-                                    id: id.into(),
-                                    revision,
-                                });
+                                if let (Some(id), Some(revision)) =
+                                    (value[key].as_str(), value[rev].as_i64())
+                                {
+                                    tickets.push(Revision {
+                                        id: id.into(),
+                                        revision,
+                                    });
+                                }
                             }
                         }
                         publish(Change {
@@ -120,6 +162,7 @@ impl Service {
                             project: value["prefix"].as_str().map(String::from),
                             tickets,
                             restored: false,
+                            views_changed,
                         });
                         Ok(value)
                     }
@@ -139,6 +182,7 @@ impl Service {
             project: None,
             tickets: vec![],
             restored: true,
+            views_changed: true,
         });
         Ok(())
     }

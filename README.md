@@ -99,6 +99,12 @@ Either direction is selectable. For example, if APP-1 needs API-2, call `link_ti
 
 Reading API-2 now shows `required_by` and APP-1 in `get_ticket.links`. Use the linked entry’s `id` as `target_id` when removing it. A change records activity and advances both revisions in one transaction. The response includes `changed`, `revision` and `target_revision`. With a current revision, repeating an existing link or removing an absent link returns `changed: false`. On a revision conflict, reread the original ticket before retrying.
 
+### Saved views
+
+Choose **Views → Save current view** to keep a named search with its project, filters, sort settings and original DQL. Pin it for one-click access in the sidebar. Select a name to run it, or use **Edit** to rename, change the pin, replace the filters or delete it. **Duplicate** creates an independent copy. A query that no longer validates stays available for editing.
+
+Agents can call `list_saved_views` and then `run_saved_view` with the selected `id` and optional `limit` and `offset`. Relative dates are resolved on each run. In local mode the app and MCP share Default User's views.
+
 ### MCP search options
 
 Pass `dql` to `search_tickets` to combine an advanced expression with ordinary filters. A DQL ORDER BY takes precedence over sort. Use `validate_query` with the same `dql` to check syntax without searching. See [DQL examples](docs/dql.md).
@@ -138,7 +144,7 @@ The pinned nookdb-core 1.1.0 source exposes transactions but lacks a ranked full
 | Linux | `$XDG_DATA_HOME/dev.docketd.desktop` or `~/.local/share/dev.docketd.desktop` |
 | Windows | `%LOCALAPPDATA%\dev.docketd.desktop` |
 
-**Export JSON** writes a new file with version 5 (restore also accepts versions 1–4), project counters, projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. See [migration and recovery instructions](docs/recovery.md). **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
+**Export JSON** writes a new file with version 6 (restore also accepts versions 1–5), saved views, project counters, projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. See [migration and recovery instructions](docs/recovery.md). **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
 
 ## Verification and release
 

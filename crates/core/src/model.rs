@@ -178,7 +178,33 @@ record!(Receipt {
     revision: i64,
     note: Option<Note>
 });
+record!(SavedView {
+    id: String,
+    owner: String,
+    name: String,
+    pinned: bool,
+    search: Search,
+    revision: i64
+});
+record!(SaveView {
+    id: Option<String>,
+    expected_revision: Option<i64>,
+    name: String,
+    pinned: bool,
+    search: Search
+});
+record!(DeleteView {
+    id: String,
+    expected_revision: i64
+});
+record!(RunSavedView {
+    id: String,
+    limit: Option<u32>,
+    offset: Option<u32>
+});
 record!(Archive {
+    #[serde(default)]
+    saved_views: Vec<SavedView>,
     #[serde(default)]
     project_counters: std::collections::BTreeMap<String,i64>,
     #[serde(default)]
@@ -194,6 +220,10 @@ record!(Archive {
 #[serde(tag = "op", content = "input", rename_all = "snake_case")]
 pub enum Operation {
     ListProjects,
+    ListSavedViews,
+    RunSavedView(RunSavedView),
+    SaveView(SaveView),
+    DeleteView(DeleteView),
     ListLabels,
     ListTargetVersions,
     AddProject(Project),

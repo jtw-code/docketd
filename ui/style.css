@@ -956,3 +956,44 @@ nav button.active:hover {
 #dqlSuggestions button[aria-selected="true"] {
   background: var(--selected);
 }
+
+#pinnedViews:not([hidden]) {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  min-width: 0;
+}
+#pinnedViews button,
+#viewList .row button:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+#pinnedViews button {
+  padding: 4px 9px;
+  color: var(--link);
+  flex-shrink: 0;
+  max-width: 80%;
+  font-size: 12px;
+}
+#viewList .row {
+  margin-top: 10px;
+}
+#viewList .row button:not(:first-child) {
+  flex: 0 0 auto;
+}
+#viewSummary {
+  display: block;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+#viewForm footer button:last-child {
+  margin-left: auto;
+}
+#viewError,
+#deleteView {
+  color: var(--error);
+}
+#viewError:empty {
+  display: none;
+}
