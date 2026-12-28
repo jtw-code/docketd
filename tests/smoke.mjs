@@ -156,14 +156,29 @@ try {
   await measure("Connected");
   await dockPolicy(1);
   const tools = (await client.listTools()).tools;
-  assert.equal(tools.length, 6);
-  assert.equal((await call("list_projects", {})).items[0].prefix, "DKT");
+  assert.equal(tools.length, 7);
+  assert.deepEqual((await call("list_projects", {})).items, []);
+  assert.ok(
+    tools
+      .find((t) => t.name === "create_ticket")
+      .inputSchema.required.includes("project"),
+  );
+  const project = { name: "Exports", prefix: "EXP" };
+  await call("create_project", { ...project, prefix: "EXP-1" }, true);
+  assert.deepEqual(await call("create_project", project), project);
+  await call("create_project", { name: "Collision", prefix: "EXP" }, true);
+  assert.deepEqual((await call("list_projects", {})).items, [
+    { name: "Exports", prefix: "EXP" },
+  ]);
+  console.log("Empty startup and explicit project creation passed");
   const create = {
     title: "Export retry",
+    project: "EXP",
     description: "Draft",
     request_id: "create",
   };
   const { id } = await call("create_ticket", create);
+  assert.equal(id, "EXP-1");
   assert.equal((await call("create_ticket", create)).id, id);
   const note = {
     id,

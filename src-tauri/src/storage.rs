@@ -286,14 +286,15 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
         AddNote(a) => (&a.id, None),
         AddProject(p) => {
             project(p)?;
-            db.execute(
-                "INSERT INTO projects(prefix,name) VALUES(?,?)",
+            let inserted = db.execute(
+                "INSERT INTO projects(prefix,name) VALUES(?,?) ON CONFLICT(prefix) DO NOTHING",
                 params![p.prefix, p.name],
             )?;
+            ensure!(inserted==1,"Project prefix {} is already in use. Check list_projects before creating another project.",p.prefix);
             return Ok(json!(p));
         }
         CreateTicket(a) => {
-            let project = a.project.clone().unwrap_or_else(|| "DKT".into());
+            let project = a.project.clone();
             let seq: i64 = db
                 .query_row(
                     "UPDATE projects SET seq=seq+1 WHERE prefix=? RETURNING seq",
@@ -410,9 +411,19 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
     }))
 }
 
+// Versions that seeded DKT could save a create receipt with a null project.
+// Keep retries of those requests compatible with explicit project selection.
+fn migrate_legacy_projects(db: &Connection) -> Result<()> {
+    db.execute("DELETE FROM projects WHERE prefix='DKT' AND name='Docket' AND seq=0 AND NOT EXISTS (SELECT 1 FROM tickets WHERE project='DKT')",[])?;
+    db.execute("UPDATE requests SET payload=json_set(payload,'$.input.project','DKT')
+             WHERE json_extract(payload,'$.op')='create_ticket' AND json_extract(payload,'$.input.project') IS NULL
+             AND json_extract(result,'$.id') LIKE 'DKT-%'",[])?;
+    Ok(())
+}
+
 impl Store {
     pub fn open(path: &Path, changed: impl Fn(i64) + Send + Sync + 'static) -> Result<Self> {
-        let db = Connection::open(path)?;
+        let mut db = Connection::open(path)?;
         db.execute_batch(include_str!("schema.sql"))?;
         if !db
             .prepare("SELECT * FROM notes")?
@@ -420,6 +431,12 @@ impl Store {
             .contains(&"commit_ref")
         {
             db.execute("ALTER TABLE notes ADD COLUMN commit_ref TEXT", [])?;
+        }
+        if db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == 0 {
+            let tx = db.transaction()?;
+            migrate_legacy_projects(&tx)?;
+            tx.pragma_update(None, "user_version", 1)?;
+            tx.commit()?;
         }
         Ok(Self {
             db: Mutex::new(db),
@@ -482,7 +499,7 @@ impl Store {
     pub fn export(&self) -> Result<Archive> {
         let db = self.db.lock().unwrap();
         Ok(Archive {
-            version: 1,
+            version: 2,
             projects: projects(&db)?,
             tickets: all(&db, "SELECT * FROM tickets ORDER BY id", ticket)?,
             notes: all(&db, "SELECT * FROM notes ORDER BY seq", note)?,
@@ -492,15 +509,14 @@ impl Store {
         })
     }
     pub fn restore(&self, a: Archive) -> Result<()> {
-        ensure!(a.version == 1, "Unsupported archive version");
+        ensure!(matches!(a.version, 1 | 2), "Unsupported archive version");
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
-        ensure!(tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM tickets) AND NOT EXISTS(SELECT 1 FROM projects WHERE prefix!='DKT')",[],|r|r.get::<_,bool>(0))?,"Restore requires an empty installation");
         ensure!(
-            a.projects.iter().any(|p| p.prefix == "DKT"),
-            "Missing default project"
+            tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM projects)", [], |r| r
+                .get::<_, bool>(0))?,
+            "Restore requires an empty installation"
         );
-        tx.execute("DELETE FROM projects", [])?;
         for p in a.projects {
             project(&p)?;
             tx.execute(
@@ -533,10 +549,17 @@ impl Store {
             append(&tx, n)?;
         }
         for (k, p, r) in a.requests {
-            serde_json::from_str::<Operation>(&p)?;
             serde_json::from_str::<Receipt>(&r)?;
             tx.execute("INSERT INTO requests VALUES(?,?,?)", params![k, p, r])?;
         }
+        if a.version == 1 {
+            migrate_legacy_projects(&tx)?;
+        }
+        let mut stmt = tx.prepare("SELECT payload FROM requests")?;
+        for payload in stmt.query_map([], |row| row.get::<_, String>(0))? {
+            serde_json::from_str::<Operation>(&payload?)?;
+        }
+        drop(stmt);
         let reviews = count(&tx)?;
         tx.commit()?;
         drop(db);

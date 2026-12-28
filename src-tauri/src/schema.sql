@@ -1,7 +1,6 @@
 PRAGMA foreign_keys=ON;
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS projects(prefix TEXT PRIMARY KEY,name TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0);
-INSERT OR IGNORE INTO projects(prefix,name) VALUES('DKT','Docket');
 CREATE TABLE IF NOT EXISTS tickets(
  id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(prefix),
  title TEXT NOT NULL, description TEXT NOT NULL, status TEXT NOT NULL,

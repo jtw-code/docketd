@@ -27,7 +27,7 @@ record!(Lookup {
 });
 record!(Create {
     title: String,
-    project: Option<String>,
+    project: String,
     description: Option<String>,
     labels: Option<Vec<String>>,
     priority: Option<String>,

@@ -123,8 +123,10 @@ async function projects() {
     el(id).replaceChildren(
       ...all.map((p) => new Option(p.name + " · " + p.prefix, p.prefix)),
     );
-    if (id === "project") el(id).prepend(new Option("All projects", ""));
-    field(id).value = previous || (id === "prefix" ? "DKT" : "");
+    el(id).prepend(
+      new Option(id === "project" ? "All projects" : "Choose a project", ""),
+    );
+    field(id).value = all.some((p) => p.prefix === previous) ? previous : "";
   }
 }
 let page = 0,
@@ -230,6 +232,14 @@ async function show() {
     root = el("detail");
   if (!id) {
     saveDraft();
+    if ((el("project") as HTMLSelectElement).options.length === 1) {
+      root.replaceChildren(
+        node("h2", "Create your first project"),
+        node("p", "Choose a name and ticket prefix to get started."),
+        action("＋ New project", newProject, "primary"),
+      );
+      return;
+    }
     root.replaceChildren(
       node("h2", "Your tickets"),
       node("p", "Create a ticket or change your search to get started."),
@@ -331,7 +341,7 @@ function edit(t?: Ticket) {
   el("heading").textContent = t ? "Edit " + t.id : "New ticket";
   field("prefix").disabled = !!t;
   el("newProjectInline").hidden = !!t;
-  field("prefix").value = t?.project || val("project") || "DKT";
+  field("prefix").value = t?.project || val("project");
   for (const key of ["title", "description"] as const)
     field(key).value = t?.[key] || "";
   field("state").value = t?.status || "Backlog";
@@ -533,9 +543,10 @@ async function connection() {
 }
 dialog("preferences").onclose = () => el("connection").replaceChildren();
 async function start() {
-  await listen<number>("ticket-changed", (e) => {
+  await listen<number>("ticket-changed", async (e) => {
     reviewCount(e.payload);
-    refresh();
+    await projects();
+    await refresh();
   });
   await listen("reviews", inbox);
   await Promise.all([projects(), connection()]);

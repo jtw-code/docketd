@@ -8,14 +8,23 @@ fn call(db: &Store, op: &str, input: Value) -> anyhow::Result<Value> {
 fn empty() -> Store {
     Store::open(Path::new(":memory:"), |_| {}).unwrap()
 }
+fn add_project(db: &Store) {
+    call(
+        db,
+        "add_project",
+        json!({"prefix":"DKT","name":"Test project"}),
+    )
+    .unwrap();
+}
 #[test]
 fn relevance_and_history() {
     let db = empty();
+    add_project(&db);
     for status in ["Done", "In review"] {
         call(
             &db,
             "create_ticket",
-            json!({"title":"Export job","labels":["api","files"],"status":status}),
+            json!({"project":"DKT","title":"Export job","labels":["api","files"],"status":status}),
         )
         .unwrap();
     }
@@ -70,9 +79,10 @@ fn relevance_and_history() {
 #[test]
 fn reopen_retry_conflict_and_restore() {
     let file = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-    let create = json!({"title":"Draft","request_id":"a"});
+    let create = json!({"project":"DKT","title":"Draft","request_id":"a"});
     let note = json!({"id":"DKT-1","text":"evidence","request_id":"b"});
     let db = Store::open(&file, |_| {}).unwrap();
+    add_project(&db);
     let first = call(&db, "create_ticket", create.clone()).unwrap();
     let receipt = call(&db, "add_note", note.clone()).unwrap();
     drop(db);
@@ -110,7 +120,12 @@ fn reopen_retry_conflict_and_restore() {
     assert!(dest.restore(a).is_err());
     assert_eq!(call(&dest, "add_note", note).unwrap(), receipt);
     assert_eq!(
-        call(&dest, "create_ticket", json!({"title":"Next"})).unwrap()["id"],
+        call(
+            &dest,
+            "create_ticket",
+            json!({"project":"DKT","title":"Next"})
+        )
+        .unwrap()["id"],
         "DKT-2"
     );
     drop(db);
@@ -164,7 +179,8 @@ fn upgrade_reopen_and_preserve_commit() {
 #[test]
 fn invalid_writes_and_history_cursor() {
     let db = empty();
-    call(&db, "create_ticket", json!({"title":"One"})).unwrap();
+    add_project(&db);
+    call(&db, "create_ticket", json!({"project":"DKT","title":"One"})).unwrap();
     let id = "DKT-1";
     assert!(call(
         &db,
@@ -201,4 +217,51 @@ fn invalid_writes_and_history_cursor() {
     let dest = empty();
     assert!(dest.restore(a).is_err());
     assert!(dest.export().unwrap().tickets.is_empty());
+}
+
+#[test]
+fn no_implicit_project_or_ticket_destination() {
+    let db = empty();
+    assert_eq!(db.run(Operation::ListProjects, "agent").unwrap(), json!([]));
+    let backup = db.export().unwrap();
+    let restored = empty();
+    restored.restore(backup).unwrap();
+    assert!(restored.export().unwrap().projects.is_empty());
+    add_project(&db);
+    assert!(call(&db, "create_ticket", json!({"title":"Needs project"})).is_err());
+    assert!(call(
+        &db,
+        "create_ticket",
+        json!({"title":"Unknown project","project":"XYZ"})
+    )
+    .is_err());
+    assert!(db.export().unwrap().tickets.is_empty());
+    assert!(db.restore(restored.export().unwrap()).is_err());
+}
+#[test]
+fn retire_only_unused_legacy_placeholder() {
+    let file = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let conn = rusqlite::Connection::open(&file).unwrap();
+    conn.execute_batch(include_str!("schema.sql")).unwrap();
+    conn.execute("INSERT INTO projects VALUES('DKT','Docket',0)", [])
+        .unwrap();
+    drop(conn);
+    let db = Store::open(&file, |_| {}).unwrap();
+    assert!(db.export().unwrap().projects.is_empty());
+    call(&db, "add_project", json!({"name":"Docket","prefix":"DKT"})).unwrap();
+    drop(db);
+    let db = Store::open(&file, |_| {}).unwrap();
+    assert_eq!(db.export().unwrap().projects.len(), 1);
+    let create = json!({"project":"DKT","title":"Existing","request_id":"legacy"});
+    let first = call(&db, "create_ticket", create.clone()).unwrap();
+    let mut a = db.export().unwrap();
+    a.version = 1;
+    let mut old: Value = serde_json::from_str(&a.requests[0].1).unwrap();
+    old["input"]["project"] = Value::Null;
+    a.requests[0].1 = old.to_string();
+    let dest = empty();
+    dest.restore(a).unwrap();
+    assert_eq!(call(&dest, "create_ticket", create).unwrap(), first);
+    drop(db);
+    std::fs::remove_file(file).unwrap();
 }

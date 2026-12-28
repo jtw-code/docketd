@@ -42,6 +42,12 @@ impl Tools {
 }
 #[tool_router]
 impl Tools {
+    #[tool(
+        description = "Create a project with a display name and a permanent unique prefix of 1–12 uppercase letters. Returns name and prefix. Use list_projects first to check for an existing project."
+    )]
+    async fn create_project(&self, Parameters(p): Parameters<Project>) -> CallToolResult {
+        self.execute(Operation::AddProject(p)).await
+    }
     #[tool(description = "List project names and prefixes. Use a prefix as project.")]
     async fn list_projects(&self) -> CallToolResult {
         self.execute(Operation::ListProjects).await
@@ -59,7 +65,7 @@ impl Tools {
         self.execute(Operation::GetTicket(p)).await
     }
     #[tool(
-        description = "Create a ticket. description is the plain text body. Defaults to DKT, Backlog, Normal. Supply unique request_id for retries."
+        description = "Create a ticket. description is the plain text body. Supply an existing project prefix from list_projects. If none exist, call create_project first. Defaults to Backlog, Normal. Supply unique request_id for retries."
     )]
     async fn create_ticket(&self, Parameters(p): Parameters<Create>) -> CallToolResult {
         self.execute(Operation::CreateTicket(p)).await

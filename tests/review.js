@@ -5,6 +5,7 @@
     );
     if (
       review &&
+      document.querySelector('#project option[value="EXP"]') &&
       document.querySelector("article .link")?.textContent ===
         "https://example.org/source"
     ) {

@@ -23,7 +23,7 @@ npm ci
 npm run dev
 ```
 
-For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` and open `src-tauri/target/release/bundle/macos/docketd.app`. Pass `--hidden` to the executable to start in the background. The first launch creates an empty DKT project. Select **＋ New project** beside the sidebar project picker or in the new ticket form. Each project has a permanent prefix and its own ticket counter.
+For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` and open `src-tauri/target/release/bundle/macos/docketd.app`. Pass `--hidden` to the executable to start in the background. The first launch starts with no projects. Every ticket requires an explicit project. Select **＋ New project** beside the sidebar project picker or in the new ticket form. Each project has a permanent prefix and its own ticket counter.
 
 ## Connect Codex
 
@@ -48,12 +48,15 @@ For a local MCP proxy use Streamable HTTP upstream at the same URL, without cred
 
 | Tool | Inputs and results |
 |---|---|
+| `create_project` | Required `name` and permanent unique `prefix` (1–12 uppercase letters). Returns both. |
 | `list_projects` | No arguments. Returns `items` with prefix and name. |
 | `search_tickets` | Optional `query`, `project` prefix, `status`, `label`, `limit` (1–100), `offset`. Returns compact `items`. Try `DKT-42`, `export retry`, `"export retry"` or `retr*`. Empty queries sort by update time. |
 | `get_ticket` | `id`, optional `before`. Returns `ticket`, newest 20 `notes`, and `next_before` for earlier history. |
-| `create_ticket` | Required `title`. Optional `project`, `description`, `priority`, `status`, `labels`, `request_id`. Returns ID and revision. |
+| `create_ticket` | Required `title` and `project` prefix. Optional `description`, `priority`, `status`, `labels`, `request_id`. Returns ID and revision. |
 | `update_ticket` | `id`, `expected_revision` and any changed title, description, priority, status or labels. Replaces supplied fields. Optionally include `commit` on transition to Done. A conflict returns `current_revision`. Reread before retrying. |
 | `add_note` | `id`, `text`, optional `kind` (work, research, review), `urls` and `request_id`. Returns ID, new revision and timestamped note. |
+
+Start with `list_projects`. If the intended project is missing, call `create_project` with `{"name":"Exports","prefix":"EXP"}`, then call `create_ticket` with `{"project":"EXP","title":"Test export retries"}`. If a project creation response is lost, check the project list before retrying.
 
 Use plain text for the body (`description`) and comments. The app attributes authors by entry point and records UTC timestamps. A note advances the ticket revision. Reuse a request ID only for identical retries, including across restarts. Status choices are Backlog, In progress, Blocked, In review and Done. Priorities are Low, Normal, High and Urgent.
 
@@ -81,7 +84,7 @@ The pinned nookdb-core 1.1.0 source exposes transactions but lacks a ranked full
 | Linux | `$XDG_DATA_HOME/dev.docketd.desktop` or `~/.local/share/dev.docketd.desktop` |
 | Windows | `%LOCALAPPDATA%\dev.docketd.desktop` |
 
-**Export JSON** writes a new file with version 1, projects, tickets, notes, closure references and retry records. Treat backups as private. **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
+**Export JSON** writes a new file with version 2 (restore also accepts version 1), projects, tickets, notes, closure references and retry records. Treat backups as private. **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
 
 ## Verification and release
 

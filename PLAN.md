@@ -29,7 +29,7 @@ Use **SQLite with rusqlite and FTS5** if the pinned NookDB Rust API cannot perfo
 
 ## Tickets and search
 
-- **Project.** A display name and a stable prefix. The app can start with one default project and let the user add others. Allocate human-readable IDs such as `DKT-42` atomically and retain them in export.
+- **Project.** A display name and a stable prefix. Start with no projects. Require an existing project prefix for every new ticket. Never assign one implicitly. Allocate human-readable IDs such as `DKT-42` atomically and retain them in export.
 - **Ticket.** Title, Markdown description, status, priority, labels, project, timestamps, and revision. Start with Backlog, In progress, Blocked, In review, and Done. Keep completed tickets searchable.
 - **Notes.** Keep timestamped work notes and review decisions with a human or agent author label. Store notes as records linked to the ticket, with text and URLs for evidence. Record status changes in the same transaction as the ticket update so the history reflects the current state.
 - **Search index.** Index title, description, labels, and work-note text. In NookDB, maintain a searchable note-text field on the ticket in the same transaction as its linked notes. Try exact ticket IDs first, then ranked text search with optional project, status, and label filters. Return bounded results with ID, title, status, project, and a short matching excerpt. Fetch full detail separately. Build excerpts in Rust if the database only supplies a score and document.
@@ -39,10 +39,11 @@ Use **SQLite with rusqlite and FTS5** if the pinned NookDB Rust API cannot perfo
 
 | Tool | Behavior |
 |---|---|
+| `create_project` | Create a project with a display name and unique permanent prefix. |
 | `list_projects` | Discover the projects and their prefixes for subsequent calls. |
 | `search_tickets` | Search with query text and optional project, status, label, and limit. Return compact hits. With an empty query, list matching tickets by most recently updated. |
 | `get_ticket` | Return one ticket by ID with its current revision and recent notes. Page older history. |
-| `create_ticket` | Create a ticket and return its stable ID and revision. |
+| `create_ticket` | Create a ticket with an explicit project prefix and return its stable ID and revision. |
 | `update_ticket` | Patch named fields against an expected revision. On conflict, return the current revision so the caller can reread and retry. |
 | `add_note` | Append a work or review note and return the committed result. |
 
