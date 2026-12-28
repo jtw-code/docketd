@@ -37,6 +37,9 @@ pub enum Direction {
 
 record!(ValidateQuery { dql: String });
 record!(Search {
+    assignee_id:Option<String>,
+    creator_id:Option<String>,
+    contributor_id:Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     dql: Option<String>,
     target_version: Option<String>,
@@ -63,6 +66,8 @@ record!(Lookup {
     before: Option<i64>
 });
 record!(Create {
+    #[serde(skip_serializing_if="Option::is_none")]
+    assignee_id:Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     target_version: Option<String>,
     title: String,
@@ -78,7 +83,17 @@ record!(Commit {
     hash: String,
     branch: Option<String>
 });
+record!(Assign {
+    id: String,
+    assignee_id: String,
+    expected_revision: i64
+});
+record!(Unassign {
+    id: String,
+    expected_revision: i64
+});
 record!(Patch {
+    assignee_id:Option<String>,
     target_version: Option<String>,
     commit: Option<Commit>,
     id: String,
@@ -103,6 +118,7 @@ record!(Review {
     text: String
 });
 record!(Hit {
+    assignee_id: Option<String>,
     target_version: Option<String>,
     id: String,
     title: String,
@@ -114,7 +130,24 @@ record!(Hit {
     updated: String,
     revision: i64
 });
+record!(Actor {
+    id: String,
+    owner_id: String,
+    origin: super::Caller
+});
+record!(Activity {
+    ticket: String,
+    revision: i64,
+    created: String,
+    actor: Actor,
+    action: String
+});
 record!(Ticket {
+    created_by:Option<Actor>,
+    updated_by:Option<Actor>,
+    reviewed_by:Option<Actor>,
+    closed_by:Option<Actor>,
+    assignee_id:Option<String>,
     target_version: Option<String>,
     id: String,
     project: String,
@@ -128,6 +161,12 @@ record!(Ticket {
     revision: i64
 });
 record!(Note {
+    #[serde(skip_serializing_if="Option::is_none")]
+    actor: Option<Actor>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    previous_assignee_id:Option<String>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    assignee_id:Option<String>,
     commit: Option<Commit>,
     seq: i64,
     ticket: String,
@@ -220,6 +259,8 @@ record!(RunSavedView {
 });
 record!(Archive {
     #[serde(default)]
+    activity:Vec<Activity>,
+    #[serde(default)]
     identities:Vec<Identity>,
     #[serde(default)]
     saved_views: Vec<SavedView>,
@@ -252,6 +293,8 @@ pub enum Operation {
     GetTicket(Lookup),
     CreateTicket(Create),
     UpdateTicket(Patch),
+    AssignTicket(Assign),
+    UnassignTicket(Unassign),
     AddNote(Append),
     LinkTickets(LinkChange),
     UnlinkTickets(LinkChange),

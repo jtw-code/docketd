@@ -930,6 +930,7 @@ name = "docketd-query"
 version = "0.1.2"
 dependencies = [
  "chrono",
+ "docketd-core",
  "semver",
  "serde",
 ]

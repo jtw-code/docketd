@@ -1,20 +1,29 @@
+use crate::identity::Directory;
 use crate::lexer::{Kind, Token};
 use crate::{dates, Diagnostic, Expr, Field, Op, Order, Predicate, Query, Value};
 use chrono::{DateTime, Utc};
+use std::collections::HashSet;
 
 const MAX_NESTING: usize = 12;
 const MAX_PREDICATES: usize = 32;
 const MAX_LIST: usize = 50;
 const MAX_SORT: usize = 5;
 const MAX_SEARCH_BYTES: usize = 512;
+const MAX_IDENTITIES: usize = 4096;
 
 type Result<T> = std::result::Result<T, Diagnostic>;
 
-pub(super) fn parse(tokens: Vec<Token>, now: DateTime<Utc>) -> Result<Query> {
+pub(super) fn parse(
+    tokens: Vec<Token>,
+    now: DateTime<Utc>,
+    directory: Directory<'_>,
+) -> Result<Query> {
     let mut parser = Parser {
         tokens: &tokens,
         predicates: 0,
         now,
+        directory,
+        remaining_ids: MAX_IDENTITIES,
     };
     let filter = if parser.current().is("order") {
         None
@@ -40,6 +49,8 @@ struct Parser<'a> {
     tokens: &'a [Token],
     predicates: usize,
     now: DateTime<Utc>,
+    directory: Directory<'a>,
+    remaining_ids: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -112,26 +123,42 @@ impl<'a> Parser<'a> {
         let name = self.current();
         let field = self.field()?;
         let operator = self.current();
-        let op = self.operator()?;
+        let mut op = self.operator()?;
         if !field.allows(op) {
             return Err(operator.error(format!("Operator not supported for {}", name.text)));
         }
-        let values = match op {
-            Op::IsEmpty | Op::IsNotEmpty => vec![],
-            Op::In | Op::NotIn => {
+        let mut values = Vec::new();
+        if !matches!(op, Op::IsEmpty | Op::IsNotEmpty) {
+            let list = matches!(op, Op::In | Op::NotIn);
+            if list {
                 self.expect("(")?;
-                let mut values = vec![self.value(field, op)?];
-                while self.consume(",") {
-                    if values.len() == MAX_LIST {
-                        return Err(self.current().error("More than 50 values in list"));
+            }
+            let mut seen = HashSet::new();
+            let mut count = 0;
+            loop {
+                if count == MAX_LIST {
+                    return Err(self.current().error("More than 50 values in list"));
+                }
+                count += 1;
+                if matches!(
+                    field,
+                    Field::Creator | Field::Assignee | Field::Contributor | Field::NoteAuthor
+                ) {
+                    let group = self.identity_value(field, &mut seen, &mut values)?;
+                    if group && !list {
+                        op = if op == Op::Eq { Op::In } else { Op::NotIn };
                     }
+                } else {
                     values.push(self.value(field, op)?);
                 }
-                self.expect(")")?;
-                values
+                if !list || !self.consume(",") {
+                    break;
+                }
             }
-            _ => vec![self.value(field, op)?],
-        };
+            if list {
+                self.expect(")")?;
+            }
+        }
         Ok(Expr::Predicate(Predicate { field, op, values }))
     }
 
@@ -153,6 +180,9 @@ impl<'a> Parser<'a> {
             "created" => Field::Created,
             "updated" => Field::Updated,
             "revision" => Field::Revision,
+            "creator" => Field::Creator,
+            "assignee" => Field::Assignee,
+            "contributor" => Field::Contributor,
             "text" => Field::Text,
             "note.kind" => Field::NoteKind,
             "note.author" => Field::NoteAuthor,
@@ -198,7 +228,7 @@ impl<'a> Parser<'a> {
         Ok(op)
     }
 
-    fn value(&mut self, field: Field, op: Op) -> Result<Value> {
+    fn literal_token(&mut self) -> Result<&'a Token> {
         let token = self.current();
         if !matches!(token.kind, Kind::Word | Kind::Quoted) || token.text.trim().is_empty() {
             return Err(
@@ -206,6 +236,65 @@ impl<'a> Parser<'a> {
             );
         }
         self.tokens = &self.tokens[1..];
+        Ok(token)
+    }
+
+    /// A group operand turns equality into set membership, including when
+    /// the group happens to contain zero or one agent.
+    fn identity_value(
+        &mut self,
+        field: Field,
+        seen: &mut HashSet<&'a str>,
+        values: &mut Vec<Value>,
+    ) -> Result<bool> {
+        let token = self.literal_token()?;
+        let function = token.kind == Kind::Word && self.consume("(");
+        let directory = self.directory;
+        let mut group = false;
+        let mut ids = Vec::new();
+        if function {
+            if token.is("currentUser") {
+                self.expect(")")?;
+                ids.push(directory.current(token)?.id.as_str());
+            } else {
+                let owner = if token.is("myAgents") {
+                    self.expect(")")?;
+                    directory.current(token)?
+                } else if token.is("agentsOf") {
+                    let arg = self.literal_token()?;
+                    self.expect(")")?;
+                    let person = directory.lookup(arg)?;
+                    if person.owner_id.is_some() {
+                        return Err(arg.error("agentsOf requires a human owner"));
+                    }
+                    person
+                } else {
+                    return Err(token.error("Expected currentUser(), myAgents() or agentsOf(name)"));
+                };
+                group = true;
+                ids.extend(directory.agents(owner).take(self.remaining_ids + 1));
+            }
+        } else if field == Field::NoteAuthor && token.text.eq_ignore_ascii_case("human") {
+            ids.push("human");
+        } else if field == Field::NoteAuthor && token.text.eq_ignore_ascii_case("agent") {
+            ids.push("agent");
+        } else {
+            ids.push(directory.lookup(token)?.id.as_str());
+        }
+        self.remaining_ids = self
+            .remaining_ids
+            .checked_sub(ids.len())
+            .ok_or_else(|| token.error("More than 4096 expanded identity values"))?;
+        for id in ids {
+            if seen.insert(id) {
+                values.push(Value::Text(id.to_owned()));
+            }
+        }
+        Ok(group)
+    }
+
+    fn value(&mut self, field: Field, op: Op) -> Result<Value> {
+        let token = self.literal_token()?;
         let text = token.text.as_str();
         if matches!(op, Op::Contains | Op::NotContains) && text.len() > MAX_SEARCH_BYTES {
             return Err(token.error("Search value exceeds 512 UTF-8 bytes"));
@@ -228,7 +317,7 @@ impl<'a> Parser<'a> {
             return Ok(Value::Timestamp(stamp));
         }
         if is_function {
-            return Err(token.error("Functions require a date field"));
+            return Err(token.error("Functions require a date or identity field"));
         }
         let choice = |allowed: &[&str]| {
             allowed
@@ -240,8 +329,9 @@ impl<'a> Parser<'a> {
         let canonical = match field {
             Field::Status => choice(&["Backlog", "In progress", "Blocked", "In review", "Done"])?,
             Field::Priority => choice(&["Low", "Normal", "High", "Urgent"])?,
-            Field::NoteKind => choice(&["work", "research", "review", "status", "link"])?,
-            Field::NoteAuthor => choice(&["human", "agent"])?,
+            Field::NoteKind => {
+                choice(&["work", "research", "review", "status", "link", "assignment"])?
+            }
             Field::Revision => {
                 let n = text
                     .parse::<i64>()

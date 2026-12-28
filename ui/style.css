@@ -463,6 +463,7 @@ nav button.active:hover {
   padding: 7px 15px;
 }
 .ticket-fields,
+.ticket-attribution,
 .commit-fields {
   display: grid;
   gap: 12px;
@@ -472,6 +473,7 @@ nav button.active:hover {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .ticket-fields dt,
+.ticket-attribution dt,
 .commit-fields dt {
   font-size: 12px;
   font-weight: 550;
@@ -479,6 +481,7 @@ nav button.active:hover {
   margin-bottom: 5px;
 }
 .ticket-fields dd,
+.ticket-attribution dd,
 .commit-fields dd {
   margin: 0;
   line-height: 1.45;
@@ -490,7 +493,31 @@ nav button.active:hover {
   min-height: 28px;
   font-weight: 550;
 }
-.ticket-fields > div:last-child,
+.ticket-fields > div:nth-child(4) {
+  grid-column: span 2;
+}
+.ticket-fields .assignee {
+  text-align: left;
+  white-space: normal;
+  color: var(--link);
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+.ticket-fields .assignee:hover {
+  text-decoration: underline;
+}
+.ticket-attribution {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  font-size: 13px;
+}
+.hit-assignee {
+  display: block;
+  margin-top: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .commit-fields > div:last-child {
   grid-column: 1 / -1;
 }

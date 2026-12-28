@@ -1,6 +1,6 @@
-use super::{all, append, load, Conflict};
+use super::{activity, all, append, load, Conflict};
 use anyhow::{ensure, Result};
-use docketd_core::model::{LinkChange, LinkedTicket, Note, Relation, TicketLink};
+use docketd_core::model::{Actor, LinkChange, LinkedTicket, Note, Relation, TicketLink};
 use rusqlite::{params, Connection, Row};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -40,7 +40,7 @@ pub(super) fn change(
     db: &Connection,
     input: &LinkChange,
     add: bool,
-    author: &str,
+    actor: &Actor,
     time: &str,
 ) -> Result<Value> {
     let ticket = load(db, &input.id)?;
@@ -58,22 +58,42 @@ pub(super) fn change(
     };
     let changed = db.execute(sql, key)? != 0;
     if changed {
+        ensure!(
+            ticket.revision < i64::MAX && other.revision < i64::MAX,
+            "Ticket revision exhausted"
+        );
         db.execute(
-            "UPDATE tickets SET revision=revision+1, updated=? WHERE id IN (?,?)",
-            params![time, ticket.id, other.id],
+            "UPDATE tickets SET revision=revision+1, updated=?, updated_by=? WHERE id IN (?,?)",
+            params![time, json!(actor).to_string(), ticket.id, other.id],
         )?;
         let action = if add { "Linked" } else { "Unlinked" };
         for (id, kind, target) in [
             (&ticket.id, input.relation, &other.id),
             (&other.id, input.relation.inverse(), &ticket.id),
         ] {
+            let revision = if id == &ticket.id {
+                ticket.revision
+            } else {
+                other.revision
+            };
+            activity::record(
+                db,
+                id,
+                revision + 1,
+                time,
+                actor,
+                if add { "link" } else { "unlink" },
+            )?;
             let label = kind.name().replace('_', " ");
             append(
                 db,
                 Note {
                     seq: 0,
                     ticket: id.clone(),
-                    author: author.into(),
+                    author: actor.origin.as_str().into(),
+                    actor: Some(actor.clone()),
+                    previous_assignee_id: None,
+                    assignee_id: None,
                     kind: "link".into(),
                     text: format!("{action} · {id} {label} {target}"),
                     created: time.into(),

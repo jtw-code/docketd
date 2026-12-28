@@ -1,4 +1,8 @@
-WITH words AS MATERIALIZED (
+WITH contributors AS NOT MATERIALIZED (
+  SELECT ticket, actor_id FROM activity
+  UNION ALL
+  SELECT ticket, json_extract(actor,'$.id') FROM notes
+), words AS MATERIALIZED (
   SELECT rowid AS rid,snippet(ft,-1,'','','…',22) AS excerpt,bm25(ft,6,2,3,1) AS score
   FROM ft WHERE ft MATCH :words AND :exact IS NULL
 ), matches AS (
@@ -12,10 +16,13 @@ WITH words AS MATERIALIZED (
   UNION ALL
   SELECT rowid,substr(description,1,160),0,0 FROM tickets WHERE :exact='' OR id=:exact
 )
-SELECT id,title,status,project,substr(excerpt,1,280),priority,updated,revision,created,target_version
+SELECT id,title,status,project,substr(excerpt,1,280),priority,updated,revision,created,target_version,assignee_id
 FROM matches JOIN tickets t ON t.rowid=rid
 WHERE (:project IS NULL OR project=:project)
   AND (:status IS NULL OR status=:status)
+  AND (:assignee IS NULL OR coalesce(t.assignee_id,'')=:assignee)
+  AND (:creator IS NULL OR json_extract(t.created_by,'$.id')=:creator)
+  AND (:contributor IS NULL OR EXISTS(SELECT 1 FROM contributors c WHERE c.ticket=t.id AND c.actor_id=:contributor))
   AND (:target IS NULL OR coalesce(target_version,'')=:target)
   AND (:priority IS NULL OR priority=:priority)
   AND (NOT :open OR status!='Done')

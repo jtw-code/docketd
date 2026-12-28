@@ -1,5 +1,7 @@
 # Backup and recovery
 
+For headless deployments, see the [server backup, verification and restore commands](backup.md).
+
 Before upgrading, pause writers and use **Settings → Local backup → Export JSON**. Keep the export outside the [data directory](../README.md#storage-and-recovery). It includes every project, ticket, research note, source URL, commit reference, relationship, saved view, identity and saved retry request. Treat it as private. Desktop preferences and application binaries are separate.
 
 ## If startup fails
@@ -19,7 +21,7 @@ Before upgrading, pause writers and use **Settings → Local backup → Export J
 
 ## Format compatibility
 
-SQLite schema versions 0 through 6 and JSON archive versions 1 through 7 are supported. They use independent version numbers. Current exports use archive version 7. Older releases may require an export made before the upgrade.
+SQLite schema versions 0 through 8 and JSON archive versions 1 through 8 are supported. They use independent version numbers. Current exports use archive version 8. Older releases may require an export made before the upgrade.
 
 | JSON version | Restore behavior |
 | --- | --- |
@@ -30,5 +32,6 @@ SQLite schema versions 0 through 6 and JSON archive versions 1 through 7 are sup
 | 5 | Preserves the last allocated ticket number for every project, even when greater than the largest remaining ticket number. |
 | 6 | Retains saved views, including their owners, names, pin settings, revisions and filters. Restore preserves the original DQL without running it. |
 | 7 | Keeps people and agents, including stable IDs, agent ownership, instance labels and inactive entries. Older archives start with the reserved Default User. |
+| 8 | Preserves ticket assignments, creator, editor, reviewer and closer references, note attribution and revision activity. Older notes retain their human or agent origin. Unknown identities stay unset. |
 
-Versions 1 through 4 derive project counters from the largest restored ticket IDs. All versions rebuild the word and substring indexes from restored tickets and notes.
+Versions 1 through 4 derive project counters from the largest restored ticket IDs. All versions rebuild the word and substring indexes for tickets and individual notes.

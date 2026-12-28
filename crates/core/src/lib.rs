@@ -98,7 +98,9 @@ pub fn validate_note(n: &Note) -> Result<()> {
 }
 
 /// Set by the transport. A request body cannot choose its caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Caller {
     Human,
@@ -114,6 +116,30 @@ impl Caller {
         }
     }
 }
+impl From<Caller> for Actor {
+    fn from(origin: Caller) -> Self {
+        Self {
+            id: Caller::DEFAULT_OWNER.into(),
+            owner_id: Caller::DEFAULT_OWNER.into(),
+            origin,
+        }
+    }
+}
+impl Actor {
+    pub fn check(&self, identity: &Identity) -> Result<()> {
+        ensure!(
+            identity.id == self.id
+                && self.owner_id == identity.owner_id.as_deref().unwrap_or(&identity.id),
+            "Caller owner does not match registered identity"
+        );
+        ensure!(
+            self.id == Caller::DEFAULT_OWNER
+                || (self.origin == Caller::Agent) == identity.owner_id.is_some(),
+            "Caller origin does not match registered identity"
+        );
+        Ok(())
+    }
+}
 impl Operation {
     pub fn authorize(&self, caller: Caller) -> Result<()> {
         ensure!(
@@ -126,7 +152,7 @@ impl Operation {
         );
         Ok(())
     }
-    pub fn request_key(&self, caller: Caller) -> Result<Option<String>> {
+    pub fn request_key(&self, caller: &Actor) -> Result<Option<String>> {
         let id = match self {
             Self::CreateTicket(a) => a.request_id.as_ref(),
             Self::AddNote(a) => a.request_id.as_ref(),
@@ -134,7 +160,13 @@ impl Operation {
         };
         id.map(|id| {
             ensure!(required(id, 128), "Invalid request ID");
-            Ok(format!("{}:{id}", caller.as_str()))
+            // Retain existing single-user keys exactly. Named principals have
+            // a separate namespace, outside both legacy role prefixes.
+            if caller.id == Caller::DEFAULT_OWNER {
+                Ok(format!("{}:{id}", caller.origin.as_str()))
+            } else {
+                Ok(format!("principal:{}:{id}", caller.id))
+            }
         })
         .transpose()
     }

@@ -1,3 +1,4 @@
+mod activity;
 mod dql;
 mod identities;
 #[path = "storage/links.rs"]
@@ -54,6 +55,11 @@ fn ticket(r: &Row) -> rusqlite::Result<Ticket> {
         updated: r.get(8)?,
         revision: r.get(9)?,
         target_version: r.get(10)?,
+        created_by: activity::read(r, 11)?,
+        updated_by: activity::read(r, 12)?,
+        reviewed_by: activity::read(r, 13)?,
+        closed_by: activity::read(r, 14)?,
+        assignee_id: r.get(15)?,
     })
 }
 fn note(r: &Row) -> rusqlite::Result<Note> {
@@ -69,6 +75,9 @@ fn note(r: &Row) -> rusqlite::Result<Note> {
                     Box::new(e),
                 )
             })?,
+        actor: activity::read(r, 8)?,
+        previous_assignee_id: r.get(9)?,
+        assignee_id: r.get(10)?,
         seq: r.get(0)?,
         ticket: r.get(1)?,
         author: r.get(2)?,
@@ -139,7 +148,7 @@ fn detail(db: &Connection, a: Lookup) -> Result<Detail> {
 fn insert(db: &Connection, t: &Ticket) -> Result<()> {
     validate(t)?;
     db.execute(
-        "INSERT INTO tickets(id,project,title,description,status,priority,labels,created,updated,revision,target_version) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO tickets(id,project,title,description,status,priority,labels,created,updated,revision,target_version,created_by,updated_by,reviewed_by,closed_by,assignee_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         params![
             t.id,
             t.project,
@@ -151,7 +160,8 @@ fn insert(db: &Connection, t: &Ticket) -> Result<()> {
             t.created,
             t.updated,
             t.revision,
-            t.target_version
+            t.target_version,
+            activity::encode(t.created_by.as_ref()),activity::encode(t.updated_by.as_ref()),activity::encode(t.reviewed_by.as_ref()),activity::encode(t.closed_by.as_ref()),t.assignee_id
         ],
     )?;
     Ok(())
@@ -159,7 +169,7 @@ fn insert(db: &Connection, t: &Ticket) -> Result<()> {
 fn append(db: &Connection, mut n: Note) -> Result<Note> {
     validate_note(&n)?;
     db.execute(
-        "INSERT INTO notes VALUES(NULLIF(?,0),?,?,?,?,?,?,?)",
+        "INSERT INTO notes(seq,ticket,author,kind,body,urls,created,commit_ref,actor,previous_assignee_id,assignee_id) VALUES(NULLIF(?,0),?,?,?,?,?,?,?,?,?,?)",
         params![
             n.seq,
             n.ticket,
@@ -168,25 +178,29 @@ fn append(db: &Connection, mut n: Note) -> Result<Note> {
             n.text,
             json!(n.urls).to_string(),
             n.created,
-            n.commit.as_ref().map(|v| json!(v).to_string())
+            n.commit.as_ref().map(|v| json!(v).to_string()),
+            activity::encode(n.actor.as_ref()),n.previous_assignee_id,n.assignee_id
         ],
     )?;
     n.seq = db.last_insert_rowid();
     Ok(n)
 }
-fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
+fn write(db: &Connection, op: Operation, actor: &Actor) -> Result<Value> {
+    let author = actor.origin.as_str();
     use Operation::*;
     if let SaveIdentity(input) = op {
         return Ok(json!(identities::save(db, input)?));
     }
     if matches!(op, SaveView(_) | DeleteView(_)) {
-        return views::write(db, op, Caller::DEFAULT_OWNER);
+        return views::write(db, op, &actor.owner_id);
     }
     let time = now(db)?;
     let (id, expected) = match &op {
         LinkTickets(p) | UnlinkTickets(p) => {
-            return links::change(db, p, matches!(op, LinkTickets(_)), author, &time);
+            return links::change(db, p, matches!(op, LinkTickets(_)), actor, &time);
         }
+        AssignTicket(p) => (&p.id, Some(p.expected_revision)),
+        UnassignTicket(p) => (&p.id, Some(p.expected_revision)),
         UpdateTicket(p) => (&p.id, Some(p.expected_revision)),
         Review(p) => (&p.id, Some(p.expected_revision)),
         AddNote(a) => (&a.id, None),
@@ -208,7 +222,16 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
                     |r| r.get(0),
                 )
                 .context("Unknown project")?;
-            let t = Ticket {
+            let mut t = Ticket {
+                created_by: Some(actor.clone()),
+                updated_by: Some(actor.clone()),
+                closed_by: if a.status.as_deref() == Some("Done") {
+                    Some(actor.clone())
+                } else {
+                    None
+                },
+                reviewed_by: None,
+                assignee_id: None,
                 id: format!("{project}-{seq}"),
                 project,
                 title: a.title.trim().into(),
@@ -222,10 +245,18 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
                 status: a.status.clone().unwrap_or_else(|| "Backlog".into()),
                 labels: a.labels.clone().unwrap_or_default(),
                 created: time.clone(),
-                updated: time,
+                updated: time.clone(),
                 revision: 1,
             };
             insert(db, &t)?;
+            if let Some(assignee) = &a.assignee_id {
+                activity::assign(db, &mut t, actor, &time, Some(assignee.clone()))?;
+                db.execute(
+                    "UPDATE tickets SET assignee_id=? WHERE id=?",
+                    params![assignee, t.id],
+                )?;
+            }
+            activity::record(db, &t.id, 1, &time, actor, "create")?;
             return Ok(json!(Receipt {
                 id: t.id,
                 revision: 1,
@@ -239,10 +270,14 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
         ensure!(rev == t.revision, Conflict(t.revision));
     }
     let old = t.status.clone();
+    let ticket_id = t.id.clone();
     let make_note = |kind: String, text: String, urls: Vec<String>| Note {
         seq: 0,
         commit: None,
-        ticket: t.id.clone(),
+        ticket: ticket_id.clone(),
+        actor: Some(actor.clone()),
+        previous_assignee_id: None,
+        assignee_id: None,
         author: author.into(),
         kind,
         text,
@@ -250,7 +285,25 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
         created: time.clone(),
     };
     let mut commit = None;
+    let action = match &op {
+        AssignTicket(_) | UnassignTicket(_) => "assign",
+        Review(_) => "review",
+        AddNote(_) => "note",
+        _ => "update",
+    };
     let added = match op {
+        AssignTicket(p) => {
+            ensure!(
+                !p.assignee_id.is_empty(),
+                "Use unassign_ticket to remove an assignment"
+            );
+            activity::assign(db, &mut t, actor, &time, Some(p.assignee_id))?;
+            None
+        }
+        UnassignTicket(_) => {
+            activity::assign(db, &mut t, actor, &time, None)?;
+            None
+        }
         UpdateTicket(p) => {
             commit = p.commit;
             ensure!(
@@ -259,9 +312,13 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
                     || p.target_version.is_some()
                     || p.priority.is_some()
                     || p.status.is_some()
+                    || p.assignee_id.is_some()
                     || p.labels.is_some(),
                 "Empty update"
             );
+            if let Some(v) = p.assignee_id {
+                activity::assign(db, &mut t, actor, &time, (!v.is_empty()).then_some(v))?;
+            }
             if let Some(v) = p.title {
                 t.title = v.trim().into()
             }
@@ -303,6 +360,7 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
                 author == "human" && old == "In review",
                 "Only a human can approve a ticket in review"
             );
+            t.reviewed_by = Some(actor.clone());
             t.status = "Done".into();
             Some(append(db, make_note("review".into(), p.text, vec![]))?)
         }
@@ -313,16 +371,24 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
         "Attach a commit only when changing status to Done"
     );
     if old != t.status {
+        t.closed_by = (t.status == "Done").then(|| actor.clone());
+        if t.status != "Done" {
+            t.reviewed_by = None;
+        }
         let mut change = make_note("status".into(), format!("{old} → {}", t.status), vec![]);
         change.commit = commit;
         append(db, change)?;
     }
-    t.revision += 1;
+    t.revision = t
+        .revision
+        .checked_add(1)
+        .context("Ticket revision exhausted")?;
     validate(&t)?;
     db.execute(
- "UPDATE tickets SET title=?, description=?, status=?, priority=?, labels=?, updated=?, revision=?, target_version=? WHERE id=?",
- params![t.title,t.description,t.status,t.priority,json!(t.labels).to_string(),time,t.revision,t.target_version,t.id]
+ "UPDATE tickets SET title=?, description=?, status=?, priority=?, labels=?, updated=?, revision=?, target_version=?, assignee_id=?,updated_by=?,reviewed_by=?,closed_by=? WHERE id=?",
+ params![t.title,t.description,t.status,t.priority,json!(t.labels).to_string(),time,t.revision,t.target_version,t.assignee_id,json!(actor).to_string(),activity::encode(t.reviewed_by.as_ref()),activity::encode(t.closed_by.as_ref()),t.id]
  )?;
+    activity::record(db, &t.id, t.revision, &time, actor, action)?;
     Ok(json!(Receipt {
         id: t.id,
         revision: t.revision,
@@ -400,11 +466,12 @@ impl TicketRepository for SqliteStore {
     }
 }
 impl TransactionalWriter for SqliteStore {
-    fn write(&self, op: Operation, caller: Caller) -> Result<Outcome> {
-        let author = caller.as_str();
+    fn write(&self, op: Operation, caller: &Actor) -> Result<Outcome> {
+        op.authorize(caller.origin)?;
         let request = op.request_key(caller)?;
         let mut db = self.connection()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        caller.check(&identities::require_active(&tx, &caller.id)?)?;
         let payload = json!(op).to_string();
         if let Some(key) = &request {
             if let Some((prev, result)) = tx
@@ -422,7 +489,7 @@ impl TransactionalWriter for SqliteStore {
                 return Ok(Outcome::Unchanged(serde_json::from_str(&result)?));
             }
         }
-        let result = write(&tx, op, author)?;
+        let result = write(&tx, op, caller)?;
         if let Some(key) = request {
             tx.execute(
                 "INSERT INTO requests VALUES(?,?,?)",
@@ -446,6 +513,7 @@ impl ArchiveStore for SqliteStore {
         let db = conn.transaction()?;
         let archive = Archive {
             version: migrations::ARCHIVE_VERSION,
+            activity: activity::export(&db)?,
             identities: identities::list(&db)?,
             saved_views: views::export(&db)?,
             project_counters: all(&db, "SELECT prefix,seq FROM projects", |r| {
@@ -495,6 +563,12 @@ impl ArchiveStore for SqliteStore {
             )?;
         }
         for t in a.tickets {
+            for actor in [&t.created_by, &t.updated_by, &t.reviewed_by, &t.closed_by]
+                .into_iter()
+                .flatten()
+            {
+                actor.check(&identities::get(&tx, &actor.id)?)?;
+            }
             let seq = migrations::ticket_sequence(&t)?;
             insert(&tx, &t)?;
             tx.execute(
@@ -508,13 +582,23 @@ impl ArchiveStore for SqliteStore {
         for view in a.saved_views {
             views::restore(&tx, &view)?;
         }
+        for entry in a.activity {
+            activity::restore(&tx, entry)?;
+        }
         for n in a.notes {
+            if let Some(actor) = &n.actor {
+                actor.check(&identities::get(&tx, &actor.id)?)?;
+                ensure!(
+                    actor.origin.as_str() == n.author,
+                    "Note author origin mismatch"
+                );
+            }
             ensure!(
                 n.seq > 0
                     && matches!(n.author.as_str(), "human" | "agent")
                     && matches!(
                         n.kind.as_str(),
-                        "work" | "research" | "review" | "status" | "link"
+                        "work" | "research" | "review" | "status" | "link" | "assignment"
                     ),
                 "Invalid history"
             );

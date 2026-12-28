@@ -12,6 +12,9 @@ Use DQL in advanced search or pass a `dql` string to the MCP tool `search_ticket
 | Triage blocked work | `status = Blocked AND priority IN (High, Urgent) ORDER BY updated` |
 | Find stale work | `status != Done AND updated < -7d ORDER BY updated ASC` |
 | Find missing closing commits | `status = Done AND commit IS EMPTY` |
+| Find work assigned to me or my agents | `assignee IN (currentUser(), myAgents()) AND status != Done` |
+| Find tickets another person’s agents contributed to | `contributor = agentsOf('Ava Lee')` |
+| Find research written by my agents | `note.kind = research AND note.author = myAgents()` |
 | Review this week’s updated tickets with research notes | `note.kind = research AND updated >= startOfWeek() ORDER BY updated DESC` |
 | Combine text and labels | `(text ~ "token proxy" OR label = auth) AND status NOT IN (Done, "In review")` |
 | Find tickets with source links | `note.url IS NOT EMPTY` |
@@ -36,7 +39,7 @@ search_tickets({
 })
 ```
 
-An error covers UTF-8 bytes from `start` inclusive to `end` exclusive in the decoded query. Equal offsets at the end indicate a missing token. Validation checks the query independently of stored data, so an unknown project prefix with valid syntax can pass.
+An error covers UTF-8 bytes from `start` inclusive to `end` exclusive in the decoded query. Equal offsets at the end indicate a missing token. Validation resolves identity references against the user directory. It does not check whether matching tickets or project prefixes exist.
 
 Simple filters, the ordinary `query` search and the DQL expression must **all** match. The `match_any` option affects the ordinary `query` only. DQL `ORDER BY` overrides `sort` and `direction`. Filtering and ordering precede pagination, with up to 100 tickets per page. Omit `dql` to use simple search alone.
 
@@ -62,8 +65,11 @@ Simple filters, the ordinary `query` search and the DQL expression must **all** 
 | `target_version` | Semantic version, optional leading `v`, e.g. `v1.2.0-rc.1` | Ordered | Yes |
 | `created`, `updated` | UTC instant | Ordered | Yes |
 | `revision` | Nonnegative integer | Ordered | Yes |
-| `note.kind` | `work`, `research`, `review`, `status`, `link` | | |
-| `note.author` | `human` or `agent` | | |
+| `creator` | Identity that created the ticket | | |
+| `assignee` | Currently assigned identity | | |
+| `contributor` | Identity recorded in ticket activity or notes | | |
+| `note.kind` | `work`, `research`, `review`, `status`, `link`, `assignment` | | |
+| `note.author` | Identity or the origin category `human` or `agent` | | |
 | `note.text` | Activity text | Text match | |
 | `note.created` | UTC instant | Ordered | |
 | `note.url` | Individual source URL | Text match | |
@@ -74,13 +80,25 @@ Versions use numeric components, with prereleases before the corresponding relea
 
 `commit IS NOT EMPTY` follows the `closing_commit` in `get_ticket`. The ticket must be Done and its latest status entry must have a commit. A reopened ticket or a ticket closed again without a commit will match `commit IS EMPTY`. The simple `has_commit` filter includes historical commits.
 
+### People and agents
+
+Use a stable identity ID or an unambiguous display name with `creator`, `assignee`, `contributor` and `note.author`. IDs match exactly and take precedence over names. Display names ignore ASCII case. Two agents named Codex require IDs to distinguish them, even if they have different owners or instance labels. Explicit references include inactive identities so historical work remains searchable. Prefer IDs in saved queries that need to survive display name changes.
+
+On `note.author` the values `human` and `agent` always select an origin category, including on legacy notes. Use the identity’s ID to select a person or agent whose name matches a category.
+
+- `currentUser()` selects the active human owner, including when one of that person’s agents is calling.
+- `myAgents()` selects that owner’s active agents. It excludes the owner.
+- `agentsOf('Ava Lee')` selects an identified human’s active agents. The argument accepts a name or ID. An inactive owner has no active agents.
+
+These functions work with `=`, `!=`, `IN` and `NOT IN`. For a group, equality means membership. An empty group matches no tickets with `=` and all tickets with `!=`. Lists can mix literals and functions, and groups expand when the query runs.
+
 ### Matching text and collections
 
 Equality on titles, descriptions, labels, activity text and URLs ignores ASCII case. For `id`, `label` and `note.url`, `~` looks for a literal substring, ignoring ASCII case.
 
 For `text`, `title`, `description` and `note.text`, `~` uses the full-text search indexes. Words match by prefix and terms of at least three characters can also match inside words. All terms must match. Use `title ~ "auth*"` to require a word prefix. To search an exact phrase, preserve the inner double quotes as in `description ~ '"release build"'`.
 
-A positive label or note predicate succeeds when at least one item matches. Predicates are independent, so `note.kind = research AND note.author = human` can match two different notes. To require a single human research note, combine the simple filters `note_kind` and `author` in `search_tickets`. The full-text index combines note bodies per ticket, so terms of `note.text ~ "proxy token"` may also occur in separate notes.
+Each positive label predicate requires at least one matching label. Positive note conditions apply to the **same note**. For example, `note.kind = research AND note.author = human AND note.text ~ "proxy token"` requires one human research note matching both terms. Grouping with parentheses preserves this rule. Negative note comparisons test absence across the ticket. Use `NOT (note.kind = research AND note.author = human)` to exclude tickets with any human research note.
 
 Negative predicates include missing values. For example, `label != security` requires that no label equals `security`, and it includes unlabeled tickets. To require a scheduled version other than 1.0.0, use `target_version IS NOT EMPTY AND target_version != 1.0.0`.
 
@@ -95,4 +113,4 @@ Every execution takes one clock reading for all date expressions. Saved queries 
 
 ## Limits
 
-Each query accepts up to 4,096 UTF-8 bytes, 256 tokens, 32 predicates, 12 combined levels of grouping and unary `NOT`, 50 values per list and five distinct sort keys. A `~` or `!~` value can contain up to 512 UTF-8 bytes. Null characters are invalid. SQLite can interrupt expensive searches, in which case adding a project or narrowing search terms may help.
+Each query accepts up to 4,096 UTF-8 bytes, 256 tokens, 32 predicates, 12 combined levels of grouping and unary `NOT`, 50 input values per list, 4,096 identity values after group expansion and five distinct sort keys. A `~` or `!~` value can contain up to 512 UTF-8 bytes. Null characters are invalid. SQLite can interrupt expensive searches, in which case adding a project or narrowing search terms may help.

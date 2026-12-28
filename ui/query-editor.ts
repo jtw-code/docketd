@@ -22,6 +22,15 @@ export function queryEditor(options: EditorOptions) {
   const draft = new DqlDraft();
   let pending = 0;
   let selected = 0;
+  let request = 0;
+  async function reloadChoices() {
+    if (!draft.advanced) return;
+    const current = ++request;
+    const next = await options.choices();
+    if (current !== request || !draft.advanced) return;
+    values = next;
+    if (!list.hidden) suggest();
+  }
 
   function mode(advanced: boolean) {
     draft.advanced = advanced;
@@ -33,10 +42,7 @@ export function queryEditor(options: EditorOptions) {
     if (advanced) {
       input.focus();
       sync();
-      void options.choices().then((next) => {
-        values = next;
-        if (!list.hidden) suggest();
-      });
+      void reloadChoices();
     }
   }
   el("basicMode").onclick = () => mode(false);
@@ -89,16 +95,21 @@ export function queryEditor(options: EditorOptions) {
     );
     if (
       !options.length ||
-      (options.length === 1 && options[0] === input.value.slice(from, to))
+      (options.length === 1 &&
+        (typeof options[0] === "string" ? options[0] : options[0].value) ===
+          input.value.slice(from, to))
     )
       return;
-    for (const value of options.slice(0, 30)) {
+    for (const option of options.slice(0, 30)) {
+      const value = typeof option === "string" ? option : option.value;
       const item = document.createElement("button");
       item.type = "button";
       item.id = "suggestion-" + list.children.length;
       item.tabIndex = -1;
       item.setAttribute("role", "option");
-      item.textContent = value;
+      item.textContent =
+        typeof option === "string" ? value : option.label + " · " + value;
+      item.title = item.textContent;
       item.onmousedown = (e) => e.preventDefault();
       item.onclick = () => {
         input.setRangeText(value, from, to, "end");
@@ -180,6 +191,7 @@ export function queryEditor(options: EditorOptions) {
     get sort() {
       return draft.sort;
     },
+    reloadChoices,
     restore,
     reset: () => restore(),
   };

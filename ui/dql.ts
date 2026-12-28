@@ -26,6 +26,9 @@ const fields = [
   "note.created",
   "note.url",
   "commit",
+  "assignee",
+  "creator",
+  "contributor",
 ];
 const keywords = [
   "and",
@@ -38,6 +41,9 @@ const keywords = [
   "by",
   "asc",
   "desc",
+  "currentuser",
+  "myagents",
+  "agentsof",
 ];
 
 export function tokens(source: string) {
@@ -86,9 +92,11 @@ export function diagnostic(
   };
 }
 
-export type Choices = Record<string, string[]>;
+// Display names help with discovery, but insert stable IDs into the expression.
+export type Suggestion = string | { value: string; label: string };
+export type Choices = Record<string, Suggestion[]>;
 export function completions(source: string, caret: number, values: Choices) {
-  const choices = (field: string): string[] =>
+  const choices = (field: string): Suggestion[] =>
     Array.isArray(values[field]) ? values[field] : [];
   const input = tokens(source.slice(0, caret)).filter((t) => t.text.trim());
   const last = input[input.length - 1];
@@ -102,12 +110,19 @@ export function completions(source: string, caret: number, values: Choices) {
   const words = input.map((t) => t.word);
   const prev = words[words.length - 1];
   // Only offer field names where a predicate or sort key can start.
-  let options: string[] = [];
-  const list = words.lastIndexOf("in");
-  if (list >= 0 && words[list + 1] === "(" && words.lastIndexOf(")") < list) {
+  let options: Suggestion[] = [];
+  // Find the innermost still-open list, ignoring nested function calls.
+  const open: number[] = [];
+  words.forEach((word, i) => {
+    if (word === "(") open.push(i);
+    if (word === ")") open.pop();
+  });
+  const fn = (open.pop() ?? 0) - 1;
+  if (words[fn] === "agentsof") {
+    if (prev === "(") options = choices("agentsof");
+  } else if (words[fn] === "in") {
     if (prev === "(" || prev === ",") {
-      const field =
-        words[list - 1] === "not" ? words[list - 2] : words[list - 1];
+      const field = words[fn - 1] === "not" ? words[fn - 2] : words[fn - 1];
       options = choices(field);
     }
   } else if (prev === "by" || prev === ",") {
@@ -123,9 +138,14 @@ export function completions(source: string, caret: number, values: Choices) {
   return {
     from,
     to,
-    options: options.filter((value) =>
-      value.toLowerCase().replace(/^"/, "").startsWith(prefix),
-    ),
+    options: options.filter((option) => {
+      const value = typeof option === "string" ? option : option.value;
+      return (
+        value.toLowerCase().replace(/^"/, "").startsWith(prefix) ||
+        (typeof option !== "string" &&
+          option.label.toLowerCase().includes(prefix))
+      );
+    }),
   };
 }
 

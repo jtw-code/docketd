@@ -1,5 +1,5 @@
 //! Application operations and storage contracts shared by every transport.
-use anyhow::Result;
+use anyhow::{ensure, Context, Result};
 use docketd_core::{model::*, Caller, Conflict};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -25,7 +25,7 @@ pub trait TicketRepository {
 /// Persist the operation and any receipt in the same transaction. Never
 /// return Committed until all ticket revisions and history are durable.
 pub trait TransactionalWriter {
-    fn write(&self, operation: Operation, caller: Caller) -> Result<Outcome>;
+    fn write(&self, operation: Operation, caller: &Actor) -> Result<Outcome>;
 }
 pub enum Outcome {
     Unchanged(Value),
@@ -62,6 +62,7 @@ impl<T> Provider for T where
 pub struct Change {
     pub reviews: i64,
     pub caller: Caller,
+    pub actor: Actor,
     pub project: Option<String>,
     pub tickets: Vec<Revision>,
     pub restored: bool,
@@ -105,33 +106,69 @@ impl Service {
         self.provider.reviews()
     }
     pub fn run(&self, operation: Operation, caller: Caller) -> Result<Value> {
+        self.run_as(operation, &caller.into())
+    }
+
+    /// Only callers verified by a transport may supply an actor. No incoming
+    /// operation can choose an author, owner, editor or reviewer.
+    pub fn run_as(&self, operation: Operation, actor: &Actor) -> Result<Value> {
         use Operation::*;
+        let caller = actor.origin;
         operation.authorize(caller)?;
+        if actor.id != Caller::DEFAULT_OWNER || actor.owner_id != Caller::DEFAULT_OWNER {
+            let people = self.provider.identities()?;
+            let person = people
+                .iter()
+                .find(|p| p.id == actor.id)
+                .context("Unknown caller")?;
+            actor.check(person)?;
+            ensure!(
+                person.active
+                    && people
+                        .iter()
+                        .any(|p| p.id == actor.owner_id && p.active && p.owner_id.is_none()),
+                "Caller or owner is inactive"
+            );
+        }
         match operation {
             ListUsers => Ok(json!(self.provider.identities()?)),
-            ListSavedViews => Ok(json!(self.provider.saved_views(Caller::DEFAULT_OWNER)?)),
+            ListSavedViews => Ok(json!(self.provider.saved_views(&actor.owner_id)?)),
             RunSavedView(input) => {
                 let view = self
                     .provider
-                    .saved_views(Caller::DEFAULT_OWNER)?
+                    .saved_views(&actor.owner_id)?
                     .into_iter()
                     .find(|v| v.id == input.id)
                     .ok_or_else(|| anyhow::anyhow!("Saved view not found"))?;
                 let mut search = view.search;
                 search.offset = input.offset;
                 search.limit = input.limit;
-                self.run(SearchTickets(search), caller)
+                self.run_as(SearchTickets(search), actor)
             }
             ListProjects => Ok(json!(self.provider.projects()?)),
             ListLabels => Ok(json!(self.provider.labels()?)),
             ListTargetVersions => Ok(json!(self.provider.target_versions()?)),
             GetTicket(a) => Ok(json!(self.provider.detail(a)?)),
-            ValidateQuery(a) => Ok(match docketd_query::parse(&a.dql) {
-                Ok(_) => json!({"valid":true}),
-                Err(e) => json!({"valid":false,"error":e.message,"start":e.start,"end":e.end}),
-            }),
+            ValidateQuery(a) => Ok(
+                match docketd_query::parse_for(
+                    &a.dql,
+                    &actor.owner_id,
+                    &self.provider.identities()?,
+                ) {
+                    Ok(_) => json!({"valid":true}),
+                    Err(e) => json!({"valid":false,"error":e.message,"start":e.start,"end":e.end}),
+                },
+            ),
             SearchTickets(s) => {
-                let query = s.dql.as_deref().map(docketd_query::parse).transpose()?;
+                let query = if let Some(dql) = &s.dql {
+                    Some(docketd_query::parse_for(
+                        dql,
+                        &actor.owner_id,
+                        &self.provider.identities()?,
+                    )?)
+                } else {
+                    None
+                };
                 Ok(json!(self.provider.search(s, query)?))
             }
             mut mutation => {
@@ -143,11 +180,15 @@ impl Service {
                     input.search.limit = None;
                     input.search.offset = None;
                     if let Some(dql) = input.search.dql.as_deref() {
-                        docketd_query::parse(dql)?;
+                        docketd_query::parse_for(
+                            dql,
+                            &actor.owner_id,
+                            &self.provider.identities()?,
+                        )?;
                     }
                 }
                 let publish = self.publish.lock().unwrap_or_else(|e| e.into_inner());
-                match self.provider.write(mutation, caller)? {
+                match self.provider.write(mutation, actor)? {
                     Outcome::Unchanged(value) => Ok(value),
                     Outcome::Committed { value, reviews } => {
                         let mut tickets = Vec::new();
@@ -167,6 +208,7 @@ impl Service {
                         publish(Change {
                             reviews,
                             caller,
+                            actor: actor.clone(),
                             project: value["prefix"].as_str().map(String::from),
                             tickets,
                             restored: false,
@@ -188,6 +230,7 @@ impl Service {
         publish(Change {
             reviews,
             caller: Caller::Human,
+            actor: Caller::Human.into(),
             project: None,
             tickets: vec![],
             restored: true,

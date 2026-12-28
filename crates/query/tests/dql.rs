@@ -63,6 +63,7 @@ fn typed_literals_and_predicates() {
         ),
         ("labels = Feature", Field::Label, "Feature"),
         ("note.kind = LINK", Field::NoteKind, "link"),
+        ("note.kind = Assignment", Field::NoteKind, "assignment"),
         ("note.author = Human", Field::NoteAuthor, "human"),
         ("note.text ~ test", Field::NoteText, "test"),
         (

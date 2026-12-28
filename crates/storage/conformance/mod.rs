@@ -431,7 +431,7 @@ fn target_versions_preserve_retries_sort_filter_clear_and_restore() {
     .unwrap();
     assert!(read().is_null());
     let archive = db.export().unwrap();
-    assert_eq!(archive.version, 7);
+    assert_eq!(archive.version, 8);
     let dest = empty();
     dest.restore(archive.clone()).unwrap();
     assert_eq!(json!(dest.export().unwrap()), json!(archive));
@@ -854,4 +854,175 @@ fn saved_views_keep_scope_sort_and_relative_dates_across_restarts_and_backups() 
     );
     drop(db);
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn owned_agents_assignment_actor_history_and_personal_searches() {
+    use docketd_core::model::Actor;
+    let db = empty();
+    add_project(&db);
+    let local = Actor::from(Caller::Human);
+    let run = |actor: &Actor, op: &str, input: Value| -> anyhow::Result<Value> {
+        db.run_as(
+            serde_json::from_value(json!({"op":op,"input":input}))?,
+            actor,
+        )
+    };
+    let register = |name: &str, owner: Option<&Actor>| {
+        let saved = run(
+            &local,
+            "save_identity",
+            json!({"name":name,"owner_id":owner.map(|a|&a.id),"active":true}),
+        )
+        .unwrap();
+        let id = saved["id"].as_str().unwrap().to_string();
+        Actor {
+            owner_id: owner.map_or_else(|| id.clone(), |a| a.id.clone()),
+            id,
+            origin: if owner.is_some() {
+                Caller::Agent
+            } else {
+                Caller::Human
+            },
+        }
+    };
+    let alice = register("Alice", None);
+    let bob = register("Bob", None);
+    let a = register("Codex", Some(&alice));
+    let b = register("Codex", Some(&bob));
+    let mut forged = a.clone();
+    forged.owner_id = bob.id.clone();
+    assert!(db.run_as(Operation::ListUsers, &forged).is_err());
+    assert!(run(
+        &a,
+        "save_identity",
+        json!({"name":"Impostor","active":true})
+    )
+    .is_err());
+    let id = "DKT-1";
+    for (idx, agent) in [&a, &b].into_iter().enumerate() {
+        let input = json!({"title":"Issue","project":"DKT","assignee_id":agent.id,"request_id":"shared-id"});
+        let first = run(agent, "create_ticket", input.clone()).unwrap();
+        assert_eq!(first["id"], format!("DKT-{}", idx + 1));
+        assert_eq!(run(agent, "create_ticket", input).unwrap(), first);
+        let query = json!({"dql":"creator IN (myAgents()) AND assignee IN (currentUser(),myAgents()) ORDER BY id"});
+        let view = run(
+            agent,
+            "save_view",
+            json!({"name":"Team","search":query,"pinned":true}),
+        )
+        .unwrap();
+        let result = run(agent, "run_saved_view", json!({"id":view["id"]})).unwrap();
+        assert_eq!(result.as_array().unwrap().len(), 1);
+        assert_eq!(result[0]["id"], first["id"]);
+        let other = if idx == 0 { &bob } else { &alice };
+        assert!(run(other, "run_saved_view", json!({"id":view["id"]})).is_err());
+    }
+    assert!(run(&b, "add_note", json!({"id":id,"actor":a,"text":"forged"})).is_err());
+    run(
+        &a,
+        "add_note",
+        json!({"id":id,"kind":"research","text":"Evidence","urls":["https://example.org"]}),
+    )
+    .unwrap();
+    run(
+        &b,
+        "add_note",
+        json!({"id":id,"kind":"work","text":"Another comment"}),
+    )
+    .unwrap();
+    let filter = json!({"dql":"note.kind = research AND note.author IN (myAgents())"});
+    assert_eq!(
+        run(&alice, "search_tickets", filter.clone()).unwrap()[0]["id"],
+        id
+    );
+    assert_eq!(run(&bob, "search_tickets", filter).unwrap(), json!([]));
+    assert!(run(
+        &alice,
+        "assign_ticket",
+        json!({"id":id,"assignee_id":b.id,"expected_revision":2})
+    )
+    .is_err());
+    assert!(run(
+        &alice,
+        "assign_ticket",
+        json!({"id":id,"assignee_id":"unknown","expected_revision":3})
+    )
+    .is_err());
+    run(
+        &alice,
+        "assign_ticket",
+        json!({"id":id,"assignee_id":b.id,"expected_revision":3}),
+    )
+    .unwrap();
+    let detail = || call(&db, "get_ticket", json!({"id":id})).unwrap();
+    assert_eq!(detail()["ticket"]["created_by"], json!(a));
+    assert_eq!(detail()["ticket"]["updated_by"], json!(alice));
+    assert_eq!(detail()["notes"][0]["previous_assignee_id"], a.id);
+    assert_eq!(detail()["notes"][0]["assignee_id"], b.id);
+    run(
+        &b,
+        "update_ticket",
+        json!({"id":id,"expected_revision":4,"status":"In review"}),
+    )
+    .unwrap();
+    run(
+        &bob,
+        "review",
+        json!({"id":id,"expected_revision":5,"text":"Verified"}),
+    )
+    .unwrap();
+    assert_eq!(detail()["ticket"]["closed_by"], json!(bob));
+    assert_eq!(detail()["ticket"]["reviewed_by"], json!(bob));
+    run(
+        &alice,
+        "update_ticket",
+        json!({"id":id,"expected_revision":6,"status":"Backlog"}),
+    )
+    .unwrap();
+    assert!(detail()["ticket"]["closed_by"].is_null());
+    assert!(detail()["ticket"]["reviewed_by"].is_null());
+    run(
+        &local,
+        "save_identity",
+        json!({"id":bob.id,"name":"Robert","active":false,"expected_revision":1}),
+    )
+    .unwrap();
+    assert!(run(&b, "get_ticket", json!({"id":id})).is_err());
+    assert_eq!(detail()["ticket"]["assignee_id"], b.id);
+    run(
+        &alice,
+        "unassign_ticket",
+        json!({"id":id,"expected_revision":7}),
+    )
+    .unwrap();
+    assert!(run(
+        &alice,
+        "assign_ticket",
+        json!({"id":id,"assignee_id":b.id,"expected_revision":8})
+    )
+    .is_err());
+    assert_eq!(
+        call(
+            &db,
+            "search_tickets",
+            json!({"assignee_id":"","creator_id":a.id,"contributor_id":bob.id})
+        )
+        .unwrap()[0]["id"],
+        id
+    );
+    let archive = db.export().unwrap();
+    let recovered = empty();
+    recovered.restore(archive.clone()).unwrap();
+    assert_eq!(json!(recovered.export().unwrap()), json!(archive));
+    let after = call(&recovered, "get_ticket", json!({"id":id})).unwrap();
+    assert_eq!(after, detail());
+    assert!(after["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|n| n["kind"] == "review" && n["actor"] == json!(bob)));
+    let mut corrupted = archive;
+    corrupted.activity[0].actor.owner_id = "unknown".to_owned();
+    assert!(empty().restore(corrupted).is_err());
 }

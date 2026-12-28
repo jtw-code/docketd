@@ -1,9 +1,9 @@
 //! SQLite schema versions and portable JSON versions evolve independently.
 use anyhow::{ensure, Context, Result};
 use docketd_core::model::{Archive, Ticket};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
-pub(super) const ARCHIVE_VERSION: u32 = 7;
+pub(super) const ARCHIVE_VERSION: u32 = 8;
 
 // Entry n upgrades SQLite user_version n to n + 1. Version zero covers
 // both an empty database and the original unversioned desktop schema.
@@ -27,6 +27,8 @@ const MIGRATIONS: &[fn(&Connection) -> Result<()>] = &[
     |db| Ok(db.execute_batch(include_str!("storage/links.sql"))?),
     |db| Ok(db.execute_batch(include_str!("views.sql"))?),
     |db| Ok(db.execute_batch(include_str!("identities.sql"))?),
+    |db| Ok(db.execute_batch(include_str!("activity.sql"))?),
+    |db| Ok(db.execute_batch(include_str!("note_index.sql"))?),
 ];
 
 fn schema_version(db: &Connection) -> Result<usize> {
@@ -37,6 +39,28 @@ fn schema_version(db: &Connection) -> Result<usize> {
         MIGRATIONS.len()
     );
     Ok(version as usize)
+}
+
+impl super::SqliteStore {
+    /// Open an existing database for a consistent export without creating a
+    /// missing source, migrating a legacy file or changing its journal mode.
+    /// Use normal read-only locking so committed WAL frames remain visible.
+    pub fn open_for_backup(path: &std::path::Path) -> Result<Self> {
+        ensure!(
+            path.is_file(),
+            "Backup requires an existing SQLite database file"
+        );
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let version = schema_version(&db)?;
+        ensure!(
+            version == MIGRATIONS.len(),
+            "Backup requires SQLite schema {}, found {version}. Use the matching docketd release or upgrade a copy of the data directory first.",
+            MIGRATIONS.len()
+        );
+        Ok(Self {
+            db: std::sync::Mutex::new(db),
+        })
+    }
 }
 
 pub(super) fn migrate(db: &mut Connection) -> Result<()> {
@@ -163,7 +187,7 @@ mod tests {
     fn failure_in_final_step_rolls_back_all_steps_and_allows_retry() -> Result<()> {
         let mut db = legacy_db()?;
         // Fail after both the original FTS table and its triggers have been replaced.
-        db.execute("CREATE TABLE identities(conflict INTEGER)", [])?;
+        db.execute("CREATE TABLE note_fragments(conflict INTEGER)", [])?;
         assert!(migrate(&mut db).is_err());
         assert_eq!(schema_version(&db)?, 0);
         assert_eq!(
@@ -173,7 +197,7 @@ mod tests {
         assert_eq!(
             scalar(
                 &db,
-                "SELECT count(*) FROM sqlite_schema WHERE name IN ('documents', 'fragments')"
+                "SELECT count(*) FROM sqlite_schema WHERE name IN ('documents', 'fragments', 'identities', 'activity', 'note_words')"
             ),
             0
         );
@@ -184,9 +208,38 @@ mod tests {
             ),
             0
         );
-        db.execute("DROP TABLE identities", [])?;
+        db.execute("DROP TABLE note_fragments", [])?;
         migrate(&mut db)?;
         assert_eq!(schema_version(&db)?, MIGRATIONS.len());
+        Ok(())
+    }
+
+    #[test]
+    fn backup_open_is_read_only_includes_wal_and_never_upgrades_the_source() -> Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        assert!(SqliteStore::open_for_backup(&path).is_err());
+        assert!(!path.exists());
+        std::fs::write(&path, b"not a database")?;
+        assert!(SqliteStore::open_for_backup(&path).is_err());
+        assert_eq!(std::fs::read(&path)?, b"not a database");
+        std::fs::remove_file(&path)?;
+
+        Connection::open(&path)?.execute_batch(include_str!("schema.sql"))?;
+        let legacy = std::fs::read(&path)?;
+        assert!(SqliteStore::open_for_backup(&path).is_err());
+        assert_eq!(std::fs::read(&path)?, legacy);
+        {
+            let writer = SqliteStore::open(&path)?;
+            let reader = SqliteStore::open_for_backup(&path)?;
+            assert!(reader.connection()?.is_readonly("main")?);
+            writer
+                .connection()?
+                .execute("INSERT INTO projects VALUES('LAB','Lab',0)", [])?;
+            let backup = reader.export()?;
+            assert_eq!(backup.projects[0].prefix, "LAB");
+            assert_eq!(json!(backup), json!(writer.export()?));
+        }
+        std::fs::remove_file(&path)?;
         Ok(())
     }
 
@@ -248,6 +301,18 @@ mod tests {
                 "instance":null, "active":true, "revision":1
             }]);
         }
+        if version >= 8 {
+            let actor = json!({"id":"default","owner_id":"default","origin":"agent"});
+            data["tickets"][0]["created_by"] = actor.clone();
+            data["tickets"][0]["updated_by"] = actor.clone();
+            data["tickets"][0]["closed_by"] = actor.clone();
+            data["tickets"][0]["assignee_id"] = json!("default");
+            data["notes"][0]["actor"] = actor.clone();
+            data["activity"] = json!([
+                {"ticket":"DKT-7","revision":1,"created":created,"actor":actor,"action":"create"},
+                {"ticket":"DKT-7","revision":2,"created":created,"actor":actor,"action":"update"}
+            ]);
+        }
         serde_json::from_value(data).unwrap()
     }
 
@@ -266,6 +331,14 @@ mod tests {
             assert_eq!(backup.saved_views.len(), usize::from(version >= 6));
             assert_eq!(backup.identities.len(), 1);
             assert_eq!(backup.identities[0].id, "default");
+            let ticket = backup.tickets.iter().find(|t| t.id == "DKT-7").unwrap();
+            assert_eq!(
+                ticket.assignee_id.as_deref(),
+                (version >= 8).then_some("default")
+            );
+            assert_eq!(ticket.created_by.is_some(), version >= 8);
+            assert_eq!(backup.notes[0].actor.is_some(), version >= 8);
+            assert_eq!(backup.activity.len(), if version >= 8 { 2 } else { 0 });
             assert_eq!(backup.notes[0].seq, 9);
             assert_eq!(
                 backup.notes[0].commit.as_ref().unwrap().branch.as_deref(),

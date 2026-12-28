@@ -66,7 +66,7 @@ impl Tools {
         self.execute(Operation::ListProjects).await
     }
     #[tool(
-        description = "Optional dql is ANDed with all filters. DQL ORDER BY overrides sort before pagination. Check syntax with validate_query. Search by ID or partial words. Quote phrases, use prefix* for word starts, or match_any for OR. Filters include target_version (SemVer or empty string for unscheduled), priority, open_only, note_kind (work, research, review, status, link), author (agent, human), has_links (source URLs), commits, and inclusive updated_from / updated_to dates (YYYY-MM-DD UTC). Sort by relevance, updated, created, priority, status, title, id, project, target_version or revision. Limit 1–100."
+        description = "Optional dql is ANDed with all filters. DQL ORDER BY overrides sort before pagination. Check syntax with validate_query. Search by ID or partial words. Quote phrases, use prefix* for word starts, or match_any for OR. Filters include assignee_id (empty for unassigned), creator_id, contributor_id, target_version (SemVer or empty string for unscheduled), priority, open_only, note_kind (work, research, review, status, link, assignment), author (agent, human), has_links (source URLs), commits, and inclusive updated_from / updated_to dates (YYYY-MM-DD UTC). Sort by relevance, updated, created, priority, status, title, id, project, target_version or revision. Limit 1–100."
     )]
     async fn search_tickets(&self, Parameters(p): Parameters<Search>) -> CallToolResult {
         self.execute(Operation::SearchTickets(p)).await
@@ -84,7 +84,7 @@ impl Tools {
         self.execute(Operation::GetTicket(p)).await
     }
     #[tool(
-        description = "Create a ticket. description accepts plain text or Markdown. Supply an existing project prefix from list_projects. If none exist, call create_project first. Optional target_version is SemVer. Defaults to Backlog, Normal. Supply unique request_id for retries."
+        description = "Create a ticket. description accepts plain text or Markdown. Supply an existing project prefix from list_projects. If none exist, call create_project first. Optional target_version is SemVer. Choose assignee_id from list_users. Defaults to Backlog, Normal. Supply unique request_id for retries."
     )]
     async fn create_ticket(&self, Parameters(p): Parameters<Create>) -> CallToolResult {
         self.execute(Operation::CreateTicket(p)).await
@@ -94,6 +94,18 @@ impl Tools {
     )]
     async fn update_ticket(&self, Parameters(p): Parameters<Patch>) -> CallToolResult {
         self.execute(Operation::UpdateTicket(p)).await
+    }
+    #[tool(
+        description = "Assign a ticket at its expected_revision to a human or agent's stable assignee_id from list_users. The identity and any owner must be active."
+    )]
+    async fn assign_ticket(&self, Parameters(input): Parameters<Assign>) -> CallToolResult {
+        self.execute(Operation::AssignTicket(input)).await
+    }
+    #[tool(
+        description = "Remove the current assignee at expected_revision. Records a dated assignment change."
+    )]
+    async fn unassign_ticket(&self, Parameters(input): Parameters<Unassign>) -> CallToolResult {
+        self.execute(Operation::UnassignTicket(input)).await
     }
     #[tool(
         description = "Link existing tickets. Read as id relation target_id, e.g. APP-1 blocked_by API-2. Use id’s expected_revision. The reverse appears automatically. Changes both revisions but not statuses."

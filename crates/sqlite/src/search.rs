@@ -134,7 +134,7 @@ fn execute(db: &Connection, s: Search, query: Option<Query>) -> Result<Vec<Hit>>
     ensure!(
         matches!(
             s.note_kind.as_deref(),
-            None | Some("work" | "review" | "research" | "status" | "link")
+            None | Some("work" | "review" | "research" | "status" | "link" | "assignment")
         ),
         "Unknown note kind"
     );
@@ -183,6 +183,7 @@ fn execute(db: &Connection, s: Search, query: Option<Query>) -> Result<Vec<Hit>>
             rusqlite::named_params! {
                 ":words":words,":parts":parts,":required":required,":exact":exact,
                 ":target":target,":project":s.project,":status":s.status,":priority":s.priority,
+                ":creator":s.creator_id,":contributor":s.contributor_id,":assignee":s.assignee_id,
                 ":open":s.open_only.unwrap_or(false),":label":s.label,
                 ":since":s.updated_from,":until":s.updated_to,
                 ":kind":s.note_kind,":author":s.author,
@@ -205,6 +206,7 @@ fn execute(db: &Connection, s: Search, query: Option<Query>) -> Result<Vec<Hit>>
                 revision: r.get(7)?,
                 created: r.get(8)?,
                 target_version: r.get(9)?,
+                assignee_id: r.get(10)?,
             })
         },
     )?;
@@ -219,8 +221,9 @@ mod tests {
     use std::path::Path;
 
     fn ids(db: &Connection, dql: &str, filters: Value) -> Result<Vec<String>> {
+        let people = crate::identities::list(db)?;
         let query = (!dql.is_empty())
-            .then(|| docketd_query::parse(dql))
+            .then(|| docketd_query::parse_for(dql, docketd_core::Caller::DEFAULT_OWNER, &people))
             .transpose()?;
         let hits = search(db, serde_json::from_value(filters)?, query)?;
         Ok(hits.into_iter().map(|hit| hit.id).collect())
@@ -230,14 +233,14 @@ mod tests {
         let store = SqliteStore::open(Path::new(":memory:"))?;
         store.connection()?.execute_batch(r#"
         INSERT INTO projects VALUES('APP','Product',10),('DOC','Docs',1);
-        INSERT INTO tickets VALUES
+        INSERT INTO tickets(id,project,title,description,status,priority,labels,created,updated,revision,target_version) VALUES
           ('APP-2','APP','Reauthentication','Proxy change','Done','High','["Auth","100%"]',
             '2026-01-01T00:00:00Z','2026-02-01T00:00:00.123Z',4,'1.10.0'),
           ('APP-10','APP','Update docs','','Backlog','Normal','["docs"]',
             '2026-01-01T00:00:00Z','2026-01-20T00:00:00Z',1,'1.9.0'),
           ('DOC-1','DOC','Authentication','Proxy change','Blocked','Urgent','[]',
             '2026-01-01T00:00:00Z','2026-02-01T00:00:00.123Z',2,NULL);
-        INSERT INTO notes VALUES
+        INSERT INTO notes(seq,ticket,author,kind,body,urls,created,commit_ref) VALUES
           (1,'APP-2','agent','research','Increase backoff','["https://example.org/ref"]','2026-01-10T00:00:00Z',NULL),
           (2,'APP-2','human','status','Backlog → Done','[]','2026-02-01T00:00:00.123Z','{"repository":"a/b","hash":"abcdef0"}');
         "#)?;
@@ -280,7 +283,7 @@ mod tests {
         let store = store()?;
         let db = store.connection()?;
         for dql in [
-            "note.kind = research AND note.author = human AND note.text ~ ackof",
+            "note.kind = research AND note.author = agent AND note.text ~ ackof",
             "note.created = 2026-01-10 AND revision >= 4",
             "created = 2026-01-01 AND target_version > 1.9.0",
             "title ~ eauth AND description ~ prox AND description !~ backoff",
@@ -313,10 +316,136 @@ mod tests {
         );
         db.execute("UPDATE tickets SET status='Blocked' WHERE id='APP-2'", [])?;
         assert!(ids(&db, "commit IS NOT EMPTY", json!({}))?.is_empty());
-        db.execute_batch("UPDATE tickets SET status='Done' WHERE id='APP-2';
-            INSERT INTO notes VALUES(3,'APP-2','human','status','Blocked → Done','[]','2026-03-01T00:00:00Z',NULL)")?;
+        db.execute_batch(
+            "UPDATE tickets SET status='Done' WHERE id='APP-2';
+            INSERT INTO notes(seq,ticket,author,kind,body,urls,created,commit_ref)
+            VALUES(3,'APP-2','human','status','Blocked → Done','[]','2026-03-01T00:00:00Z',NULL)",
+        )?;
         assert!(ids(&db, "commit IS NOT EMPTY", json!({}))?.is_empty());
         assert_eq!(ids(&db, "", json!({"has_commit":true}))?, ["APP-2"]);
+        Ok(())
+    }
+
+    #[test]
+    fn note_indexes_rebuild_from_existing_history() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        db.execute_batch(include_str!("../../../tests/fixture.sql"))?;
+        db.execute_batch(include_str!("note_index.sql"))?;
+        for sql in [
+            "SELECT rowid FROM note_words WHERE note_words MATCH 'retry'",
+            "SELECT rowid FROM note_fragments WHERE note_fragments MATCH 'pone'",
+        ] {
+            assert_eq!(db.query_row(sql, [], |r| r.get::<_, i64>(0))?, 8);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn positive_note_terms_share_a_note_and_negative_terms_check_all_notes() -> Result<()> {
+        let store = store()?;
+        let db = store.connection()?;
+        for dql in [
+            "note.kind = research AND note.author = human",
+            "note.kind = status AND note.text ~ ackof",
+            "note.kind = status AND note.url IS NOT EMPTY",
+            "note.text ~ 'backoff Done'",
+            "note.kind = research AND (note.author = human OR note.text ~ Done)",
+            "note.kind = research AND note.author != human",
+            "note.kind = status AND note.text !~ ackof",
+        ] {
+            assert!(ids(&db, dql, json!({}))?.is_empty(), "{dql}");
+        }
+        for dql in [
+            "note.kind = research AND (note.author = human OR note.text ~ ackof)",
+            "note.kind = research AND NOT (note.author = human AND note.text ~ backoff)",
+            "text ~ 'backoff Done'",
+        ] {
+            assert_eq!(ids(&db, dql, json!({}))?, ["APP-2"], "{dql}");
+        }
+        assert_eq!(
+            ids(
+                &db,
+                "note.kind = research OR status = Blocked ORDER BY id",
+                json!({})
+            )?,
+            ["APP-2", "DOC-1"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn identity_filters_match_stable_ids_and_aggregate_activity_and_notes() -> Result<()> {
+        let store = store()?;
+        let db = store.connection()?;
+        let alex = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let agent = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        db.execute_batch("
+            INSERT INTO identities VALUES
+              ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','Alex',NULL,NULL,1,1),
+              ('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','Codex','default','work',1,1);
+            UPDATE tickets SET
+              assignee_id='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+              created_by=json_object('id','default','origin','human','owner_id','default')
+              WHERE id='APP-2';
+            UPDATE tickets SET assignee_id='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' WHERE id='DOC-1';
+            UPDATE notes SET actor=json_object('id','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','origin','agent','owner_id','default')
+              WHERE seq=1;
+            INSERT INTO activity(ticket,revision,created,actor_id,owner_id,origin,action)
+              VALUES('APP-2',1,'2026-01-01T00:00:00Z','default','default','human','create');
+        ")?;
+        for (dql, basic) in [
+            ("creator = currentUser()", json!({"creator_id":"default"})),
+            (
+                "contributor = currentUser()",
+                json!({"contributor_id":"default"}),
+            ),
+            ("contributor = myAgents()", json!({"contributor_id":agent})),
+            ("assignee = Codex", json!({"assignee_id":agent})),
+            ("assignee = Alex", json!({"assignee_id":alex})),
+            ("assignee IS EMPTY", json!({"assignee_id":""})),
+        ] {
+            let expected = ids(&db, "", basic)?;
+            assert_eq!(expected.len(), 1, "{dql}");
+            assert_eq!(ids(&db, dql, json!({}))?, expected, "{dql}");
+        }
+        assert_eq!(
+            ids(
+                &db,
+                "note.kind = research AND note.author IN (human, myAgents())",
+                json!({})
+            )?,
+            ["APP-2"]
+        );
+        assert!(ids(&db, "note.kind = status AND note.author = Codex", json!({}))?.is_empty());
+        assert!(ids(&db, "assignee = agentsOf(Alex)", json!({}))?.is_empty());
+        assert_eq!(
+            ids(&db, "contributor != agentsOf(Alex)", json!({}))?.len(),
+            3
+        );
+        assert_eq!(
+            ids(&db, "note.author != agentsOf(Alex)", json!({}))?.len(),
+            3
+        );
+        assert_eq!(
+            ids(
+                &db,
+                "contributor IS EMPTY AND creator IS EMPTY ORDER BY id",
+                json!({})
+            )?,
+            ["APP-10", "DOC-1"]
+        );
+        let hits = search(
+            &db,
+            serde_json::from_value(json!({"creator_id":"default"}))?,
+            None,
+        )?;
+        assert_eq!(hits[0].assignee_id.as_deref(), Some(agent));
+        db.execute_batch("
+            WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq WHERE x<100)
+            INSERT INTO identities SELECT printf('%032x',x),'Agent','default',CAST(x AS TEXT),1,1 FROM seq;
+        ")?;
+        assert_eq!(ids(&db, "assignee = myAgents()", json!({}))?, ["APP-2"]);
         Ok(())
     }
 
@@ -350,7 +479,8 @@ mod tests {
             WITH RECURSIVE counter(x) AS (
               VALUES(1) UNION ALL SELECT x+1 FROM counter WHERE x<12000
             )
-            INSERT INTO tickets SELECT 'APP-'||x,'APP','Widget '||x,'','Backlog','Normal',
+            INSERT INTO tickets(id,project,title,description,status,priority,labels,created,updated,revision,target_version)
+            SELECT 'APP-'||x,'APP','Widget '||x,'','Backlog','Normal',
               '["a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p","q","r","s","t","u","v","w","x","y","z"]',
               '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',x,NULL FROM counter;
         "#)?;

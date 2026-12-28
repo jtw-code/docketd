@@ -73,6 +73,39 @@ async function checkEditor(call) {
   );
 }
 
+async function checkAssignments(call) {
+  const people = (await call("list_users", {})).items;
+  assert.equal(people.length, 1);
+  assert.equal(people[0].name, "Default User");
+  assert.deepEqual((await call("list_saved_views", {})).items, []);
+  await call("run_saved_view", { id: "missing" }, true);
+  const assignee_id = people[0].id;
+  const { id } = await call("create_ticket", {
+    project: "EXP",
+    title: "Assignment checks",
+    assignee_id,
+  });
+  const first = await call("get_ticket", { id });
+  assert.deepEqual(first.ticket.created_by, {
+    id: assignee_id,
+    owner_id: assignee_id,
+    origin: "agent",
+  });
+  assert.equal(first.ticket.assignee_id, assignee_id);
+  assert.equal(first.notes[0].kind, "assignment");
+  await call("unassign_ticket", { id, expected_revision: 1 });
+  await call("assign_ticket", { id, assignee_id, expected_revision: 1 }, true);
+  await call("assign_ticket", { id, assignee_id, expected_revision: 2 });
+  const hits = await call("search_tickets", {
+    dql: "assignee = currentUser() AND note.kind = assignment",
+  });
+  assert.deepEqual(
+    hits.items.map((hit) => hit.id),
+    [id],
+  );
+  console.log("MCP assignments and identity-aware DQL passed");
+}
+
 let client;
 try {
   await waitForServer();
@@ -89,6 +122,7 @@ try {
     client = await connect(url);
     const { id, other } = await afterRestart(client, run);
     await checkLinks(toolsFor(client), id, other);
+    await checkAssignments(toolsFor(client));
     console.log("Direct MCP workflow after server replacement passed for", run);
   }
 } finally {

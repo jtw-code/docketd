@@ -74,10 +74,16 @@ For a local MCP proxy use Streamable HTTP upstream at the same URL, without cred
 |---|---|
 | `create_project` | Required `name` and permanent unique `prefix` (1–12 uppercase letters). Returns both. |
 | `list_projects` | No arguments. Returns `items` with prefix and name. |
+| `list_users` | Returns people and agents with stable IDs, owner IDs, instance labels and activation state. |
+| `assign_ticket` | `id`, `expected_revision`, `assignee_id` from `list_users`. |
+| `unassign_ticket` | `id` and `expected_revision`. |
+| `validate_query` | Check `dql` without running it. Returns validity and any error location. |
+| `list_saved_views` | Returns saved search definitions for the current owner. |
+| `run_saved_view` | `id`, optional `offset` and `limit`. Returns compact `items`. |
 | `search_tickets` | Returns compact `items`. All arguments are optional. See search options below. |
 | `get_ticket` | `id`, optional `before`. Returns `ticket`, `links` with relation, ID, title and status, the current `closing_commit` when present, newest 20 `notes`, and `next_before` for earlier history. |
-| `create_ticket` | Required `title` and `project` prefix. Optional `description`, `target_version`, `priority`, `status`, `labels`, `request_id`. Returns ID and revision. |
-| `update_ticket` | `id`, `expected_revision` and any changed title, description, target_version, priority, status or labels. Replaces supplied fields. Optionally include `commit` on transition to Done. A conflict returns `current_revision`. Reread before retrying. |
+| `create_ticket` | Required `title` and `project` prefix. Optional `assignee_id`, `description`, `target_version`, `priority`, `status`, `labels`, `request_id`. Returns ID and revision. |
+| `update_ticket` | `id`, `expected_revision` and any changed title, description, target_version, priority, status, assignee_id or labels. An empty assignee ID unassigns the ticket. Replaces supplied fields. Optionally include `commit` on transition to Done. A conflict returns `current_revision`. Reread before retrying. |
 | `link_tickets` | Connect two tickets using `id`, its `expected_revision`, `relation` and `target_id`. |
 | `unlink_tickets` | Remove that specific relationship from both tickets using the same fields. |
 | `add_note` | `id`, `text`, optional `kind` (work, research, review), `urls` and `request_id`. Returns ID, new revision and timestamped note. |
@@ -105,6 +111,8 @@ Reading API-2 now shows `required_by` and APP-1 in `get_ticket.links`. Use the l
 
 Open **Settings → People and agents** to register a person or agent. Each agent belongs to one human. Use the instance label to distinguish multiple agents with the same name. Deactivation preserves existing references and makes a person and their agents unavailable for new work. Use `list_users` to look up stable IDs.
 
+Choose an active assignee in the ticket editor. The ticket shows who created, updated, reviewed and closed it. Reopening clears the current review and closure and retains the original activity records. Older notes keep their original human or agent label when the identity is unknown.
+
 Registering a profile does not authenticate an MCP connection. Without authentication the desktop and agent share Default User, and activity distinguishes their origins.
 
 ### Saved views
@@ -118,7 +126,8 @@ Agents can call `list_saved_views` and then `run_saved_view` with the selected `
 Pass `dql` to `search_tickets` to combine an advanced expression with ordinary filters. A DQL ORDER BY takes precedence over sort. Use `validate_query` with the same `dql` to check syntax without searching. See [DQL examples](docs/dql.md).
 
 - `query`, `match_any` (default false), `project` prefix, `target_version`, `status`, `open_only` (exclude Done), `priority` and `label`.
-- `note_kind` (work, research, review, status or link), `author` (human or agent) and `has_links` (source URLs) require a single matching activity record. Use `note_kind: "link"` for link and unlink history. `has_commit` independently checks for a closing commit, including past closures.
+- `assignee_id` (empty string for unassigned), `creator_id` and `contributor_id` accept stable IDs. DQL also supports `currentUser()`, `myAgents()` and `agentsOf("Alice")`.
+- `note_kind` (work, research, review, assignment, status or link), `author` (human or agent) and `has_links` (source URLs) require a single matching activity record. Use `note_kind: "link"` for link and unlink history. `has_commit` independently checks for a closing commit, including past closures.
 - `updated_from` and `updated_to` accept inclusive UTC dates in YYYY-MM-DD format.
 - `sort` accepts relevance, updated, created, priority, target_version, status, title, id, project or revision. Use `direction` asc or desc. Results are ordered before `limit` (1–100) and `offset` are applied.
 
@@ -152,7 +161,7 @@ The pinned nookdb-core 1.1.0 source exposes transactions but lacks a ranked full
 | Linux | `$XDG_DATA_HOME/dev.docketd.desktop` or `~/.local/share/dev.docketd.desktop` |
 | Windows | `%LOCALAPPDATA%\dev.docketd.desktop` |
 
-**Export JSON** writes a new file with version 7 (restore also accepts versions 1–6), people, owned agents, saved views, project counters, projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. See [migration and recovery instructions](docs/recovery.md). **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
+**Export JSON** writes a new file with version 8 (restore also accepts versions 1–7), assignment and actor history, people, owned agents, saved views, project counters, projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. See [migration and recovery instructions](docs/recovery.md). **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
 
 ## Verification and release
 

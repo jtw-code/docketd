@@ -186,6 +186,9 @@
             <option value="none">Unscheduled</option>
           </select></label
         >
+        <label>Assignee<select id="filterAssignee"></select></label>
+        <label>Created by<select id="filterCreator"></select></label>
+        <label>Contributor<select id="filterContributor"></select></label>
         <div class="row">
           <label
             >Activity<select id="noteKind">
@@ -195,6 +198,7 @@
               <option value="review">Review</option>
               <option value="status">Status change</option>
               <option value="link">Ticket link</option>
+              <option value="assignment">Assignment</option>
             </select></label
           >
           <label
@@ -299,6 +303,7 @@
           <label>Status<select id="state"></select></label
           ><label>Priority<select id="priority"></select></label>
         </div>
+        <label>Assignee<select id="assignee"></select></label>
         <label
           >Target version · optional<input
             id="targetVersion"

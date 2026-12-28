@@ -1,12 +1,14 @@
 //! Parse and validate DQL before handing a provider a query plan.
 //! Relative times are resolved at parse time. Reparse saved DQL on each run.
 mod dates;
+mod identity;
 mod lexer;
 mod parser;
 
 use std::{fmt, time::SystemTime};
 
 use chrono::{DateTime, Utc};
+use docketd_core::model::Identity;
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +29,8 @@ pub enum Expr {
 pub struct Predicate {
     pub field: Field,
     pub op: Op,
-    /// Zero for emptiness checks, one for comparisons, one or more for lists.
+    /// Zero for emptiness checks, one for comparisons. Lists may be empty
+    /// when an identity function resolves to no active agents.
     pub values: Vec<Value>,
 }
 
@@ -74,6 +77,9 @@ pub enum Field {
     Created,
     Updated,
     Revision,
+    Creator,
+    Assignee,
+    Contributor,
     Text,
     NoteKind,
     NoteAuthor,
@@ -115,5 +121,16 @@ pub fn parse(source: &str) -> Result<Query, Diagnostic> {
 }
 
 pub fn parse_at(source: &str, now: DateTime<Utc>) -> Result<Query, Diagnostic> {
-    parser::parse(lexer::lex(source)?, now)
+    parser::parse(lexer::lex(source)?, now, Default::default())
+}
+
+/// Resolve names and functions against a single directory snapshot.
+/// The owner is the human on whose behalf the request is running.
+pub fn parse_for(source: &str, owner_id: &str, people: &[Identity]) -> Result<Query, Diagnostic> {
+    let now = SystemTime::now().into();
+    let directory = identity::Directory {
+        owner_id: Some(owner_id),
+        people,
+    };
+    parser::parse(lexer::lex(source)?, now, directory)
 }

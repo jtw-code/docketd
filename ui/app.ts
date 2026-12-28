@@ -1,4 +1,9 @@
-import { setupPeople } from "./people.js";
+import {
+  setupPeople,
+  identityActive,
+  identityLabel,
+  type Identity,
+} from "./people.js";
 import { queryEditor } from "./query-editor.js";
 import type { Validation } from "./dql.js";
 import { renderBody } from "./markdown.js";
@@ -24,7 +29,19 @@ interface Commit {
   hash: string;
   branch?: string;
 }
-interface Ticket {
+interface Actor {
+  id: string;
+  owner_id: string;
+  origin: "human" | "agent";
+}
+interface Attribution {
+  created_by: Actor | null;
+  updated_by: Actor | null;
+  reviewed_by: Actor | null;
+  closed_by: Actor | null;
+}
+interface Ticket extends Attribution {
+  assignee_id: string | null;
   id: string;
   title: string;
   project: string;
@@ -40,6 +57,9 @@ interface Ticket {
 interface Note {
   seq: number;
   author: string;
+  actor?: Actor | null;
+  previous_assignee_id?: string | null;
+  assignee_id?: string | null;
   kind: string;
   text: string;
   urls: string[];
@@ -69,7 +89,8 @@ interface Detail {
   notes: Note[];
   next_before: number | null;
 }
-interface Hit extends Omit<Ticket, "description" | "labels"> {
+interface Hit
+  extends Omit<Ticket, "description" | "labels" | keyof Attribution> {
   excerpt: string;
 }
 interface Receipt {
@@ -90,6 +111,7 @@ interface Operations {
   save_view: SavedView;
   delete_view: { deleted: string };
   list_projects: Project[];
+  list_users: Identity[];
   list_labels: string[];
   list_target_versions: string[];
   search_tickets: Hit[];
@@ -174,11 +196,91 @@ systemTheme.addEventListener("change", applyAppearance);
 applyAppearance();
 
 const checkbox = (id: string) => el(id) as HTMLInputElement;
+let people: Identity[] = [];
+let userGeneration = 0;
+const identityNames = new Map<string, string>();
+const activeIds = new Set<string>();
+
+function person(id?: string | null) {
+  return id ? (identityNames.get(id) ?? id) : "Unassigned";
+}
+function actorLabel(
+  actor: Actor | null | undefined,
+  fallback = "Not recorded",
+) {
+  if (!actor) return fallback;
+  if (actor.origin === "human") return person(actor.id);
+  if (actor.id === actor.owner_id) return person(actor.id) + " · agent";
+  return (
+    identityNames.get(actor.id) ??
+    actor.id + " · Owner " + person(actor.owner_id)
+  );
+}
+function populateAssignees(selected: string) {
+  // An inactive assignee is still a valid historical reference. Keep the
+  // selection on unrelated patches without offering it as a new assignment.
+  const options = [new Option("Unassigned", "")];
+  for (const id of activeIds) options.push(new Option(person(id), id));
+  if (selected && !activeIds.has(selected)) {
+    const stale = new Option(person(selected), selected);
+    stale.disabled = true;
+    options.push(stale);
+  }
+  el("assignee").replaceChildren(...options);
+  field("assignee").value = selected;
+}
+const identityFilters = [
+  "filterAssignee",
+  "filterCreator",
+  "filterContributor",
+] as const;
+function populateIdentityFilters(
+  selected: Record<(typeof identityFilters)[number], string>,
+) {
+  for (const id of identityFilters) {
+    const options = [new Option("Anyone", "")];
+    if (id === "filterAssignee") options.push(new Option("Unassigned", "none"));
+    for (const [value, label] of identityNames)
+      options.push(new Option(label, value));
+    if (selected[id] && !options.some((o) => o.value === selected[id]))
+      options.push(new Option(person(selected[id]), selected[id]));
+    el(id).replaceChildren(...options);
+    field(id).value = selected[id];
+  }
+}
+async function loadPeople() {
+  const gen = ++userGeneration;
+  const directory = await run("list_users");
+  if (gen !== userGeneration) return;
+  people = directory;
+  activeIds.clear();
+  identityNames.clear();
+  for (const user of directory) {
+    const active = identityActive(user, directory);
+    if (active) activeIds.add(user.id);
+    identityNames.set(
+      user.id,
+      identityLabel(user, directory) + (active ? "" : " · inactive"),
+    );
+  }
+  if (dialog("editor").open) populateAssignees(val("assignee"));
+  void dql.reloadChoices();
+  if (dialog("filterDialog").open)
+    populateIdentityFilters({
+      filterAssignee: val("filterAssignee"),
+      filterCreator: val("filterCreator"),
+      filterContributor: val("filterContributor"),
+    });
+}
+
 const emptyFilters = () => ({
   label: "",
   filterVersion: "",
   noteKind: "",
   author: "",
+  filterCreator: "",
+  filterAssignee: "",
+  filterContributor: "",
   from: "",
   to: "",
   match: "all",
@@ -194,7 +296,25 @@ const dql = queryEditor({
     ]);
     const dates = ["-7d", "now()", "startOfWeek()", "startOfMonth()"];
     const quoted = labels.map((label) => JSON.stringify(label));
+    const literal = (user: Identity) => ({
+      value: JSON.stringify(user.id),
+      label: person(user.id),
+    });
+    const owners = people.filter((u) => !u.owner_id);
+    const principals = [
+      "currentUser()",
+      "myAgents()",
+      ...people.map(literal),
+      ...owners.map((user) => ({
+        value: "agentsOf(" + JSON.stringify(user.id) + ")",
+        label: "Agents of " + person(user.id),
+      })),
+    ];
     return {
+      creator: principals,
+      contributor: principals,
+      assignee: principals,
+      agentsof: owners.map(literal),
       project: Array.from(projectNames.keys()),
       status: statuses.map((status) =>
         status.includes(" ") ? JSON.stringify(status) : status,
@@ -206,8 +326,15 @@ const dql = queryEditor({
       created: dates,
       updated: dates,
       "note.created": dates,
-      "note.kind": ["work", "research", "review", "status", "link"],
-      "note.author": ["human", "agent"],
+      "note.kind": [
+        "work",
+        "research",
+        "review",
+        "status",
+        "link",
+        "assignment",
+      ],
+      "note.author": ["human", "agent", ...principals],
     };
   },
   onApply: () => refresh(true),
@@ -231,6 +358,13 @@ function searchOptions() {
     filters.label && "#" + filters.label,
     filters.noteKind,
     filters.author,
+    filters.filterAssignee === "none"
+      ? "Unassigned"
+      : filters.filterAssignee &&
+        "Assigned to " + person(filters.filterAssignee),
+    filters.filterCreator && "Created by " + person(filters.filterCreator),
+    filters.filterContributor &&
+      "Contributor " + person(filters.filterContributor),
     filters.from && "From " + filters.from,
     filters.to && "To " + filters.to,
     filters.hasLinks && "Links",
@@ -289,6 +423,12 @@ function searchOptions() {
         : filters.filterVersion || undefined,
     note_kind: filters.noteKind || undefined,
     author: filters.author || undefined,
+    assignee_id:
+      filters.filterAssignee === "none"
+        ? ""
+        : filters.filterAssignee || undefined,
+    creator_id: filters.filterCreator || undefined,
+    contributor_id: filters.filterContributor || undefined,
     updated_from: filters.from || undefined,
     updated_to: filters.to || undefined,
     match_any: filters.match === "any",
@@ -319,6 +459,7 @@ async function loadViews() {
       }),
   );
   pinned.hidden = !pinned.childElementCount;
+  if (viewDialog.open && el("viewForm").hidden) showViews();
 }
 
 async function applyView(view: SavedView) {
@@ -335,13 +476,16 @@ async function applyView(view: SavedView) {
     field("status").value = s.open_only ? "open" : (s.status ?? "");
     field("filterPriority").value = s.priority ?? "";
     field("sort").value = s.sort ?? "relevance";
-    direction = s.direction ?? "desc";
+    direction = s.direction ?? defaultDirection(s.sort ?? "relevance");
     filters = {
       filterVersion:
         s.target_version === "" ? "none" : (s.target_version ?? ""),
       label: s.label ?? "",
       noteKind: s.note_kind ?? "",
       author: s.author ?? "",
+      filterAssignee: s.assignee_id === "" ? "none" : (s.assignee_id ?? ""),
+      filterCreator: s.creator_id ?? "",
+      filterContributor: s.contributor_id ?? "",
       from: s.updated_from ?? "",
       to: s.updated_to ?? "",
       match: s.match_any ? "any" : "all",
@@ -366,11 +510,13 @@ function describeView(search: ViewSearch) {
       .filter(
         ([k, v]) =>
           !["dql", "project", "limit", "offset"].includes(k) &&
-          (v || (k === "target_version" && v === "")),
+          (v || (["target_version", "assignee_id"].includes(k) && v === "")),
       )
-      .map(
-        ([k, v]) => k.replace(/_/g, " ") + " " + (v === "" ? "unscheduled" : v),
-      ),
+      .map(([k, v]) => {
+        if (["assignee_id", "creator_id", "contributor_id"].includes(k))
+          return k.slice(0, -3) + " " + person(String(v));
+        return k.replace(/_/g, " ") + " " + (v === "" ? "unscheduled" : v);
+      }),
   ].join(" · ");
 }
 function currentViewSearch() {
@@ -495,6 +641,7 @@ el("filters").onclick = async () => {
     ...versions.map((v) => new Option(v, v)),
   );
   el("labelChoices").replaceChildren(...labels.map((v) => new Option(v, v)));
+  populateIdentityFilters(filters);
   fillFilters(filters);
   dialog("filterDialog").showModal();
 };
@@ -510,6 +657,9 @@ el("filterForm").onsubmit = (e) => {
     filterVersion: val("filterVersion"),
     noteKind: val("noteKind"),
     author: val("author"),
+    filterAssignee: val("filterAssignee"),
+    filterCreator: val("filterCreator"),
+    filterContributor: val("filterContributor"),
     from: val("from"),
     to: val("to"),
     match: val("match"),
@@ -523,12 +673,13 @@ el("clearFilters").onclick = () => {
   clearFilters();
   return refresh(true);
 };
-el("sort").onchange = () => {
-  direction = ["title", "status", "project", "id", "target_version"].includes(
-    val("sort"),
-  )
+function defaultDirection(sort: string) {
+  return ["title", "status", "project", "id", "target_version"].includes(sort)
     ? "asc"
     : "desc";
+}
+el("sort").onchange = () => {
+  direction = defaultDirection(val("sort"));
   return refresh(true);
 };
 el("direction").onclick = () => {
@@ -621,6 +772,13 @@ async function refresh(reset = false) {
       document.createTextNode(hit.title),
       node("p", hit.excerpt),
     );
+    const assigned = node(
+      "small",
+      hit.assignee_id ? "Assigned to " + person(hit.assignee_id) : "Unassigned",
+      "hit-assignee",
+    );
+    assigned.title = assigned.textContent!;
+    btn.append(assigned);
     const created = (dql.sort ?? opts.sort) === "created";
     const when = new Date(created ? hit.created : hit.updated);
     const stamp = node(
@@ -797,8 +955,21 @@ function history(parent: HTMLElement, d: Detail, gen: number) {
   for (const n of d.notes) {
     const entry = node("div", "", "note");
     entry.append(
-      node("small", n.author + "  ·  " + n.kind + "  ·  " + date(n.created)),
-      node("div", n.text, "body"),
+      node(
+        "small",
+        actorLabel(n.actor, n.author) +
+          "  ·  " +
+          n.kind +
+          "  ·  " +
+          date(n.created),
+      ),
+      node(
+        "div",
+        n.kind === "assignment"
+          ? person(n.previous_assignee_id) + " → " + person(n.assignee_id)
+          : n.text,
+        "body",
+      ),
     );
     if (n.commit) entry.append(commitFields(n.commit));
     for (const url of n.urls)
@@ -864,10 +1035,22 @@ function ticketFields(t: Ticket) {
     labels.append(chip);
   }
   if (!t.labels.length) labels.append(node("span", "None", "muted"));
+  const assignee = action(
+    person(t.assignee_id),
+    () => {
+      filters.filterAssignee = t.assignee_id || "none";
+      return refresh(true);
+    },
+    "assignee",
+  );
+  assignee.title = t.assignee_id
+    ? "Filter by assignee · " + t.assignee_id
+    : "Show unassigned tickets";
   fields.append(
     property("Status", node("span", t.status, "badge")),
     property("Priority", t.priority),
     property("Target version", target),
+    property("Assignee", assignee),
     property("Labels", labels),
   );
   return fields;
@@ -935,7 +1118,21 @@ async function show() {
     ticketDate("Updated", t.updated),
     node("span", "Revision " + t.revision),
   );
-  root.replaceChildren(heading, node("h2", t.title), ticketFields(t));
+  const attribution = node("dl", "", "ticket-attribution");
+  attribution.append(
+    property("Created by", actorLabel(t.created_by)),
+    property("Updated by", actorLabel(t.updated_by)),
+  );
+  if (t.reviewed_by)
+    attribution.append(property("Reviewed by", actorLabel(t.reviewed_by)));
+  if (t.closed_by)
+    attribution.append(property("Closed by", actorLabel(t.closed_by)));
+  root.replaceChildren(
+    heading,
+    node("h2", t.title),
+    ticketFields(t),
+    attribution,
+  );
   if (linkTrail.length) {
     root.prepend(
       action(
@@ -1048,6 +1245,7 @@ function edit(t?: Ticket) {
     field(key).value = t?.[key] || "";
   field("state").value = t?.status || "Backlog";
   field("priority").value = t?.priority || "Normal";
+  populateAssignees(t?.assignee_id ?? "");
   field("labels").value = t?.labels.join(", ") || "";
   field("targetVersion").value = t?.target_version || "";
   void run("list_target_versions").then((versions) =>
@@ -1059,7 +1257,14 @@ function edit(t?: Ticket) {
 }
 el("edit").onsubmit = async (e) => {
   e.preventDefault();
+  const assignee = val("assignee");
+  const unchanged = assignee === (editing?.assignee_id ?? "");
+  if (!unchanged && assignee && !activeIds.has(assignee)) {
+    message("This identity is inactive. Choose another assignee.");
+    return;
+  }
   const data = {
+    ...(unchanged ? {} : { assignee_id: assignee }),
     title: val("title"),
     description: val("description"),
     priority: val("priority"),
@@ -1195,7 +1400,7 @@ el("addProject").onsubmit = async (e) => {
 for (const id of ["export", "restore"])
   el(id).onclick = async () => {
     if (await invoke("archive", { restore: id === "restore" })) {
-      await projects();
+      await Promise.all([projects(), loadPeople(), loadViews()]);
       await refresh(true);
       message(id === "restore" ? "Backup restored" : "Backup saved");
     }
@@ -1255,20 +1460,24 @@ async function connection() {
 dialog("preferences").onclose = () => el("connection").replaceChildren();
 async function start() {
   setupPeople();
-  await listen<{ reviews: number; views_changed: boolean; restored: boolean }>(
-    "ticket-changed",
-    async (e) => {
-      if (e.payload.views_changed) {
-        await loadViews();
-        if (!e.payload.restored) return;
-      }
-      reviewCount(e.payload.reviews);
-      await projects();
-      await refresh();
-    },
-  );
+  await listen<{
+    reviews: number;
+    views_changed: boolean;
+    identities_changed: boolean;
+    restored: boolean;
+  }>("ticket-changed", async (e) => {
+    const { identities_changed, restored, views_changed } = e.payload;
+    if (identities_changed || restored) await loadPeople();
+    if (views_changed || restored) {
+      await loadViews();
+      if (!restored && !identities_changed) return;
+    }
+    reviewCount(e.payload.reviews);
+    await projects();
+    await refresh();
+  });
   await listen("reviews", inbox);
-  await Promise.all([projects(), connection(), loadViews()]);
+  await Promise.all([projects(), connection(), loadViews(), loadPeople()]);
   await refresh();
 }
 start();

@@ -1,7 +1,7 @@
 //! Compile the validated DQL tree to a parenthesized filter. Only constants
 //! selected by enum variants and generated parameter names enter SQL text.
 use crate::search;
-use anyhow::{bail, ensure, Result};
+use anyhow::{bail, Result};
 use docketd_core::model::{Direction, Sort};
 use docketd_query::{Expr, Field, Op, Order, Predicate, Value};
 use rusqlite::{types::Value as SqlValue, ToSql};
@@ -38,6 +38,23 @@ pub(super) fn ordering(keys: &[Order]) -> Result<String> {
 #[derive(Default)]
 pub(super) struct Bindings(Vec<(String, SqlValue)>);
 
+fn is_note(field: Field) -> bool {
+    matches!(
+        field,
+        Field::NoteKind | Field::NoteAuthor | Field::NoteText | Field::NoteCreated | Field::NoteUrl
+    )
+}
+
+fn needs_note(expr: &Expr) -> bool {
+    match expr {
+        Expr::And(items) | Expr::Or(items) => items.iter().any(needs_note),
+        Expr::Not(_) => false,
+        Expr::Predicate(p) => {
+            is_note(p.field) && !matches!(p.op, Op::Ne | Op::NotIn | Op::NotContains | Op::IsEmpty)
+        }
+    }
+}
+
 impl Bindings {
     fn bind(&mut self, value: impl Into<SqlValue>) -> String {
         let name = format!(":dql{}", self.0.len());
@@ -53,6 +70,19 @@ impl Bindings {
     }
 
     pub(super) fn expression(&mut self, expr: &Expr) -> Result<String> {
+        let test = self.boolean(expr)?;
+        // Share one note among positive predicates, even across nested groups.
+        // A ticket without notes can still match the other arm of an OR.
+        if needs_note(expr) {
+            Ok(format!(
+                "EXISTS(SELECT 1 FROM (SELECT 1) LEFT JOIN notes n ON n.ticket=t.id WHERE {test})"
+            ))
+        } else {
+            Ok(test)
+        }
+    }
+
+    fn boolean(&mut self, expr: &Expr) -> Result<String> {
         match expr {
             Expr::And(items) | Expr::Or(items) => {
                 let op = if matches!(expr, Expr::And(_)) {
@@ -62,7 +92,7 @@ impl Bindings {
                 };
                 let parts = items
                     .iter()
-                    .map(|e| self.expression(e))
+                    .map(|e| self.boolean(e))
                     .collect::<Result<Vec<_>>>()?;
                 Ok(format!("({})", parts.join(op)))
             }
@@ -94,6 +124,12 @@ impl Bindings {
                 };
                 self.full_text(p.field, q)
             }
+            (NoteAuthor, Op::Eq | Op::In) => {
+                // A list may mix legacy transport roles and resolved principal IDs.
+                let role = self.comparison("n.author", p, op)?;
+                let actor = self.comparison("json_extract(n.actor,'$.id')", p, op)?;
+                format!("({role} OR {actor})")
+            }
             (field, _) => {
                 let column = match field {
                     Id => "t.id",
@@ -104,6 +140,9 @@ impl Bindings {
                     Title => "t.title COLLATE NOCASE",
                     Description => "t.description COLLATE NOCASE",
                     TargetVersion => "t.target_version COLLATE release_version",
+                    Creator => "json_extract(t.created_by,'$.id')",
+                    Assignee => "t.assignee_id",
+                    Contributor => "c.actor_id",
                     Created => "strftime('%Y-%m-%dT%H:%M:%fZ',t.created)",
                     Updated => "strftime('%Y-%m-%dT%H:%M:%fZ',t.updated)",
                     Label | NoteUrl => "item.value COLLATE NOCASE",
@@ -116,16 +155,19 @@ impl Bindings {
                 let cmp = self.comparison(column, p, op)?;
                 match field {
                     Label => format!("EXISTS(SELECT 1 FROM json_each(t.labels) item WHERE {cmp})"),
-                    NoteUrl => format!("EXISTS(SELECT 1 FROM notes n, json_each(n.urls) item WHERE n.ticket=t.id AND {cmp})"),
-                    NoteKind | NoteAuthor | NoteText | NoteCreated =>
-                        format!("EXISTS(SELECT 1 FROM notes n WHERE n.ticket=t.id AND {cmp})"),
-                    // Ensure Boolean negation includes tickets with no version.
-                    TargetVersion => format!("coalesce({cmp}, 0)"),
+                    NoteUrl => format!("EXISTS(SELECT 1 FROM json_each(n.urls) item WHERE {cmp})"),
+                    Contributor => format!(
+                        "EXISTS(SELECT 1 FROM contributors c WHERE c.ticket=t.id AND {cmp})"
+                    ),
+                    // Negation includes tickets with missing values.
+                    TargetVersion | Creator | Assignee => format!("coalesce({cmp}, 0)"),
                     _ => cmp,
                 }
             }
         };
-        Ok(if negate {
+        Ok(if negate && is_note(p.field) {
+            format!("NOT EXISTS(SELECT 1 FROM notes n WHERE n.ticket=t.id AND {test})")
+        } else if negate {
             format!("NOT ({test})")
         } else {
             test
@@ -136,6 +178,22 @@ impl Bindings {
         if op == Op::IsNotEmpty {
             return Ok(format!("nullif({column}, '') IS NOT NULL"));
         }
+        // Expanded identity groups can contain thousands of IDs. Bind them
+        // together to keep prepared statements small and reusable.
+        if op == Op::In && p.values.len() > 50 {
+            let ids = p
+                .values
+                .iter()
+                .map(|value| match value {
+                    Value::Text(id) => Ok(id),
+                    _ => bail!("Expected identity IDs"),
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let names = self.bind(serde_json::to_string(&ids)?);
+            return Ok(format!(
+                "{column} IN (SELECT value FROM json_each({names}))"
+            ));
+        }
         let mut params = Vec::new();
         for value in &p.values {
             params.push(match value {
@@ -144,7 +202,9 @@ impl Bindings {
             });
         }
         if op == Op::In {
-            ensure!(!params.is_empty(), "Empty IN list");
+            if params.is_empty() {
+                return Ok("0".into());
+            }
             return Ok(format!("{column} IN ({})", params.join(",")));
         }
         let [value] = params.as_slice() else {
@@ -176,24 +236,28 @@ impl Bindings {
         let scope = |terms: String| match field {
             Field::Title => format!("title : ({terms})"),
             Field::Description => format!("description : ({terms})"),
-            Field::NoteText => format!("notes : ({terms})"),
             _ => terms,
+        };
+        let (words_table, fragments_table, rowid) = if field == Field::NoteText {
+            ("note_words", "note_fragments", "n.seq")
+        } else {
+            ("ft", "fragments", "t.rowid")
         };
         let (words, parts, required) = search::search_terms(q, false);
         let words = self.bind(scope(words));
-        let mut ids = format!("SELECT rowid FROM ft WHERE ft MATCH {words}");
+        let mut ids = format!("SELECT rowid FROM {words_table} WHERE {words_table} MATCH {words}");
         if parts != "\"\"" {
             let parts = self.bind(scope(parts));
             ids.push_str(&format!(
-                " UNION ALL SELECT rowid FROM fragments WHERE fragments MATCH {parts}"
+                " UNION ALL SELECT rowid FROM {fragments_table} WHERE {fragments_table} MATCH {parts}"
             ));
             if let Some(required) = required {
                 let required = self.bind(scope(required));
                 ids.push_str(&format!(
-                    " AND rowid IN (SELECT rowid FROM ft WHERE ft MATCH {required})"
+                    " AND rowid IN (SELECT rowid FROM {words_table} WHERE {words_table} MATCH {required})"
                 ));
             }
         }
-        format!("t.rowid IN ({ids})")
+        format!("{rowid} IN ({ids})")
     }
 }

@@ -80,3 +80,24 @@ test("a pending DQL validation cannot overwrite edits or a restored view", async
   assert.equal(draft.applied, undefined);
   assert.equal(draft.sort, undefined);
 });
+
+test("identity completions match display names and insert stable IDs inside nested lists", () => {
+  const owner = { value: '"uid"', label: "Kai" };
+  const agent = { value: '"bot"', label: "Codex · laptop · Owner Kai" };
+  const choices = {
+    creator: ["currentUser()", "myAgents()", 'agentsOf("uid")', owner, agent],
+    agentsof: [owner],
+    "note.author": ["human", "agent", owner, agent],
+    "note.kind": ["assignment"],
+  };
+  const suggest = (source) =>
+    completions(source, source.length, choices).options;
+  assert.deepEqual(suggest("assig"), ["assignee"]);
+  assert.deepEqual(suggest("contrib"), ["contributor"]);
+  assert.deepEqual(suggest("creator = my"), ["myAgents()"]);
+  assert.deepEqual(suggest("creator = agentso"), ['agentsOf("uid")']);
+  assert.deepEqual(suggest("creator IN (currentUser(), agentsOf('K"), [owner]);
+  assert.deepEqual(suggest('creator IN (agentsOf("uid"), Cod'), [agent]);
+  assert.deepEqual(suggest("note.author = laptop"), [agent]);
+  assert.deepEqual(suggest("note.kind = assig"), ["assignment"]);
+});
