@@ -922,6 +922,7 @@ dependencies = [
  "rmcp",
  "serde_json",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -939,11 +940,13 @@ version = "0.1.2"
 dependencies = [
  "anyhow",
  "axum",
- "docketd-core",
  "docketd-mcp",
  "docketd-sqlite",
  "docketd-storage",
+ "serde",
  "tokio",
+ "tokio-util",
+ "toml",
 ]
 
 [[package]]
@@ -4117,6 +4120,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-link 0.101.0",

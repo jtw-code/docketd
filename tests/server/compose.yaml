@@ -1,0 +1,14 @@
+# Paths are relative to the primary file, deploy/compose.yaml.
+services:
+  server:
+    image: ${COMPOSE_PROJECT_NAME}:${DOCKETD_VERSION}
+    restart: "no"
+  client:
+    image: node:22-bookworm-slim
+    networks: [docketd]
+    working_dir: /source
+    volumes:
+      - ../node_modules:/source/node_modules:ro
+      - ../tests:/source/tests:ro
+      # The test deliberately pauses an in-flight write with a SQLite lock.
+      - data:/var/lib/docketd

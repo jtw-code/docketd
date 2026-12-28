@@ -1,0 +1,11 @@
+**
+!Cargo.toml
+!Cargo.lock
+!apps/server/Cargo.toml
+!apps/server/src/**/*.rs
+!crates/*/Cargo.toml
+!crates/*/src/**/*.rs
+!crates/*/src/**/*.sql
+!src-tauri/Cargo.toml
+!src-tauri/build.rs
+!src-tauri/src/main.rs

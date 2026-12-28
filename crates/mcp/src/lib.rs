@@ -110,10 +110,20 @@ impl Tools {
 }
 
 pub fn router(store: Arc<Service>, port: u16, allowed_hosts: Vec<String>) -> Router {
+    router_with_shutdown(store, port, allowed_hosts, Default::default())
+}
+
+pub fn router_with_shutdown(
+    store: Arc<Service>,
+    port: u16,
+    allowed_hosts: Vec<String>,
+    shutdown: tokio_util::sync::CancellationToken,
+) -> Router {
     let mut config = StreamableHttpServerConfig::default().with_allowed_origins([
         format!("http://127.0.0.1:{port}"),
         format!("http://localhost:{port}"),
     ]);
+    config.cancellation_token = shutdown;
     config.allowed_hosts.extend(allowed_hosts);
     let service = StreamableHttpService::new(
         move || {

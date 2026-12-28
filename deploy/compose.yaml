@@ -1,0 +1,24 @@
+services:
+  server:
+    image: docketd-server:${DOCKETD_VERSION:?Use deploy/compose.sh to set the workspace version}
+    build:
+      context: ..
+      dockerfile: Dockerfile.server
+      args:
+        VERSION: ${DOCKETD_VERSION}
+    networks: [docketd]
+    volumes:
+      - data:/var/lib/docketd
+      - ./server.toml:/etc/docketd/server.toml:ro
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+networks:
+  docketd:
+    internal: true
+volumes:
+  data:

@@ -1,0 +1,22 @@
+FROM rust:1-slim AS builder
+WORKDIR /source
+COPY Cargo.toml Cargo.lock ./
+COPY apps/server apps/server
+COPY crates crates
+# Cargo resolves the complete workspace. Only the server target gets built.
+COPY src-tauri/Cargo.toml src-tauri/build.rs src-tauri/
+COPY src-tauri/src/main.rs src-tauri/src/main.rs
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    cargo build --locked --release --package docketd-server
+
+FROM debian:stable-slim
+ARG VERSION
+LABEL org.opencontainers.image.title="docketd-server" \
+      org.opencontainers.image.version="${VERSION}"
+RUN mkdir -p /etc/docketd /var/lib/docketd && chown 10001:10001 /var/lib/docketd
+COPY --from=builder /source/target/release/docketd-server /usr/local/bin/docketd-server
+USER 10001:10001
+RUN test -z "$VERSION" || test "$(docketd-server --version)" = "docketd-server $VERSION"
+EXPOSE 47831
+ENTRYPOINT ["/usr/local/bin/docketd-server"]
+CMD ["--config", "/etc/docketd/server.toml"]

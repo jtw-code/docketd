@@ -1,0 +1,78 @@
+# Standalone Docketd server
+
+The `docketd-server` binary serves Streamable HTTP MCP at `/mcp` using its own SQLite file. The default listener is `127.0.0.1:47831`. The server and desktop share a workspace version. Use a separate database and an unused port if running both.
+
+**This build has no authentication or TLS.** Anyone who can reach the listener and supply an accepted Host header can use the tools, including writes. Keep it on loopback or an isolated network of trusted clients. The Compose example uses a private network with no published host ports.
+
+## Run with Docker Compose
+
+From a checkout with Docker Compose and BuildKit, run the following commands.
+
+```sh
+deploy/compose.sh up --build -d
+deploy/compose.sh logs server
+deploy/compose.sh exec server docketd-server --version
+```
+
+The wrapper reads the version in the root `Cargo.toml` and tags the locally built image `docketd-server:<version>`. The build checks the tag against the compiled version. The [Compose file](../deploy/compose.yaml) uses project name `docketd` unless you set `COMPOSE_PROJECT_NAME`. Keep that name stable across upgrades so Compose reuses the same named volume.
+
+Attach a trusted client to the project's `docketd` network. With the default project name, the Docker network is `docketd_docketd` and the client URL is `http://server:47831/mcp`. Clients should send `Host: server:47831`. Leave browser Origin headers unset for non-browser clients. The host machine has no published port in this setup.
+
+The server runs as UID and GID 10001 on a read-only root filesystem. The image expects two mounts.
+
+| Container path | Access | Purpose |
+| --- | --- | --- |
+| `/etc/docketd/server.toml` | Read-only | [Example TOML](../deploy/server.toml), passed via the image’s default `--config` argument |
+| `/var/lib/docketd` | Read-write | Named volume `data` for SQLite and its journal files. A replacement bind mount must be writable by UID 10001. |
+
+Compose restarts the container unless explicitly stopped. To apply an edited config, run `deploy/compose.sh up -d --force-recreate`. To update, back up the data, check out the desired release, and run `deploy/compose.sh up --build -d`. SQLite migrations run on startup. Keep a backup before upgrading in case you need to restore an older server and matching database.
+
+Use `deploy/compose.sh stop` for a graceful stop, `deploy/compose.sh start` to resume, or `deploy/compose.sh down` to remove containers and the network while retaining the database. **Adding `--volumes` deletes the stored tickets.**
+
+## Run the binary
+
+Build only the headless server with `cargo build --locked --release --package docketd-server`. The binary accepts `--help` and `--version`. For example, run it with a TOML file in the current directory.
+
+```toml
+provider = "sqlite"
+database = "./server-tickets.sqlite3"
+bind = "127.0.0.1"
+port = 47832
+```
+
+```sh
+docketd-server --config server.toml
+```
+
+The same settings can be supplied directly.
+
+```sh
+docketd-server --provider sqlite --database ./server-tickets.sqlite3 --bind 127.0.0.1:47832
+```
+
+## Configuration reference
+
+Precedence from highest to lowest is **CLI flags, environment variables, TOML, defaults**. The server reads one TOML file selected by `--config PATH` or `DOCKETD_CONFIG`. Without either, it skips the TOML layer. Relative file paths start at the server’s working directory. The Docker image supplies `--config /etc/docketd/server.toml` by default. If replacing the image command, include that flag to continue using the mounted file.
+
+| TOML | Environment | CLI | Meaning and default |
+| --- | --- | --- | --- |
+| `provider` | `DOCKETD_PROVIDER` | `--provider` | Selects the provider at startup. This build supports `sqlite` (default). |
+| `database` | `DOCKETD_DATABASE` | `--database` | Required persistent SQLite file path. The parent directory must exist and be writable. SQLite creates a missing file. URI and in-memory databases are rejected. |
+| `bind` | `DOCKETD_BIND` | `--bind` | IPv4 or IPv6 address, optionally with port. Defaults to `127.0.0.1`. Use brackets for an IPv6 address with a port, e.g. `[::1]:47832`. |
+| `port` | `DOCKETD_PORT` | `--port` | Integer TCP port from 1 to 65535. Default 47831. |
+| `allowed_hosts` | `DOCKETD_ALLOWED_HOSTS` | `--allowed-host` | Additional exact HTTP authorities such as `server:47831`. Use a TOML string array, a comma-separated environment value, or repeat the flag. Defaults to no additions. |
+| `allow_unauthenticated` | `DOCKETD_ALLOW_UNAUTHENTICATED` | `--allow-unauthenticated`, `--no-allow-unauthenticated` | Allow listening outside loopback on a trusted private network. Default `false`. Environment accepts `true` or `false`. |
+| `database_password_file` | `DOCKETD_DATABASE_PASSWORD_FILE` | `--database-password-file` | Reserved database credential path. SQLite does not accept this setting. |
+| `auth_token_file` | `DOCKETD_AUTH_TOKEN_FILE` | `--auth-token-file` | Reserved token credential path. Unavailable in this build. |
+| `tls_cert_file` | `DOCKETD_TLS_CERT_FILE` | `--tls-cert-file` | Reserved TLS certificate path. Unavailable in this build. |
+| `tls_key_file` | `DOCKETD_TLS_KEY_FILE` | `--tls-key-file` | Reserved TLS private key path. Unavailable in this build. |
+
+A bind address without a port preserves the previously selected port. A bind address with a port overrides both. Specifying a separate port and a combined address in the same layer is an error. The highest-priority host list replaces earlier lists. The MCP transport also allows loopback hostnames and validates browser origins independently.
+
+Use file references for credentials and avoid inline secrets in command arguments, environment values and tracked files. The presence of **any** reserved credential setting stops startup before opening a listener, even with `--allow-unauthenticated`. The server never silently falls back to plain HTTP when TLS is requested. Unknown TOML keys, unknown `DOCKETD_*` variables and malformed values also fail startup.
+
+## Shutdown and testing
+
+On Unix, send SIGTERM or SIGINT. Ctrl+C also initiates shutdown. The server stops accepting connections, gives active requests two seconds to respond, cancels long-lived MCP sessions and allows another three seconds for HTTP connections to close. The runtime waits for started database workers to finish even if a client disconnects. Compose allows 30 seconds before forcing termination. Reconnect clients after a restart. A port conflict fails startup before the database opens.
+
+After `npm ci`, run `tests/server/run.sh` to exercise the release image. The script uses a random Compose project, a disposable data volume and a separate Node client on an internal network. It queues a ticket write behind a SQLite lock, signals shutdown, releases the lock and verifies a clean exit. It replaces the container and checks the persisted ticket and the port-conflict error. The script removes its own image, containers, network and volume on exit. The regular Docker suite also covers configuration precedence and invalid settings.

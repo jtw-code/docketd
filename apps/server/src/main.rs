@@ -1,45 +1,103 @@
-use anyhow::{bail, ensure, Context, Result};
-use docketd_storage::{Provider, Service};
-use std::{net::SocketAddr, path::Path, sync::Arc};
+mod config;
 
-fn open_provider(name: &str, path: &Path) -> Result<Box<dyn Provider>> {
-    match name {
-        "sqlite" => Ok(Box::new(docketd_sqlite::SqliteStore::open(path)?)),
-        _ => bail!("Unsupported database provider {name}"),
+use anyhow::{Context, Result};
+use config::{DatabaseProvider, Settings};
+use docketd_storage::{Provider, Service};
+use std::{env, future::IntoFuture, sync::Arc, time::Duration};
+use tokio_util::sync::CancellationToken;
+
+fn open_provider(settings: &Settings) -> Result<Box<dyn Provider>> {
+    match settings.provider {
+        DatabaseProvider::Sqlite => Ok(Box::new(
+            docketd_sqlite::SqliteStore::open(&settings.database).with_context(|| {
+                format!(
+                    "Cannot open SQLite database {}",
+                    settings.database.display()
+                )
+            })?,
+        )),
     }
+}
+
+#[cfg(unix)]
+fn shutdown_signal() -> Result<impl std::future::Future<Output = ()>> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut term = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = term.recv() => {},
+            _ = interrupt.recv() => {},
+        }
+    })
+}
+
+#[cfg(not(unix))]
+fn shutdown_signal() -> Result<impl std::future::Future<Output = ()>> {
+    Ok(async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            eprintln!("Failed to listen for Ctrl+C: {error}");
+        }
+    })
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let mut args = std::env::args().skip(1);
-    let mut bind: SocketAddr = docketd_mcp::ADDRESS.parse()?;
-    let mut database = None;
-    let mut provider = String::from("sqlite");
-    let mut hosts = vec![];
-    let mut allow_unauthenticated = false;
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--bind" => bind = args.next().context("Missing bind address")?.parse()?,
-            "--database" => database = Some(args.next().context("Missing SQLite database path")?),
-            "--provider" => provider = args.next().context("Missing provider name")?,
-            "--allowed-host" => hosts.push(args.next().context("Missing allowed Host")?),
-            "--allow-unauthenticated" => allow_unauthenticated = true,
-            "--help" | "-h" => {
-                println!("docketd-server --database PATH [--provider sqlite] [--bind 127.0.0.1:47831] [--allowed-host HOST:PORT] [--allow-unauthenticated]");
-                return Ok(());
-            }
-            _ => bail!("Unknown argument {arg}"),
+    let args = env::args_os()
+        .skip(1)
+        .map(|arg| {
+            arg.into_string()
+                .ok()
+                .context("Arguments must be valid UTF-8")
+        })
+        .collect::<Result<Vec<_>>>()?;
+    match args.first().map(String::as_str) {
+        Some("--help" | "-h") => {
+            println!("{}", config::USAGE);
+            return Ok(());
         }
+        Some("--version" | "-V") => {
+            println!("docketd-server {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        _ => {}
     }
-    ensure!(bind.ip().is_loopback() || allow_unauthenticated, "Non-loopback binding requires --allow-unauthenticated. Use only on an isolated test network.");
-    let path = database.context("Supply --database PATH")?;
-    let listener = tokio::net::TcpListener::bind(bind).await?;
-    let store = Arc::new(Service::new(
-        open_provider(&provider, Path::new(&path))?,
-        |_| {},
-    ));
-    let address = listener.local_addr()?;
+    let settings = Settings::load(args)?;
+    let signal = shutdown_signal().context("Cannot register shutdown signal handler")?;
+    let address = settings.bind;
+    let listener = tokio::net::TcpListener::bind(address)
+        .await
+        .with_context(|| format!("Cannot bind {address}"))?;
+    let store = Arc::new(Service::new(open_provider(&settings)?, |_| {}));
+    let sessions = CancellationToken::new();
+    let router = docketd_mcp::router_with_shutdown(
+        store,
+        address.port(),
+        settings.allowed_hosts,
+        sessions.clone(),
+    );
+    let stop = CancellationToken::new();
+    let server = axum::serve(listener, router)
+        .with_graceful_shutdown(stop.clone().cancelled_owned())
+        .into_future();
+    tokio::pin!(server);
     eprintln!("Unauthenticated MCP listening on {address}");
-    axum::serve(listener, docketd_mcp::router(store, address.port(), hosts)).await?;
+    tokio::select! {
+        result = &mut server => return Ok(result?),
+        _ = signal => {}
+    }
+    eprintln!("Stopping MCP listener and draining pending writes");
+    stop.cancel();
+    // Give ordinary requests time to respond before ending long-lived SSE
+    // sessions. Tokio waits for started spawn_blocking storage workers when
+    // main returns, even if the HTTP client disconnected during shutdown.
+    if let Ok(result) = tokio::time::timeout(Duration::from_secs(2), &mut server).await {
+        return Ok(result?);
+    }
+    sessions.cancel();
+    match tokio::time::timeout(Duration::from_secs(3), server).await {
+        Ok(result) => result?,
+        Err(_) => eprintln!("HTTP drain timeout, closing remaining connections"),
+    }
     Ok(())
 }
