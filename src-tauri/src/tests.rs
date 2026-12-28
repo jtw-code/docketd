@@ -494,7 +494,7 @@ fn target_versions_preserve_retries_sort_filter_clear_and_restore() {
     .unwrap();
     assert!(read().is_null());
     let archive = db.export().unwrap();
-    assert_eq!(archive.version, 3);
+    assert_eq!(archive.version, 4);
     let dest = empty();
     dest.restore(archive.clone()).unwrap();
     assert_eq!(json!(dest.export().unwrap()), json!(archive));
@@ -567,4 +567,159 @@ fn closing_commit_survives_activity_paging_but_not_reopening() {
     )
     .unwrap();
     assert_eq!(history["notes"][0]["commit"], commit);
+}
+
+fn link_pair(db: &Store) {
+    add_project(db);
+    call(db, "add_project", json!({"prefix":"API","name":"Services"})).unwrap();
+    for project in ["DKT", "API"] {
+        call(
+            db,
+            "create_ticket",
+            json!({"project":project,"title":project}),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn links_are_reciprocal_idempotent_and_removable_from_either_side() {
+    for (relation, inverse) in [
+        ("related_to", "related_to"),
+        ("blocks", "blocked_by"),
+        ("blocked_by", "blocks"),
+        ("documents", "documented_by"),
+        ("documented_by", "documents"),
+        ("depends_on", "required_by"),
+        ("required_by", "depends_on"),
+    ] {
+        let db = empty();
+        link_pair(&db);
+        let link =
+            json!({"id":"dkt-1","target_id":"api-1","relation":relation,"expected_revision":1});
+        let reverse =
+            json!({"id":"API-1","target_id":"DKT-1","relation":inverse,"expected_revision":2});
+        let result = call(&db, "link_tickets", link.clone()).unwrap();
+        assert_eq!(result["changed"], true);
+        assert_eq!(result["revision"], 2);
+        assert_eq!(result["target_revision"], 2);
+        assert!(call(&db, "unlink_tickets", link).is_err());
+        assert_eq!(
+            call(&db, "link_tickets", reverse.clone()).unwrap()["changed"],
+            false
+        );
+        for (source, target, kind) in [("DKT-1", "API-1", relation), ("API-1", "DKT-1", inverse)] {
+            let d = call(&db, "get_ticket", json!({"id":source})).unwrap();
+            assert_eq!(d["ticket"]["revision"], 2);
+            assert_eq!(
+                d["links"],
+                json!([{"id":target,"relation":kind,"title":&target[..3],"status":"Backlog"}])
+            );
+            assert_eq!(d["notes"][0]["kind"], "link");
+            assert!(d["notes"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains(&kind.replace('_', " ")));
+        }
+        assert_eq!(db.export().unwrap().links.len(), 1);
+        let result = call(&db, "unlink_tickets", reverse).unwrap();
+        assert_eq!(result["target_revision"], 3);
+        for id in ["DKT-1", "API-1"] {
+            let d = call(&db, "get_ticket", json!({"id":id})).unwrap();
+            assert_eq!(d["links"], json!([]));
+            assert_eq!(d["ticket"]["revision"], 3);
+            assert_eq!(d["notes"].as_array().unwrap().len(), 2);
+        }
+    }
+}
+
+#[test]
+fn link_validation_and_live_details() {
+    let db = empty();
+    link_pair(&db);
+    for (target, kind) in [
+        ("dkt-1", "blocks"),
+        ("DKT-42", "blocks"),
+        ("API-1", "unknown"),
+    ] {
+        let link = json!({"id":"DKT-1","expected_revision":1,"target_id":target,"relation":kind});
+        assert!(call(&db, "link_tickets", link).is_err());
+    }
+    assert!(db.export().unwrap().notes.is_empty());
+    for (revision, kind) in [(1, "documents"), (2, "depends_on")] {
+        call(
+            &db,
+            "link_tickets",
+            json!({"id":"DKT-1","expected_revision":revision,"target_id":"API-1","relation":kind}),
+        )
+        .unwrap();
+    }
+    call(
+        &db,
+        "update_ticket",
+        json!({"id":"API-1","expected_revision":3,"title":"New title","status":"Done"}),
+    )
+    .unwrap();
+    let d = call(&db, "get_ticket", json!({"id":"DKT-1"})).unwrap();
+    assert_eq!(d["links"].as_array().unwrap().len(), 2);
+    assert_eq!(d["links"][0]["status"], "Done");
+    assert_eq!(d["links"][0]["title"], "New title");
+    let unlink =
+        json!({"id":"DKT-1","expected_revision":3,"target_id":"API-1","relation":"documents"});
+    call(&db, "unlink_tickets", unlink).unwrap();
+    let d = call(&db, "get_ticket", json!({"id":"DKT-1"})).unwrap();
+    assert_eq!(d["links"].as_array().unwrap().len(), 1);
+    assert_eq!(d["links"][0]["relation"], "depends_on");
+    assert_eq!(
+        call(&db, "search_tickets", json!({"note_kind":"link"}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        call(&db, "search_tickets", json!({"has_links":true})).unwrap(),
+        json!([])
+    );
+}
+
+#[test]
+fn links_survive_reopen_and_archive_roundtrip() {
+    let file = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let db = Store::open(&file, |_| {}).unwrap();
+    link_pair(&db);
+    let mut legacy = json!(db.export().unwrap());
+    legacy["version"] = json!(3);
+    legacy.as_object_mut().unwrap().remove("links");
+    let restored = empty();
+    restored
+        .restore(serde_json::from_value(legacy).unwrap())
+        .unwrap();
+    assert!(restored.export().unwrap().links.is_empty());
+    call(
+        &db,
+        "link_tickets",
+        json!({"id":"DKT-1","expected_revision":1,"target_id":"API-1","relation":"blocked_by"}),
+    )
+    .unwrap();
+    drop(db);
+    let db = Store::open(&file, |_| {}).unwrap();
+    let a = db.export().unwrap();
+    assert_eq!(a.links.len(), 1);
+    let restored = empty();
+    let mut invalid = a.clone();
+    invalid.links[0].target_id = "API-999".into();
+    assert!(restored.restore(invalid).is_err());
+    assert!(restored.export().unwrap().projects.is_empty());
+    restored
+        .restore(serde_json::from_value(json!(a)).unwrap())
+        .unwrap();
+    assert_eq!(json!(restored.export().unwrap()), json!(a));
+    assert_eq!(
+        call(&restored, "get_ticket", json!({"id":"API-1"})).unwrap()["links"][0]["relation"],
+        "blocks"
+    );
+    drop(db);
+    std::fs::remove_file(file).unwrap();
 }

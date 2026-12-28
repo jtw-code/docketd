@@ -43,7 +43,24 @@ interface Note {
   created: string;
   commit?: Commit;
 }
+const relationNames = {
+  related_to: "Related to",
+  documents: "Documents",
+  documented_by: "Documented by",
+  blocks: "Blocks",
+  blocked_by: "Blocked by",
+  depends_on: "Depends on",
+  required_by: "Required by",
+};
+type Relation = keyof typeof relationNames;
+interface LinkedTicket {
+  id: string;
+  title: string;
+  status: string;
+  relation: Relation;
+}
 interface Detail {
+  links: LinkedTicket[];
   ticket: Ticket;
   closing_commit: Commit | null;
   notes: Note[];
@@ -66,6 +83,8 @@ interface Operations {
   create_ticket: Receipt;
   update_ticket: Receipt;
   add_note: Receipt;
+  link_tickets: { changed: boolean };
+  unlink_tickets: { changed: boolean };
   review: Receipt;
 }
 const {
@@ -299,6 +318,8 @@ let page = 0,
   selected = "",
   generation = 0,
   detailGeneration = 0;
+// Follow a linked ticket without losing the current query, project or page.
+const linkTrail: string[] = [];
 const drafts = new Map<string, string[]>();
 function saveDraft() {
   if (el("comment"))
@@ -317,6 +338,7 @@ async function refresh(reset = false) {
     selected = "";
     el("hits").scrollTop = 0;
   }
+  if (!selected) linkTrail.length = 0;
   const opts = searchOptions();
   const hits = await run("search_tickets", {
     ...opts,
@@ -328,7 +350,7 @@ async function refresh(reset = false) {
     page--;
     return refresh();
   }
-  if (!selected || !hits.slice(0, 25).some((h) => h.id === selected))
+  if (!linkTrail.length && !hits.slice(0, 25).some((h) => h.id === selected))
     selected = hits[0]?.id || "";
   el("prev").toggleAttribute("disabled", page === 0);
   el("next").toggleAttribute("disabled", hits.length <= 25);
@@ -339,6 +361,7 @@ async function refresh(reset = false) {
     const btn = action(
       "",
       () => {
+        linkTrail.length = 0;
         selected = hit.id;
         return refresh();
       },
@@ -381,6 +404,158 @@ async function refresh(reset = false) {
   if (!hits.length) list.append(node("section", "No tickets match."));
   await show();
 }
+function linkedTickets(d: Detail) {
+  const group = node("div", "", "ticket-links");
+  group.append(node("h3", "Linked tickets · " + d.links.length));
+  for (const link of d.links) {
+    const row = node("div", "", "ticket-link");
+    const open = action(
+      "",
+      () => {
+        linkTrail.push(d.ticket.id);
+        selected = link.id;
+        return refresh();
+      },
+      "open-linked",
+    );
+    open.append(
+      node("b", link.id),
+      node("span", link.title),
+      node("small", link.status),
+    );
+    const remove = action("Unlink", () => linkDialog(d, link), "remove-link");
+    remove.setAttribute(
+      "aria-label",
+      "Unlink " + link.id + " · " + relationNames[link.relation],
+    );
+    row.append(node("span", relationNames[link.relation]), open, remove);
+    group.append(row);
+  }
+  return group;
+}
+
+el("relation").replaceChildren(
+  ...Object.entries(relationNames).map(
+    ([key, label]) => new Option(label, key),
+  ),
+);
+let linkDialogGeneration = 0;
+function linkDialog(d: Detail, remove?: LinkedTicket) {
+  const modal = dialog("linkDialog");
+  // A delayed search or save must never affect a newly reopened dialog.
+  const instance = ++linkDialogGeneration;
+  const active = () => modal.open && instance === linkDialogGeneration;
+  const form = el("linkForm") as HTMLFormElement;
+  const submit = el("saveLink") as HTMLButtonElement;
+  const results = el("linkResults");
+  const summary = el("linkSummary");
+  const error = el("linkError");
+  const { id, revision } = d.ticket;
+  const relation = () => remove?.relation ?? (val("relation") as Relation);
+  let target = remove?.id;
+  let searchId = 0;
+  let timer = 0;
+  let hits: Hit[] = [];
+
+  form.reset();
+  el("linkHeading").textContent = remove ? "Unlink ticket?" : "Link ticket";
+  el("linkPicker").hidden = !!remove;
+  el("linkSource").textContent = id;
+  submit.textContent = remove ? "Unlink" : "Link ticket";
+  submit.disabled = !remove;
+  results.replaceChildren();
+  error.textContent = "";
+  summary.textContent = remove
+    ? "Remove “" +
+      id +
+      " " +
+      relationNames[remove.relation].toLowerCase() +
+      " " +
+      remove.id +
+      "” from both tickets?"
+    : "";
+
+  function renderResults() {
+    results.replaceChildren();
+    const matches = hits.filter((h) => h.id !== id);
+    const existing = new Set(
+      d.links.filter((l) => l.relation === relation()).map((l) => l.id),
+    );
+    if (!matches.length)
+      results.append(node("small", "No other tickets match."));
+    for (const hit of matches) {
+      const linked = existing.has(hit.id);
+      const row = node("label");
+      const radio = node("input");
+      radio.type = "radio";
+      radio.name = "target";
+      radio.value = hit.id;
+      radio.disabled = linked;
+      radio.checked = hit.id === target && !linked;
+      if (linked && hit.id === target) target = undefined;
+      radio.onchange = () => {
+        target = hit.id;
+        submit.disabled = false;
+      };
+      row.append(
+        radio,
+        node("b", hit.id),
+        node("span", hit.title),
+        node("small", linked ? "Already linked" : hit.status),
+      );
+      results.append(row);
+    }
+    submit.disabled = !target;
+  }
+  function search(delay: number) {
+    const current = ++searchId;
+    clearTimeout(timer);
+    target = undefined;
+    hits = [];
+    submit.disabled = true;
+    results.replaceChildren(node("small", "Searching…"));
+    timer = window.setTimeout(async () => {
+      if (!active()) return;
+      try {
+        const rows = await run("search_tickets", {
+          query: val("linkQuery").trim(),
+          limit: 25,
+        });
+        if (!active() || current !== searchId) return;
+        hits = rows;
+        renderResults();
+      } catch (e) {
+        if (active() && current === searchId)
+          results.replaceChildren(node("small", String(e)));
+      }
+    }, delay);
+  }
+  el("linkQuery").oninput = () => search(150);
+  el("relation").onchange = renderResults;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!target || submit.disabled) return;
+    submit.disabled = true;
+    try {
+      await run(remove ? "unlink_tickets" : "link_tickets", {
+        id,
+        expected_revision: revision,
+        relation: relation(),
+        target_id: target,
+      });
+    } catch (e) {
+      if (!active()) return;
+      error.textContent =
+        String(e) + " Reopen this dialog to use the latest revision.";
+      return;
+    }
+    if (active()) modal.close();
+    await refresh();
+  };
+  modal.showModal();
+  if (!remove) search(0);
+}
+
 function history(parent: HTMLElement, d: Detail, gen: number) {
   for (const n of d.notes) {
     const entry = node("div", "", "note");
@@ -514,7 +689,8 @@ async function show() {
   );
   heading.append(
     project,
-    action("Edit", () => edit(t)),
+    action("+ Link ticket", () => linkDialog(d), "add-link"),
+    action("Edit", () => edit(t), "edit-ticket"),
   );
   const dates = node("small", "", "ticket-dates");
   dates.append(
@@ -523,9 +699,22 @@ async function show() {
     node("span", "Revision " + t.revision),
   );
   root.replaceChildren(heading, node("h2", t.title), ticketFields(t));
+  if (linkTrail.length) {
+    root.prepend(
+      action(
+        "← Back to " + linkTrail[linkTrail.length - 1],
+        () => {
+          selected = linkTrail.pop()!;
+          return refresh();
+        },
+        "back-ticket",
+      ),
+    );
+  }
   if (d.closing_commit) root.append(commitFields(d.closing_commit));
+  root.append(dates);
+  if (d.links.length) root.append(linkedTickets(d));
   root.append(
-    dates,
     node("h3", "Description"),
     t.description.trim()
       ? ticketBody(t.description)
@@ -665,6 +854,7 @@ el("edit").onsubmit = async (e) => {
         request_id: requestId,
       });
   if (!editing) {
+    linkTrail.length = 0;
     const scoped = !!val("project");
     clearFilters();
     if (scoped) field("project").value = val("prefix");

@@ -106,8 +106,40 @@
       "abcdef1"
   )
     throw Error("Missing ticket fields or closing history");
-  document.querySelector(".ticket-heading button").click();
+  document.querySelector(".edit-ticket").click();
   await dismiss("editor");
+  // The Alpha ticket is outside the active research filter.
+  document.querySelector(".add-link").click();
+  await dismiss("linkDialog");
+  document.querySelector(".add-link").click();
+  change("relation", "depends_on");
+  change("linkQuery", "EXP-2", "input");
+  await until(() =>
+    document.querySelector('#linkResults input[value="EXP-2"]'),
+  );
+  document.querySelector('#linkResults input[value="EXP-2"]').click();
+  byId("saveLink").click();
+  await until(() =>
+    document.querySelector(".open-linked")?.textContent.includes("Alpha"),
+  );
+  document.querySelector(".open-linked").click();
+  await until(
+    () =>
+      document.querySelector(".ticket-link > span")?.textContent ===
+      "Required by",
+  );
+  document.querySelector(".remove-link").click();
+  byId("saveLink").click();
+  await until(
+    () => !byId("linkDialog").open && !document.querySelector(".ticket-link"),
+  );
+  document.querySelector(".back-ticket").click();
+  await until(() => byId("detail").dataset.ticket === "EXP-1");
+  if (
+    byId("hits").children.length !== 1 ||
+    document.querySelector(".ticket-link")
+  )
+    throw Error("Link navigation lost the filter or retained a deleted link");
   change("query", "nonsense", "input");
   await until(() => byId("hits").textContent.includes("No tickets"));
   change("query", "breaker", "input");

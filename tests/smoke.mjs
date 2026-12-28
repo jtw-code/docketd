@@ -1,3 +1,4 @@
+import { checkLinks } from "./links.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { spawn, execFileSync } from "node:child_process";
@@ -159,7 +160,7 @@ try {
   await measure("Connected");
   await dockPolicy(1);
   const tools = (await client.listTools()).tools;
-  assert.equal(tools.length, 7);
+  assert.equal(tools.length, 9);
   assert.deepEqual((await call("list_projects", {})).items, []);
   assert.ok(
     tools
@@ -307,6 +308,7 @@ try {
     "Appearance, filtering, sorting, header and inline project creation passed",
   );
   await dockPolicy(0);
+  await checkLinks(call, draft.ticket.id, id);
   await testLogin();
   child.stdin.write("close\n");
   await sleep(300);

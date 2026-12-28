@@ -103,6 +103,7 @@
               <option value="research">Research</option>
               <option value="review">Review</option>
               <option value="status">Status change</option>
+              <option value="link">Ticket link</option>
             </select></label
           >
           <label
@@ -130,6 +131,49 @@
           <button type="button" id="resetMore">Reset</button><span></span
           ><button type="button" class="close">Cancel</button
           ><button class="primary">Apply filters</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="linkDialog" aria-labelledby="linkHeading">
+      <div class="dialog-title">
+        <h2 id="linkHeading">Link ticket</h2>
+        <button
+          type="button"
+          class="close dismiss"
+          aria-label="Close"
+          title="Close (Esc)"
+        >
+          ×
+        </button>
+      </div>
+      <form id="linkForm">
+        <div id="linkPicker">
+          <div class="row link-relation">
+            <b id="linkSource"></b>
+            <select id="relation" aria-label="Relationship"></select>
+          </div>
+          <label
+            >Find a ticket across projects
+            <input
+              id="linkQuery"
+              type="search"
+              autocomplete="off"
+              placeholder="Ticket ID or search terms"
+              maxlength="512"
+              autofocus
+            />
+          </label>
+          <div
+            id="linkResults"
+            role="radiogroup"
+            aria-label="Matching tickets"
+          ></div>
+        </div>
+        <p id="linkSummary" aria-live="polite"></p>
+        <p id="linkError" role="alert"></p>
+        <footer>
+          <button type="button" class="close">Cancel</button>
+          <button id="saveLink" class="primary">Link ticket</button>
         </footer>
       </form>
     </dialog>

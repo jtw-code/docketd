@@ -65,15 +65,36 @@ For a local MCP proxy use Streamable HTTP upstream at the same URL, without cred
 | `create_project` | Required `name` and permanent unique `prefix` (1–12 uppercase letters). Returns both. |
 | `list_projects` | No arguments. Returns `items` with prefix and name. |
 | `search_tickets` | Returns compact `items`. All arguments are optional. See search options below. |
-| `get_ticket` | `id`, optional `before`. Returns `ticket`, the current `closing_commit` when present, newest 20 `notes`, and `next_before` for earlier history. |
+| `get_ticket` | `id`, optional `before`. Returns `ticket`, `links` with relation, ID, title and status, the current `closing_commit` when present, newest 20 `notes`, and `next_before` for earlier history. |
 | `create_ticket` | Required `title` and `project` prefix. Optional `description`, `target_version`, `priority`, `status`, `labels`, `request_id`. Returns ID and revision. |
 | `update_ticket` | `id`, `expected_revision` and any changed title, description, target_version, priority, status or labels. Replaces supplied fields. Optionally include `commit` on transition to Done. A conflict returns `current_revision`. Reread before retrying. |
+| `link_tickets` | Connect two tickets using `id`, its `expected_revision`, `relation` and `target_id`. |
+| `unlink_tickets` | Remove that specific relationship from both tickets using the same fields. |
 | `add_note` | `id`, `text`, optional `kind` (work, research, review), `urls` and `request_id`. Returns ID, new revision and timestamped note. |
+
+### Linked tickets
+
+Open an existing ticket and select **+ Link ticket**. Choose the relationship as it reads from this ticket, search across projects by ID or text and select a match. Open a linked ticket by its title and use **Back** to return to the filtered list. **Unlink** asks for confirmation and removes the relationship on both sides. Ticket statuses stay unchanged.
+
+| From the first ticket | From the other ticket |
+|---|---|
+| Related to (`related_to`) | Related to (`related_to`) |
+| Documents (`documents`) | Documented by (`documented_by`) |
+| Blocks (`blocks`) | Blocked by (`blocked_by`) |
+| Depends on (`depends_on`) | Required by (`required_by`) |
+
+Either direction is selectable. For example, if APP-1 needs API-2, call `link_tickets` with APP-1’s current revision.
+
+```json
+{"id":"APP-1","expected_revision":3,"relation":"depends_on","target_id":"API-2"}
+```
+
+Reading API-2 now shows `required_by` and APP-1 in `get_ticket.links`. Use the linked entry’s `id` as `target_id` when removing it. A change records activity and advances both revisions in one transaction. The response includes `changed`, `revision` and `target_revision`. With a current revision, repeating an existing link or removing an absent link returns `changed: false`. On a revision conflict, reread the original ticket before retrying.
 
 ### MCP search options
 
 - `query`, `match_any` (default false), `project` prefix, `target_version`, `status`, `open_only` (exclude Done), `priority` and `label`.
-- `note_kind` (work, research, review or status), `author` (human or agent) and `has_links` require a single matching activity record. `has_commit` independently checks for a closing commit, including past closures.
+- `note_kind` (work, research, review, status or link), `author` (human or agent) and `has_links` (source URLs) require a single matching activity record. Use `note_kind: "link"` for link and unlink history. `has_commit` independently checks for a closing commit, including past closures.
 - `updated_from` and `updated_to` accept inclusive UTC dates in YYYY-MM-DD format.
 - `sort` accepts relevance, updated, created, priority, target_version, status, title, id, project or revision. Use `direction` asc or desc. Results are ordered before `limit` (1–100) and `offset` are applied.
 
@@ -107,7 +128,7 @@ The pinned nookdb-core 1.1.0 source exposes transactions but lacks a ranked full
 | Linux | `$XDG_DATA_HOME/dev.docketd.desktop` or `~/.local/share/dev.docketd.desktop` |
 | Windows | `%LOCALAPPDATA%\dev.docketd.desktop` |
 
-**Export JSON** writes a new file with version 3 (restore also accepts versions 1 and 2), projects, tickets with target versions, notes, closure references and retry records. Treat backups as private. **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
+**Export JSON** writes a new file with version 4 (restore also accepts versions 1–3), projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
 
 ## Verification and release
 

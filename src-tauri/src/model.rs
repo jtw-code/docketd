@@ -134,7 +134,37 @@ record!(Note {
     urls: Vec<String>,
     created: String
 });
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Relation {
+    RelatedTo,
+    Documents,
+    DocumentedBy,
+    Blocks,
+    BlockedBy,
+    DependsOn,
+    RequiredBy,
+}
+
+record!(LinkChange {
+    id: String,
+    expected_revision: i64,
+    relation: Relation,
+    target_id: String
+});
+record!(TicketLink {
+    id: String,
+    relation: Relation,
+    target_id: String
+});
+record!(LinkedTicket {
+    relation: Relation,
+    id: String,
+    title: String,
+    status: String
+});
 record!(Detail {
+    links: Vec<LinkedTicket>,
     ticket: Ticket,
     closing_commit: Option<Commit>,
     notes: Vec<Note>,
@@ -146,6 +176,8 @@ record!(Receipt {
     note: Option<Note>
 });
 record!(Archive {
+    #[serde(default)]
+    links: Vec<TicketLink>,
     version: u32,
     projects: Vec<Project>,
     tickets: Vec<Ticket>,
@@ -165,5 +197,7 @@ pub enum Operation {
     CreateTicket(Create),
     UpdateTicket(Patch),
     AddNote(Append),
+    LinkTickets(LinkChange),
+    UnlinkTickets(LinkChange),
     Review(Review),
 }

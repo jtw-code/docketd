@@ -53,13 +53,13 @@ impl Tools {
         self.execute(Operation::ListProjects).await
     }
     #[tool(
-        description = "Search by ID or partial words. Quote phrases, use prefix* for word starts, or match_any for OR. Filters include target_version (SemVer or empty string for unscheduled), priority, open_only, note_kind (work, research, review, status), author (agent, human), links, commits, and inclusive updated_from / updated_to dates (YYYY-MM-DD UTC). Sort by relevance, updated, created, priority, status, title, id, project, target_version or revision. Limit 1–100."
+        description = "Search by ID or partial words. Quote phrases, use prefix* for word starts, or match_any for OR. Filters include target_version (SemVer or empty string for unscheduled), priority, open_only, note_kind (work, research, review, status, link), author (agent, human), has_links (source URLs), commits, and inclusive updated_from / updated_to dates (YYYY-MM-DD UTC). Sort by relevance, updated, created, priority, status, title, id, project, target_version or revision. Limit 1–100."
     )]
     async fn search_tickets(&self, Parameters(p): Parameters<Search>) -> CallToolResult {
         self.execute(Operation::SearchTickets(p)).await
     }
     #[tool(
-        description = "Read body, revision and latest 20 comments and status changes. Pass next_before as before for older history."
+        description = "Read body, revision, current ticket links from this ticket’s perspective and latest 20 activity entries. Pass next_before as before for older history."
     )]
     async fn get_ticket(&self, Parameters(p): Parameters<Lookup>) -> CallToolResult {
         self.execute(Operation::GetTicket(p)).await
@@ -75,6 +75,18 @@ impl Tools {
     )]
     async fn update_ticket(&self, Parameters(p): Parameters<Patch>) -> CallToolResult {
         self.execute(Operation::UpdateTicket(p)).await
+    }
+    #[tool(
+        description = "Link existing tickets. Read as id relation target_id, e.g. APP-1 blocked_by API-2. Use id’s expected_revision. The reverse appears automatically. Changes both revisions but not statuses."
+    )]
+    async fn link_tickets(&self, Parameters(p): Parameters<LinkChange>) -> CallToolResult {
+        self.execute(Operation::LinkTickets(p)).await
+    }
+    #[tool(
+        description = "Remove one relationship from both tickets. Supply id, its expected_revision, relation from get_ticket.links, and target_id (the linked ticket’s id)."
+    )]
+    async fn unlink_tickets(&self, Parameters(p): Parameters<LinkChange>) -> CallToolResult {
+        self.execute(Operation::UnlinkTickets(p)).await
     }
     #[tool(
         description = "Append a dated comment without changing the body. kind is work (default), research for findings, or review. urls are optional HTTP(S) sources. Supply unique request_id for retries."

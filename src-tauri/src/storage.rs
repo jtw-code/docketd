@@ -1,3 +1,4 @@
+mod links;
 use crate::model::*;
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -187,6 +188,7 @@ fn detail(db: &Connection, a: Lookup) -> Result<Detail> {
         None
     };
     Ok(Detail {
+        links: links::for_ticket(db, &ticket.id)?,
         ticket,
         closing_commit,
         notes,
@@ -286,7 +288,7 @@ fn search(db: &Connection, s: Search) -> Result<Vec<Hit>> {
     ensure!(
         matches!(
             s.note_kind.as_deref(),
-            None | Some("work" | "review" | "research" | "status")
+            None | Some("work" | "review" | "research" | "status" | "link")
         ),
         "Unknown note kind"
     );
@@ -404,6 +406,9 @@ fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
     use Operation::*;
     let time = now(db)?;
     let (id, expected) = match &op {
+        LinkTickets(p) | UnlinkTickets(p) => {
+            return links::change(db, p, matches!(op, LinkTickets(_)), author, &time);
+        }
         UpdateTicket(p) => (&p.id, Some(p.expected_revision)),
         Review(p) => (&p.id, Some(p.expected_revision)),
         AddNote(a) => (&a.id, None),
@@ -586,6 +591,12 @@ impl Store {
             tx.pragma_update(None, "user_version", 3)?;
             tx.commit()?;
         }
+        if db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == 3 {
+            let tx = db.transaction()?;
+            tx.execute_batch(include_str!("storage/links.sql"))?;
+            tx.pragma_update(None, "user_version", 4)?;
+            tx.commit()?;
+        }
         // Use semantic precedence so 0.10.0 follows 0.9.0 and release candidates sort first.
         db.create_collation("release_version", |a, b| {
             match (Version::parse(a), Version::parse(b)) {
@@ -667,7 +678,8 @@ impl Store {
     pub fn export(&self) -> Result<Archive> {
         let db = self.db.lock().unwrap();
         Ok(Archive {
-            version: 3,
+            version: 4,
+            links: links::export(&db)?,
             projects: projects(&db)?,
             tickets: all(&db, "SELECT * FROM tickets ORDER BY id", ticket)?,
             notes: all(&db, "SELECT * FROM notes ORDER BY seq", note)?,
@@ -677,7 +689,7 @@ impl Store {
         })
     }
     pub fn restore(&self, a: Archive) -> Result<()> {
-        ensure!(matches!(a.version, 1..=3), "Unsupported archive version");
+        ensure!(matches!(a.version, 1..=4), "Unsupported archive version");
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         ensure!(
@@ -707,11 +719,17 @@ impl Store {
                 params![seq, t.project],
             )?;
         }
+        for link in a.links {
+            links::restore(&tx, &link)?;
+        }
         for n in a.notes {
             ensure!(
                 n.seq > 0
                     && matches!(n.author.as_str(), "human" | "agent")
-                    && matches!(n.kind.as_str(), "work" | "research" | "review" | "status"),
+                    && matches!(
+                        n.kind.as_str(),
+                        "work" | "research" | "review" | "status" | "link"
+                    ),
                 "Invalid history"
             );
             append(&tx, n)?;
