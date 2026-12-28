@@ -1,3 +1,4 @@
+mod archive;
 mod config;
 
 use anyhow::{Context, Result};
@@ -52,6 +53,9 @@ async fn main() -> Result<()> {
         })
         .collect::<Result<Vec<_>>>()?;
     match args.first().map(String::as_str) {
+        Some(command @ ("backup" | "verify" | "restore")) => {
+            return archive::run(command, &args[1..]);
+        }
         Some("--help" | "-h") => {
             println!("{}", config::USAGE);
             return Ok(());

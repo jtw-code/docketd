@@ -9,6 +9,9 @@ use std::{
 
 pub const USAGE: &str = "\
 docketd-server [--config PATH] [OPTIONS]
+docketd-server backup ARCHIVE [--config PATH] [--database SOURCE]
+docketd-server verify ARCHIVE
+docketd-server restore ARCHIVE [--config PATH] [--database NEW_FILE]
 
   --database PATH                 Required SQLite database file
   --provider sqlite               Runtime provider (default sqlite)

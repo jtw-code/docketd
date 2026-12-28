@@ -941,10 +941,13 @@ version = "0.1.2"
 dependencies = [
  "anyhow",
  "axum",
+ "docketd-core",
  "docketd-mcp",
  "docketd-sqlite",
  "docketd-storage",
  "serde",
+ "serde_json",
+ "tempfile",
  "tokio",
  "tokio-util",
  "toml",

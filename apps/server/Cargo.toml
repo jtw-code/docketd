@@ -6,10 +6,13 @@ edition = "2021"
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+docketd-core.workspace = true
 docketd-storage.workspace = true
 docketd-sqlite.workspace = true
 docketd-mcp.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
 tokio = { workspace = true, features = ["signal", "time"] }
 tokio-util = "0.7"
 toml = "1"

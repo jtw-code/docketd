@@ -25,7 +25,7 @@ The server runs as UID and GID 10001 on a read-only root filesystem. The image e
 | `/etc/docketd/server.toml` | Read-only | [Example TOML](../deploy/server.toml), passed via the image’s default `--config` argument |
 | `/var/lib/docketd` | Read-write | Named volume `data` for SQLite and its journal files. A replacement bind mount must be writable by UID 10001. |
 
-Compose restarts the container unless explicitly stopped. To apply an edited config, run `deploy/compose.sh up -d --force-recreate`. To update, back up the data, check out the desired release, and run `deploy/compose.sh up --build -d`. SQLite migrations run on startup. Keep a backup before upgrading in case you need to restore an older server and matching database.
+Compose restarts the container unless explicitly stopped. To apply an edited config, run `deploy/compose.sh up -d --force-recreate`. To update, [export and verify a backup](backup.md), check out the desired release, and run `deploy/compose.sh up --build -d`. SQLite migrations run on startup. Keep the pre-upgrade export in case you need to restore an older server and matching database.
 
 Use `deploy/compose.sh stop` for a graceful stop, `deploy/compose.sh start` to resume, or `deploy/compose.sh down` to remove containers and the network while retaining the database. **Adding `--volumes` deletes the stored tickets.**
 

@@ -44,10 +44,22 @@ test "$(docker inspect -f '{{.State.ExitCode}}' "$server")" = 0
 compose up -d --no-deps --force-recreate server
 test "$(compose ps -q server)" != "$server"
 compose run --rm --no-deps -T client node tests/server/lifecycle.mjs verify
+# Export from the running service's volume. The restored database and both
+# private JSON snapshots live only in this disposable container's tmpfs.
+compose exec -T server sh -ec '
+  docketd-server backup /tmp/first.json --config /etc/docketd/server.toml
+  docketd-server verify /tmp/first.json
+  docketd-server restore /tmp/first.json --database /tmp/restored.sqlite3
+  docketd-server backup /tmp/second.json --database /tmp/restored.sqlite3
+  test "$(sha256sum </tmp/first.json)" = "$(sha256sum </tmp/second.json)"
+  if docketd-server restore /tmp/first.json --database /tmp/restored.sqlite3 2>/tmp/error; then exit 1; fi
+  grep -q "Refusing to overwrite" /tmp/error
+  if docketd-server backup /tmp/first.json --config /etc/docketd/server.toml 2>/tmp/error; then exit 1; fi
+  grep -q "Refusing to overwrite" /tmp/error'
 # Binding failure must be reported before SQLite opens a new data file.
 compose exec -T server sh -ec '
   db=/var/lib/docketd/unused.sqlite3
   if error=$(docketd-server --database "$db" 2>&1); then exit 1; fi
-  echo "$error" | grep -i "bind.*127.0.0.1:47831"
+  echo "$error" | grep -qi "bind.*127.0.0.1:47831"
   test ! -e "$db"'
-echo "Standalone server shutdown, persistence, replacement and port conflict passed."
+echo "Standalone server shutdown, persistence, replacement, backup, restore and port conflict passed."
