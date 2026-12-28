@@ -64,6 +64,30 @@ Use one app with native packaging jobs for each OS. Pin the Rust toolchain and f
 | Windows x64 | Build on Windows with Rust MSVC. Ship an NSIS `-setup.exe`, configure WebView2 bootstrap and sign the public installer. Test on a clean Windows 11 VM with a normal user account. [Windows installer](https://v2.tauri.app/distribute/windows-installer/) |
 | Linux x64 | Build a `.deb` and AppImage on a WebKitGTK 4.1 baseline such as Ubuntu 22.04 or Debian 12. Use the launcher and tray menu action to open the window. Test both packages and check the launcher on a desktop without a tray extension. [AppImage baseline](https://v2.tauri.app/distribute/appimage/) · [Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) · [Tray behavior](https://v2.tauri.app/learn/system-tray/) |
 
+## Planned desktop updates through GitHub Releases
+
+Version 0.1.3 uses manual DMG replacement. Ship one more manually installed build with the [Tauri 2 updater](https://v2.tauri.app/plugin/updater/) and its public verification key. From that build onward, users can update from Settings without Git, GitHub CLI, an account, or a token.
+
+### Hosting and trust
+
+- Use the existing `jtw-code/docketd` repo. Before switching visibility, review the complete Git history, workflows, logs, and old release assets for sensitive data. Retire the legacy `mac-v0.1.0` installer that used GitHub CLI. Make the repository public as a separate release preparation step.
+- Each stable [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) owns a generated `latest.json` asset. Configure a single anonymous HTTPS endpoint at `https://github.com/jtw-code/docketd/releases/latest/download/latest.json`. Keep the generator and tests in source control. Avoid a separate manifest commit on main.
+- Generate a Tauri signing key pair once. Embed only the public key in the app. Back up the private key securely offline and use protected release environment secrets for signing. Never put signing secrets in the client, repository, pull request jobs or logs. If the signing key is lost, distribute a manually verified replacement build with a new key.
+- Keep platform signing separate. Public Mac builds need Developer ID signing and notarization. Windows releases need Authenticode signing. Use Tauri updater signatures for every supported update payload.
+
+### Publishing a version
+
+1. Extend the existing tag workflow to validate matching versions in Cargo, npm, Tauri and the tag. Enable Tauri updater artifacts and produce the signed update bundles on the native runners. Keep the DMG for first installs. Start with `darwin-aarch64` and the signed `.app.tar.gz` payload. Add `windows-x86_64` NSIS and `linux-x86_64` AppImage after platform upgrade tests. Leave .deb upgrades to the package manager.
+2. Gather the tested bundles and signatures into one draft release. Generate a single manifest with semantic `version` (without the v prefix), plain-text `notes`, UTC `pub_date` and a `platforms` map. Each platform entry contains the full signature text from its .sig file and the version-specific HTTPS release asset URL. Pin payload URLs to the version tag so a later release cannot change the package a user accepted.
+3. Fail publication on missing assets, invalid signatures, duplicate targets or mismatched versions. Require the existing clean-install approval gate and a successful upgrade from the previous supported build. Publish all assets together and mark only the verified stable release latest. Keep prereleases and incomplete builds off that channel.
+4. Fetch the stable URL without credentials and verify each listed asset. For a bad release, stop advertising it and issue a higher patch version. Avoid automated downgrades of the app or the ticket database.
+
+### In-app behavior and acceptance tests
+
+- **Settings → Check for updates** performs a user-initiated check. Show current version, offered version, notes and explicit **Install and restart** and **Later** actions. Do not poll or contact GitHub while hidden. Keep archive export and manual installation available.
+- Before installing, protect unsaved edits, download and verify the update with Tauri, and display progress. On failure, keep the running app and MCP service usable. On success, finish pending writes, close the listener and storage, then relaunch. Retain the app identifier, data directory, login preference, token and `127.0.0.1:47831/mcp` address. Clients initialize a fresh session.
+- Test from a machine without GitHub credentials. Cover current version, newer version, cancellation, offline and missing feeds, missing platform, malformed manifest, tampered package, wrong key and interrupted download. Exercise an actual upgrade with existing projects, comments, commit references and retry records. Confirm search, menu bar behavior, start at login and MCP reconnect after restart.
+
 ## Implementation order
 
 1. **Prove the database and transport.** Create a small Rust slice with synthetic tickets. Verify hidden-window startup, filtered search, immediate visibility of edits, transactional note updates, and reopen after quit. Exercise the same search from Codex over MCP. Record the chosen backend, pinned version, and remaining platform risks.
