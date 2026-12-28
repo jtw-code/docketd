@@ -1,0 +1,180 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+import { setTimeout as sleep } from "node:timers/promises";
+const url = new URL("http://127.0.0.1:47831/mcp");
+const dir = mkdtempSync(join(tmpdir(), "docketd-test-"));
+let child, client, token;
+async function measure(phase) {
+  if (!process.env.IDLE_PROBE) return;
+  await sleep(2000);
+  const probe = spawn(process.env.IDLE_PROBE, [String(child.pid)], {
+    stdio: "inherit",
+  });
+  console.log(phase);
+  assert.equal((await once(probe, "exit"))[0], 0);
+}
+function launch() {
+  child = spawn(
+    process.argv[2] || "src-tauri/target/debug/docketd",
+    ["--hidden"],
+    {
+      env: { ...process.env, DOCKETD_TEST_DIR: dir },
+      stdio: ["pipe", "inherit", "inherit"],
+    },
+  );
+}
+async function collision() {
+  const listener = createServer((s) => s.destroy());
+  listener.listen(47831, "127.0.0.1");
+  await once(listener, "listening");
+  try {
+    launch();
+    const timer = setTimeout(() => child.kill(), 15000);
+    const interval = setInterval(() => child.stdin.write("offline\n"), 500);
+    const [code] = await once(child, "exit");
+    clearInterval(interval);
+    clearTimeout(timer);
+    child = null;
+    assert.equal(code, 0, "Expected visible port conflict and working Quit");
+    console.log("Port conflict and UI quit passed");
+  } finally {
+    listener.close();
+  }
+}
+async function start() {
+  assert.equal(await fetch(url).catch(() => null), null, "Port in use");
+  launch();
+  for (let i = 0; i < 150; i++) {
+    await sleep(100);
+    if (child.exitCode !== null) throw Error("App exited");
+    if ((await fetch(url).catch(() => null))?.status === 401) break;
+  }
+  const first = !token;
+  if (first) await measure("No client");
+  const value = readFileSync(join(dir, "token"), "utf8");
+  if (token) assert.equal(token, value);
+  token = value;
+  const headers = { Authorization: "Bearer " + token };
+  assert.equal(
+    (
+      await fetch(url, {
+        headers: { ...headers, Origin: "https://example.org" },
+      })
+    ).status,
+    403,
+  );
+  client = new Client({ name: "docketd-smoke", version: "1" });
+  await client.connect(
+    new StreamableHTTPClientTransport(url, { requestInit: { headers } }),
+  );
+}
+async function stop() {
+  await client?.close();
+  if (child && child.exitCode === null) {
+    const exit = once(child, "exit");
+    const timeout = setTimeout(() => child.kill(), 5000);
+    child.stdin.end("quit\n");
+    const [code] = await exit;
+    clearTimeout(timeout);
+    assert.equal(code, 0);
+  }
+  child = null;
+  client = null;
+  assert.equal(await fetch(url).catch(() => null), null);
+}
+async function call(name, args, fail = false) {
+  const r = await client.callTool({ name, arguments: args });
+  assert.equal(!!r.isError, fail, JSON.stringify(r.content));
+  return r.structuredContent;
+}
+try {
+  await start();
+  await measure("Connected");
+  const tools = (await client.listTools()).tools;
+  assert.equal(tools.length, 6);
+  assert.equal((await call("list_projects", {})).items[0].prefix, "DKT");
+  const create = {
+    title: "Export retry",
+    description: "Draft",
+    request_id: "create",
+  };
+  const { id } = await call("create_ticket", create);
+  assert.equal((await call("create_ticket", create)).id, id);
+  const note = {
+    id,
+    kind: "research",
+    text: "Retry evidence: circuitbreaker",
+    urls: ["https://example.org/source"],
+    request_id: "research",
+  };
+  await call("add_note", note);
+  if (process.env.TEST_CODEX)
+    await (await import("./codex.mjs")).codexSearch(dir, token, url, id);
+  assert.equal(
+    (await call("search_tickets", { query: "circuitbreaker" })).items[0].id,
+    id,
+  );
+  assert.equal(
+    (
+      await call(
+        "update_ticket",
+        { id, expected_revision: 1, status: "Done" },
+        true,
+      )
+    ).current_revision,
+    2,
+  );
+  await call("update_ticket", {
+    id,
+    description: "Revised",
+    status: "In review",
+    expected_revision: 2,
+  });
+  await stop();
+  await start();
+  assert.equal((await call("add_note", note)).revision, 2);
+  const commit = {
+    hash: "abcdef1",
+    repository: "team/export",
+    branch: "fix/retry",
+  };
+  await call("update_ticket", {
+    id,
+    expected_revision: 3,
+    status: "Done",
+    commit,
+  });
+  const d = await call("get_ticket", { id });
+  assert.equal(d.ticket.description, "Revised");
+  assert.deepEqual(d.notes[0].commit, commit);
+  assert.deepEqual(d.notes[2].urls, note.urls);
+  assert.equal(d.notes[2].kind, "research");
+  await call("update_ticket", {
+    id,
+    expected_revision: 4,
+    status: "In review",
+  });
+  child.stdin.write("review\n");
+  let reviewed;
+  for (let i = 0; i < 80; i++) {
+    await sleep(100);
+    reviewed = await call("get_ticket", { id });
+    if (reviewed.ticket.status === "Done") break;
+  }
+  assert.equal(reviewed.notes[1].author, "human", "Webview did not approve");
+  assert.equal(reviewed.notes[1].kind, "review");
+  console.log("Webview approval passed");
+  await stop();
+  await collision();
+  console.log("Hidden startup, auth, MCP workflow, restart and history passed");
+} finally {
+  await stop();
+  rmSync(dir, { recursive: true, force: true });
+}

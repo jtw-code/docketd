@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>docketd</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong><b>✓</b> docketd</strong><button id="inbox">In review</button
+      ><span></span><button id="settings">Connections & data</button
+      ><button id="new" class="primary">＋ New ticket</button>
+    </header>
+    <main>
+      <aside>
+        <section>
+          <input
+            type="search"
+            id="query"
+            placeholder="Search tickets and notes…"
+            aria-label="Search tickets and notes"
+          />
+          <div class="row">
+            <select id="project" aria-label="Project"></select
+            ><select id="status" aria-label="Status"></select>
+          </div>
+          <input
+            id="label"
+            placeholder="Filter by label"
+            aria-label="Filter by label"
+          />
+        </section>
+        <nav id="hits"></nav>
+        <footer>
+          <button id="prev">Previous</button><small id="page"></small
+          ><button id="next">Next</button>
+        </footer>
+      </aside>
+      <article id="detail"></article>
+    </main>
+    <dialog id="editor">
+      <form id="edit">
+        <h2 id="heading"></h2>
+        <label>Project<select id="prefix"></select></label>
+        <label>Title<input id="title" required autofocus /></label>
+        <label
+          >Ticket body<textarea id="description" rows="6"></textarea>
+        </label>
+        <div class="row">
+          <label>Status<select id="state"></select></label
+          ><label>Priority<select id="priority"></select></label>
+        </div>
+        <label>Labels · comma separated<input id="labels" /></label>
+        <div id="commit" hidden>
+          <h3>Closing commit · optional</h3>
+          <label
+            >Repository<input id="repo" placeholder="owner/repository"
+          /></label>
+          <div class="row">
+            <label>Commit hash<input id="hash" /></label
+            ><label>Branch<input id="branch" placeholder="Optional" /></label>
+          </div>
+        </div>
+        <footer>
+          <button type="button" class="close">Cancel</button
+          ><button class="primary">Save ticket</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="preferences">
+      <button class="close right">Close</button>
+      <h2>Connections & data</h2>
+      <div id="updates"></div>
+      <div id="connection"></div>
+      <h3>Add a project</h3>
+      <form id="addProject" class="row">
+        <input id="name" placeholder="Project name" required /><input
+          id="code"
+          maxlength="12"
+          required
+          placeholder="PREFIX"
+        /><button>Add</button>
+      </form>
+      <h3>Local backup</h3>
+      <p>
+        Export all projects and history to a new JSON file. Restore requires an
+        empty installation.
+      </p>
+      <button id="export">Export JSON</button>
+      <button id="restore">Restore…</button>
+      <button class="right" id="quit">Quit docketd</button>
+    </dialog>
+    <div id="message" role="alert"></div>
+  </body>
+</html>

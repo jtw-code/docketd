@@ -1,0 +1,102 @@
+name: Native builds
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            formats: dmg
+          - os: windows-2022
+            formats: nsis
+          - os: ubuntu-22.04
+            formats: deb,appimage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 xvfb dbus-x11
+      - run: rustup show active-toolchain
+      - run: npm ci
+      - run: npm test
+      - run: npm run tauri build -- --debug --no-bundle --ci
+      - if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a npm run smoke
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+      - if: runner.os != 'Linux'
+        run: npm run smoke
+      - if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: node -e "if ('v' + require('./package.json').version !== process.env.GITHUB_REF_NAME) process.exit(1)"
+      - if: startsWith(github.ref, 'refs/tags/v') && runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          test "$(uname -m)" = arm64
+          test -n "$APPLE_SIGNING_IDENTITY" && test -n "$APPLE_TEAM_ID" || exit 1
+          npm run tauri build -- --bundles dmg --ci
+          spctl --assess --type execute src-tauri/target/release/bundle/macos/docketd.app
+      - if: startsWith(github.ref, 'refs/tags/v') && runner.os == 'Windows'
+        env:
+          WINDOWS_PFX: ${{ secrets.WINDOWS_PFX }}
+          WINDOWS_PASSWORD: ${{ secrets.WINDOWS_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = Join-Path $env:RUNNER_TEMP signing.pfx
+          [IO.File]::WriteAllBytes($file,[Convert]::FromBase64String($env:WINDOWS_PFX))
+          $password = ConvertTo-SecureString $env:WINDOWS_PASSWORD -AsPlainText -Force
+          $certificate = Import-PfxCertificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          $settings = @{bundle=@{windows=@{certificateThumbprint=$certificate.Thumbprint;digestAlgorithm='sha256';timestampUrl='http://timestamp.digicert.com'}}}
+          $settings | ConvertTo-Json -Depth 6 | Set-Content signing.json
+          npm run tauri build -- --bundles nsis --ci --config signing.json
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          $installer = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
+          if ((Get-AuthenticodeSignature $installer).Status -ne 'Valid') {throw 'Installer signature failed'}
+      - if: startsWith(github.ref, 'refs/tags/v') && runner.os == 'Linux'
+        run: npm run tauri build -- --bundles ${{ matrix.formats }} --ci
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: docketd-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: verified-installers
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+      - name: Publish manually verified packages
+        if: vars.VERIFIED_TAG == github.ref_name
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes $(find packages -type f)

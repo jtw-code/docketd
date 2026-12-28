@@ -1,0 +1,19 @@
+{
+  "name": "docketd",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "tsc && node build.mjs",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "test": "npm run build && cargo test --manifest-path src-tauri/Cargo.toml",
+    "smoke": "node tests/smoke.mjs",
+    "package:mac": "bash scripts/package-mac.sh"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "@tauri-apps/cli": "2.8.4",
+    "prettier": "3.6.2",
+    "typescript": "5.2.2"
+  }
+}

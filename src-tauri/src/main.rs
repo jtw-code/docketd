@@ -1,0 +1,203 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod mcp;
+mod model;
+mod storage;
+#[cfg(test)]
+mod tests;
+#[cfg(target_os = "macos")]
+mod updates;
+use std::{fs, io::Write, sync::Arc};
+use storage::Store;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Emitter, Manager, State,
+};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+#[tauri::command]
+fn ticket(
+    store: State<Arc<Store>>,
+    operation: model::Operation,
+) -> Result<serde_json::Value, String> {
+    store.run(operation, "human").map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+    storage::evidence(&url).map_err(|e| e.to_string())?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn archive(
+    app: AppHandle,
+    store: State<'_, Arc<Store>>,
+    restore: bool,
+) -> Result<bool, String> {
+    let file = app.dialog().file().add_filter("Docket JSON", &["json"]);
+    let path = if restore {
+        file.blocking_pick_file()
+    } else {
+        file.set_file_name("docketd.json").blocking_save_file()
+    };
+    let Some(path) = path else { return Ok(false) };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    (|| -> anyhow::Result<bool> {
+        if restore {
+            store.restore(serde_json::from_reader(fs::File::open(path)?)?)?;
+        } else {
+            let bytes = serde_json::to_vec_pretty(&store.export()?)?;
+            let mut output = fs::File::create_new(path)?;
+            output.write_all(&bytes)?;
+            output.sync_all()?;
+        }
+        Ok(true)
+    })()
+    .map_err(|e| e.to_string())
+}
+
+fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+struct Endpoint {
+    task: Option<tokio::task::JoinHandle<()>>,
+    error: Option<String>,
+    secret: String,
+}
+#[tauri::command]
+fn connection(endpoint: State<Endpoint>, store: State<Arc<Store>>) -> serde_json::Value {
+    serde_json::json!({"mac":cfg!(target_os="macos"),"version":env!("CARGO_PKG_VERSION"),"url":format!("http://{}/mcp",mcp::ADDRESS),"error":endpoint.error,"running":endpoint.task.as_ref().is_some_and(|t|!t.is_finished()),"reviews":store.reviews().ok()})
+}
+#[tauri::command]
+fn reveal(endpoint: State<Endpoint>) -> String {
+    endpoint.secret.clone()
+}
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0)
+}
+#[tauri::command]
+async fn mac_update(app: AppHandle, download: bool) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+        tauri::async_runtime::spawn_blocking(move || updates::check(download, &cache))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, download);
+        Err("Personal updates require macOS.".into())
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            ticket, archive, open_link, connection, reveal, quit_app, mac_update
+        ])
+        .setup(|app| {
+            let dir = app.path().app_local_data_dir()?;
+            #[cfg(debug_assertions)]
+            let dir = if let Some(smoke) = std::env::var_os("DOCKETD_TEST_DIR") {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    for line in std::io::stdin().lines() {
+                        if line.as_deref().ok() == Some("offline") {
+                            let window = handle.get_webview_window("main").unwrap();
+                            if window.is_visible().unwrap() {
+                                window.eval(include_str!("../../tests/offline.js")).unwrap();
+                            }
+                            continue;
+                        }
+                        if line.as_deref().ok() != Some("review") {
+                            break;
+                        }
+                        show(&handle);
+                        let _ = handle.emit("reviews", ());
+                        handle
+                            .get_webview_window("main")
+                            .unwrap()
+                            .eval(include_str!("../../tests/review.js"))
+                            .unwrap();
+                    }
+                    handle.exit(0);
+                });
+                std::path::PathBuf::from(smoke)
+            } else {
+                dir
+            };
+            fs::create_dir_all(&dir)?;
+            let review = MenuItem::with_id(app, "reviews", "In review", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "Open docketd", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit docketd", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &review, &quit])?;
+            let handle = app.handle().clone();
+            let item = review.clone();
+            let store = Arc::new(Store::open(&dir.join("tickets.sqlite3"), move |n| {
+                let _ = item.set_text(format!("In review ({n})"));
+                let _ = handle.emit("ticket-changed", n);
+            })?);
+            review.set_text(format!("In review ({})", store.reviews()?))?;
+            let secret = mcp::token(&dir.join("token"))?;
+            let result = tauri::async_runtime::block_on(mcp::start(store.clone(), secret.clone()));
+            let failed = result.is_err();
+            let (task, error) = match result {
+                Ok(t) => (Some(t), None),
+                Err(e) => (None, Some(e.to_string())),
+            };
+            app.manage(Endpoint {
+                task,
+                error,
+                secret,
+            });
+            app.manage(store);
+            let tray = TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "quit" => app.exit(0),
+                    "reviews" => {
+                        show(app);
+                        let _ = app.emit("reviews", ());
+                    }
+                    "open" => show(app),
+                    _ => {}
+                })
+                .build(app);
+            if failed || tray.is_err() || !std::env::args().any(|a| a == "--hidden") {
+                show(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("Failed to start docketd")
+        .run(|_app, _event| {
+            if matches!(_event, tauri::RunEvent::Exit) {
+                if let Some(task) = &_app.state::<Endpoint>().task {
+                    task.abort();
+                }
+            }
+            #[cfg(target_os = "macos")]
+            if matches!(_event, tauri::RunEvent::Reopen { .. }) {
+                show(_app);
+            }
+        });
+}
