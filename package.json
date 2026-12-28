@@ -8,7 +8,8 @@
     "dev": "tauri dev",
     "test": "npm run build && cargo test --manifest-path src-tauri/Cargo.toml",
     "smoke": "node tests/smoke.mjs",
-    "package:mac": "bash scripts/package-mac.sh"
+    "package:mac": "bash scripts/package-mac.sh",
+    "release:mac": "bash scripts/release-mac.sh"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",

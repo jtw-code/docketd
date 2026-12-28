@@ -16,7 +16,7 @@ To build an installer from a local checkout with dependencies installed, run `np
 
 ## Run
 
-Use Node 20+ with npm, Rust 1.101.0 and the native Tauri build prerequisites. On macOS install the Xcode command line tools and use `brew install rust node`. Windows uses MSVC and WebView2. The Linux packages needed on Ubuntu 22.04 are listed in [.github/workflows/ci.yml](.github/workflows/ci.yml).
+Use Node 20+ with npm, Rust 1.101.0 and the native Tauri build prerequisites. On macOS install the Xcode command line tools and use `brew install rust node`. Windows uses MSVC and WebView2. On Ubuntu 22.04 install `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2` in addition to the build tools.
 
 ```sh
 npm ci
@@ -94,7 +94,14 @@ npm run smoke
 
 The smoke test uses a temporary database and the official MCP client. Set `TEST_CODEX=1` to exercise Codex app-server registration and search with an ephemeral Codex home. Use a debug binary only. Test hooks are excluded from release builds. On macOS compile `cc tests/idle.c -o /tmp/docket-idle` and set `IDLE_PROBE=/tmp/docket-idle` for ten-second main-process samples before and after connection.
 
-The native workflow tests on pull requests. A matching version tag builds installers. Configure Apple Developer ID and Windows PFX signing secrets named in the workflow. Protect the **verified-installers** environment with a required reviewer. Before approval, install each artifact on a clean target, run the checklist below, and set its environment variable `VERIFIED_TAG` to the exact tested tag. Publication is skipped without that match.
+### Local Mac releases
+
+GitHub Actions is disabled. Commits and tags do not start builds. Run these commands on the Apple Silicon build machine after installing dependencies and committing the version bump.
+
+- `npm run release:mac` runs the frontend and Rust tests, builds the personal DMG locally and verifies it. No upload occurs.
+- `npm run release:mac -- --draft` runs the same checks and build, then uploads the DMG to a draft GitHub Release for the current commit. Push the commit to main first. Only the maintainer needs the GitHub CLI for this step. The script derives the proposed tag from the app version and refuses to reuse a release tag.
+
+The current script produces ad hoc signed personal builds. Keep them private. Public distribution and signed updater artifacts are planned in [PLAN.md](PLAN.md). Before publishing, test the exact draft assets, review the release notes and publish manually from GitHub Releases. Build Windows and Linux packages locally on their respective platforms.
 
 - Check macOS Apple Silicon signature, notarization, DMG install and menu bar. Check per-user NSIS installation and WebView2 on clean Windows 11 x64. Test both .deb and AppImage on Ubuntu 22.04 x64, including a desktop with no tray extension.
 - Launch, hide, create via MCP, add research and open evidence, request review, approve, quit and verify port release. Relaunch and search closed work. Verify the launcher restores the window and a port collision is visible.

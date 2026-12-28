@@ -56,7 +56,7 @@ The tray menu opens the ticket window and surfaces the number of items in review
 
 ## Build and release
 
-Use one app with native packaging jobs for each OS. Pin the Rust toolchain and frontend dependencies. Run backend tests and the frontend build on pull requests, then run packaging on version tags. Publish once the tagged packages pass the same install and workflow smoke test. [Tauri build matrix](https://v2.tauri.app/distribute/pipelines/github/)
+Build and test locally on each target OS. Keep GitHub Actions disabled. Push source commits normally. The maintainer runs the release script on the build machine and explicitly uploads tested artifacts to a draft GitHub Release targeting the pushed commit. GitHub hosts the files. Tags do not trigger builds. Publish after the install and workflow checks below.
 
 | Target | First release artifact and validation |
 |---|---|
@@ -72,14 +72,14 @@ Version 0.1.3 uses manual DMG replacement. Ship one more manually installed buil
 
 - Use the existing `jtw-code/docketd` repo. Before switching visibility, review the complete Git history, workflows, logs, and old release assets for sensitive data. Retire the legacy `mac-v0.1.0` installer that used GitHub CLI. Make the repository public as a separate release preparation step.
 - Each stable [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) owns a generated `latest.json` asset. Configure a single anonymous HTTPS endpoint at `https://github.com/jtw-code/docketd/releases/latest/download/latest.json`. Keep the generator and tests in source control. Avoid a separate manifest commit on main.
-- Generate a Tauri signing key pair once. Embed only the public key in the app. Back up the private key securely offline and use protected release environment secrets for signing. Never put signing secrets in the client, repository, pull request jobs or logs. If the signing key is lost, distribute a manually verified replacement build with a new key.
+- Generate a Tauri signing key pair once. Embed only the public key in the app. Back up the private key securely offline and load it locally from the maintainer’s secure storage only during signing. Never put signing secrets in the client, repository, pull request jobs or logs. If the signing key is lost, distribute a manually verified replacement build with a new key.
 - Keep platform signing separate. Public Mac builds need Developer ID signing and notarization. Windows releases need Authenticode signing. Use Tauri updater signatures for every supported update payload.
 
 ### Publishing a version
 
-1. Extend the existing tag workflow to validate matching versions in Cargo, npm, Tauri and the tag. Enable Tauri updater artifacts and produce the signed update bundles on the native runners. Keep the DMG for first installs. Start with `darwin-aarch64` and the signed `.app.tar.gz` payload. Add `windows-x86_64` NSIS and `linux-x86_64` AppImage after platform upgrade tests. Leave .deb upgrades to the package manager.
+1. Extend the local release script to support all targets and validate matching versions in Cargo, npm, Tauri and the tag. Enable Tauri updater artifacts and produce the signed update bundles on local native machines. Keep the DMG for first installs. Start with `darwin-aarch64` and the signed `.app.tar.gz` payload. Add `windows-x86_64` NSIS and `linux-x86_64` AppImage after platform upgrade tests. Leave .deb upgrades to the package manager.
 2. Gather the tested bundles and signatures into one draft release. Generate a single manifest with semantic `version` (without the v prefix), plain-text `notes`, UTC `pub_date` and a `platforms` map. Each platform entry contains the full signature text from its .sig file and the version-specific HTTPS release asset URL. Pin payload URLs to the version tag so a later release cannot change the package a user accepted.
-3. Fail publication on missing assets, invalid signatures, duplicate targets or mismatched versions. Require the existing clean-install approval gate and a successful upgrade from the previous supported build. Publish all assets together and mark only the verified stable release latest. Keep prereleases and incomplete builds off that channel.
+3. Fail publication on missing assets, invalid signatures, duplicate targets or mismatched versions. Require manual clean-install verification and a successful upgrade from the previous supported build. Publish all assets together and mark only the verified stable release latest. Keep prereleases and incomplete builds off that channel.
 4. Fetch the stable URL without credentials and verify each listed asset. For a bad release, stop advertising it and issue a higher patch version. Avoid automated downgrades of the app or the ticket database.
 
 ### In-app behavior and acceptance tests
