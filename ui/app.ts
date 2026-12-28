@@ -1,3 +1,4 @@
+import { setupPeople } from "./people.js";
 import { queryEditor } from "./query-editor.js";
 import type { Validation } from "./dql.js";
 import { renderBody } from "./markdown.js";
@@ -1253,6 +1254,7 @@ async function connection() {
 }
 dialog("preferences").onclose = () => el("connection").replaceChildren();
 async function start() {
+  setupPeople();
   await listen<{ reviews: number; views_changed: boolean; restored: boolean }>(
     "ticket-changed",
     async (e) => {

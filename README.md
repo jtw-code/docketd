@@ -27,6 +27,8 @@ See [workspace architecture and build commands](docs/architecture.md). Only laun
 
 For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` to create `src-tauri/target/release/bundle/macos/docketd.app`. Pass `--hidden` to the executable to start in the background. The first launch starts with no projects. Every ticket requires an explicit project. Select **+ New project** between **Settings** and **New ticket** or in the new ticket form. Each project has a permanent prefix and its own ticket counter.
 
+The [standalone server](docs/server.md) runs the same operations on a separate SQLite database. Use only on loopback or a private network of trusted clients while authentication is pending.
+
 ## Appearance and search
 
 **Settings → Appearance** offers Follow system, Dark and Light. The choice stays on this device. System mode follows changes while the app is open.
@@ -99,6 +101,12 @@ Either direction is selectable. For example, if APP-1 needs API-2, call `link_ti
 
 Reading API-2 now shows `required_by` and APP-1 in `get_ticket.links`. Use the linked entry’s `id` as `target_id` when removing it. A change records activity and advances both revisions in one transaction. The response includes `changed`, `revision` and `target_revision`. With a current revision, repeating an existing link or removing an absent link returns `changed: false`. On a revision conflict, reread the original ticket before retrying.
 
+### People and agents
+
+Open **Settings → People and agents** to register a person or agent. Each agent belongs to one human. Use the instance label to distinguish multiple agents with the same name. Deactivation preserves existing references and makes a person and their agents unavailable for new work. Use `list_users` to look up stable IDs.
+
+Registering a profile does not authenticate an MCP connection. Without authentication the desktop and agent share Default User, and activity distinguishes their origins.
+
 ### Saved views
 
 Choose **Views → Save current view** to keep a named search with its project, filters, sort settings and original DQL. Pin it for one-click access in the sidebar. Select a name to run it, or use **Edit** to rename, change the pin, replace the filters or delete it. **Duplicate** creates an independent copy. A query that no longer validates stays available for editing.
@@ -144,7 +152,7 @@ The pinned nookdb-core 1.1.0 source exposes transactions but lacks a ranked full
 | Linux | `$XDG_DATA_HOME/dev.docketd.desktop` or `~/.local/share/dev.docketd.desktop` |
 | Windows | `%LOCALAPPDATA%\dev.docketd.desktop` |
 
-**Export JSON** writes a new file with version 6 (restore also accepts versions 1–5), saved views, project counters, projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. See [migration and recovery instructions](docs/recovery.md). **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
+**Export JSON** writes a new file with version 7 (restore also accepts versions 1–6), people, owned agents, saved views, project counters, projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. See [migration and recovery instructions](docs/recovery.md). **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
 
 ## Verification and release
 

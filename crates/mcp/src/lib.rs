@@ -55,6 +55,12 @@ impl Tools {
     async fn run_saved_view(&self, Parameters(p): Parameters<RunSavedView>) -> CallToolResult {
         self.execute(Operation::RunSavedView(p)).await
     }
+    #[tool(
+        description = "List people and agents. Identify an agent by its stable id, owner_id and optional instance. Inactive identities are retained for history."
+    )]
+    async fn list_users(&self) -> CallToolResult {
+        self.execute(Operation::ListUsers).await
+    }
     #[tool(description = "List project names and prefixes. Use a prefix as project.")]
     async fn list_projects(&self) -> CallToolResult {
         self.execute(Operation::ListProjects).await

@@ -431,7 +431,7 @@ fn target_versions_preserve_retries_sort_filter_clear_and_restore() {
     .unwrap();
     assert!(read().is_null());
     let archive = db.export().unwrap();
-    assert_eq!(archive.version, 6);
+    assert_eq!(archive.version, 7);
     let dest = empty();
     dest.restore(archive.clone()).unwrap();
     assert_eq!(json!(dest.export().unwrap()), json!(archive));

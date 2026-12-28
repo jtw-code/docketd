@@ -117,6 +117,10 @@ impl Caller {
 impl Operation {
     pub fn authorize(&self, caller: Caller) -> Result<()> {
         ensure!(
+            !matches!(self, Self::SaveIdentity(_)) || caller == Caller::Human,
+            "Only a human can manage people and agents"
+        );
+        ensure!(
             !matches!(self, Self::Review(_)) || caller == Caller::Human,
             "Only a human can approve a ticket in review"
         );

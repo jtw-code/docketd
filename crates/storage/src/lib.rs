@@ -8,6 +8,9 @@ use std::sync::Mutex;
 pub trait ProjectRepository {
     fn projects(&self) -> Result<Vec<Project>>;
 }
+pub trait IdentityRepository {
+    fn identities(&self) -> Result<Vec<Identity>>;
+}
 pub trait ViewRepository {
     fn saved_views(&self, owner: &str) -> Result<Vec<SavedView>>;
 }
@@ -34,6 +37,7 @@ pub trait ArchiveStore {
 }
 pub trait Provider:
     ProjectRepository
+    + IdentityRepository
     + ViewRepository
     + TicketRepository
     + TransactionalWriter
@@ -44,6 +48,7 @@ pub trait Provider:
 }
 impl<T> Provider for T where
     T: ProjectRepository
+        + IdentityRepository
         + ViewRepository
         + TicketRepository
         + TransactionalWriter
@@ -61,6 +66,7 @@ pub struct Change {
     pub tickets: Vec<Revision>,
     pub restored: bool,
     pub views_changed: bool,
+    pub identities_changed: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -102,6 +108,7 @@ impl Service {
         use Operation::*;
         operation.authorize(caller)?;
         match operation {
+            ListUsers => Ok(json!(self.provider.identities()?)),
             ListSavedViews => Ok(json!(self.provider.saved_views(Caller::DEFAULT_OWNER)?)),
             RunSavedView(input) => {
                 let view = self
@@ -128,6 +135,7 @@ impl Service {
                 Ok(json!(self.provider.search(s, query)?))
             }
             mut mutation => {
+                let identities_changed = matches!(mutation, SaveIdentity(_));
                 let views_changed = matches!(mutation, SaveView(_) | DeleteView(_));
                 if let SaveView(input) = &mut mutation {
                     // A view starts with a fresh page. Keep the expression as
@@ -143,7 +151,7 @@ impl Service {
                     Outcome::Unchanged(value) => Ok(value),
                     Outcome::Committed { value, reviews } => {
                         let mut tickets = Vec::new();
-                        if !views_changed {
+                        if !views_changed && !identities_changed {
                             for (key, rev) in [("id", "revision"), ("target_id", "target_revision")]
                             {
                                 if let (Some(id), Some(revision)) =
@@ -163,6 +171,7 @@ impl Service {
                             tickets,
                             restored: false,
                             views_changed,
+                            identities_changed,
                         });
                         Ok(value)
                     }
@@ -183,6 +192,7 @@ impl Service {
             tickets: vec![],
             restored: true,
             views_changed: true,
+            identities_changed: true,
         });
         Ok(())
     }

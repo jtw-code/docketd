@@ -1,4 +1,5 @@
 mod dql;
+mod identities;
 #[path = "storage/links.rs"]
 mod links;
 mod migrations;
@@ -9,7 +10,8 @@ mod views;
 use anyhow::{ensure, Context, Result};
 use docketd_core::{model::*, *};
 use docketd_storage::{
-    ArchiveStore, Outcome, ProjectRepository, TicketRepository, TransactionalWriter, ViewRepository,
+    ArchiveStore, IdentityRepository, Outcome, ProjectRepository, TicketRepository,
+    TransactionalWriter, ViewRepository,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use search::search;
@@ -174,6 +176,9 @@ fn append(db: &Connection, mut n: Note) -> Result<Note> {
 }
 fn write(db: &Connection, op: Operation, author: &str) -> Result<Value> {
     use Operation::*;
+    if let SaveIdentity(input) = op {
+        return Ok(json!(identities::save(db, input)?));
+    }
     if matches!(op, SaveView(_) | DeleteView(_)) {
         return views::write(db, op, Caller::DEFAULT_OWNER);
     }
@@ -359,6 +364,11 @@ impl ProjectRepository for SqliteStore {
         projects(&*self.connection()?)
     }
 }
+impl IdentityRepository for SqliteStore {
+    fn identities(&self) -> Result<Vec<Identity>> {
+        identities::list(&*self.connection()?)
+    }
+}
 impl ViewRepository for SqliteStore {
     fn saved_views(&self, owner: &str) -> Result<Vec<SavedView>> {
         views::list(&*self.connection()?, owner)
@@ -436,6 +446,7 @@ impl ArchiveStore for SqliteStore {
         let db = conn.transaction()?;
         let archive = Archive {
             version: migrations::ARCHIVE_VERSION,
+            identities: identities::list(&db)?,
             saved_views: views::export(&db)?,
             project_counters: all(&db, "SELECT prefix,seq FROM projects", |r| {
                 Ok((r.get(0)?, r.get(1)?))
@@ -461,12 +472,14 @@ impl ArchiveStore for SqliteStore {
             tx.query_row(
                 "SELECT NOT EXISTS(SELECT 1 FROM projects)
                     AND NOT EXISTS(SELECT 1 FROM requests)
-                    AND NOT EXISTS(SELECT 1 FROM saved_views)",
-                [],
+                    AND NOT EXISTS(SELECT 1 FROM saved_views)
+                    AND NOT EXISTS(SELECT 1 FROM identities WHERE id <> ?)",
+                [Caller::DEFAULT_OWNER],
                 |r| r.get::<_, bool>(0)
             )?,
             "Restore requires an empty installation"
         );
+        identities::restore(&tx, &a.identities, a.version)?;
         for p in a.projects {
             project(&p)?;
             tx.execute(

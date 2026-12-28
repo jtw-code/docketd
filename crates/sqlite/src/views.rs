@@ -1,5 +1,6 @@
 //! Saved views keep the original search, including relative DQL dates.
 //! Loading or restoring a view must not parse its DQL or execute a search.
+use crate::identities;
 use anyhow::{bail, ensure, Context, Result};
 use docketd_core::{
     model::{Operation, SavedView},
@@ -97,6 +98,10 @@ fn persist(db: &Connection, view: &SavedView, expected: Option<i64>) -> Result<(
 }
 
 pub(super) fn restore(db: &Connection, view: &SavedView) -> Result<()> {
+    ensure!(
+        identities::get(db, &view.owner)?.owner_id.is_none(),
+        "Saved views must belong to people"
+    );
     persist(db, view, None)
 }
 
@@ -113,6 +118,10 @@ fn stale(db: &Connection, id: &str, owner: &str) -> Result<()> {
 }
 
 pub(super) fn write(db: &Connection, op: Operation, owner: &str) -> Result<Value> {
+    ensure!(
+        identities::require_active(db, owner)?.owner_id.is_none(),
+        "Saved views must belong to people"
+    );
     match op {
         Operation::SaveView(input) => {
             let (id, revision) = match (input.id, input.expected_revision) {
@@ -183,18 +192,33 @@ mod tests {
     fn names_order_owner_isolation_and_revision_checks() -> Result<()> {
         let store = SqliteStore::open(Path::new(":memory:"))?;
         let db = store.connection()?;
+        let person = |name: &str| {
+            identities::save(
+                &db,
+                docketd_core::model::SaveIdentity {
+                    id: None,
+                    expected_revision: None,
+                    name: name.into(),
+                    owner_id: None,
+                    instance: None,
+                    active: true,
+                },
+            )
+        };
+        let (alice, bob) = (person("Alice")?, person("Bob")?);
+        let (alice, bob) = (alice.id.as_str(), bob.id.as_str());
         let create = |owner: &str, name: &str| write(&db, save(name, None, None, false), owner);
-        let view = create("alice", "  Triage ")?;
+        let view = create(alice, "  Triage ")?;
         assert_eq!(view["name"], "Triage");
-        assert_eq!(view["owner"], "alice");
+        assert_eq!(view["owner"], alice);
         let id = view["id"].as_str().unwrap();
         assert_eq!(id.len(), 32);
         assert_eq!(view["revision"], 1);
         for name in ["TRIAGE", " ", &"x".repeat(101)] {
-            assert!(create("alice", name).is_err());
+            assert!(create(alice, name).is_err());
         }
-        create("bob", "TRIAGE")?;
-        create("alice", "A")?;
+        create(bob, "TRIAGE")?;
+        create(alice, "A")?;
         let edit = |owner| write(&db, save("Pinned", Some(id), Some(1), true), owner);
         let delete = |owner, expected_revision| {
             write(
@@ -206,23 +230,23 @@ mod tests {
                 owner,
             )
         };
-        assert!(edit("bob").unwrap_err().to_string().contains("not found"));
-        assert!(delete("bob", 1)
+        assert!(edit(bob).unwrap_err().to_string().contains("not found"));
+        assert!(delete(bob, 1)
             .unwrap_err()
             .to_string()
             .contains("not found"));
-        assert!(write(&db, save("A", Some(id), Some(1), false), "alice").is_err());
-        assert!(write(&db, save("X", Some(id), None, false), "alice").is_err());
-        assert!(write(&db, save("X", None, Some(1), false), "alice").is_err());
-        let updated = edit("alice")?;
+        assert!(write(&db, save("A", Some(id), Some(1), false), alice).is_err());
+        assert!(write(&db, save("X", Some(id), None, false), alice).is_err());
+        assert!(write(&db, save("X", None, Some(1), false), alice).is_err());
+        let updated = edit(alice)?;
         assert_eq!(updated["revision"], 2);
-        assert_eq!(json!(list(&db, "alice")?[0]), updated);
-        assert_eq!(list(&db, "bob")?.len(), 1);
-        for error in [edit("alice").unwrap_err(), delete("alice", 1).unwrap_err()] {
+        assert_eq!(json!(list(&db, alice)?[0]), updated);
+        assert_eq!(list(&db, bob)?.len(), 1);
+        for error in [edit(alice).unwrap_err(), delete(alice, 1).unwrap_err()] {
             assert_eq!(error.downcast_ref::<Conflict>().unwrap().0, 2);
         }
-        assert_eq!(delete("alice", 2)?, json!({"deleted":id}));
-        assert_eq!(list(&db, "alice")?[0].name, "A");
+        assert_eq!(delete(alice, 2)?, json!({"deleted":id}));
+        assert_eq!(list(&db, alice)?[0].name, "A");
         assert_eq!(export(&db)?.len(), 2);
         Ok(())
     }
@@ -233,7 +257,7 @@ mod tests {
         write(
             &*store.connection()?,
             save("Triage", None, None, true),
-            "alice",
+            docketd_core::Caller::DEFAULT_OWNER,
         )?;
         let mut backup = store.export()?;
         // A view written by an older client can contain unsupported DQL.

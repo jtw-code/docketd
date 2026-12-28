@@ -178,6 +178,22 @@ record!(Receipt {
     revision: i64,
     note: Option<Note>
 });
+record!(Identity {
+    id:String,
+    name:String,
+    owner_id:Option<String>,
+    instance:Option<String>,
+    active:bool,
+    revision:i64
+});
+record!(SaveIdentity {
+    id:Option<String>,
+    expected_revision:Option<i64>,
+    name:String,
+    owner_id:Option<String>,
+    instance:Option<String>,
+    active:bool
+});
 record!(SavedView {
     id: String,
     owner: String,
@@ -204,6 +220,8 @@ record!(RunSavedView {
 });
 record!(Archive {
     #[serde(default)]
+    identities:Vec<Identity>,
+    #[serde(default)]
     saved_views: Vec<SavedView>,
     #[serde(default)]
     project_counters: std::collections::BTreeMap<String,i64>,
@@ -220,6 +238,8 @@ record!(Archive {
 #[serde(tag = "op", content = "input", rename_all = "snake_case")]
 pub enum Operation {
     ListProjects,
+    ListUsers,
+    SaveIdentity(SaveIdentity),
     ListSavedViews,
     RunSavedView(RunSavedView),
     SaveView(SaveView),
