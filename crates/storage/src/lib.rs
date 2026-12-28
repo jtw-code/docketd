@@ -19,7 +19,18 @@ pub trait TicketRepository {
     fn target_versions(&self) -> Result<Vec<String>>;
     fn reviews(&self) -> Result<i64>;
     fn detail(&self, lookup: Lookup) -> Result<Detail>;
-    fn search(&self, search: Search, query: Option<docketd_query::Query>) -> Result<Vec<Hit>>;
+    fn search(
+        &self,
+        search: Search,
+        query: Option<docketd_query::Query>,
+        scope: Option<&[String]>,
+    ) -> Result<Vec<Hit>>;
+    fn aggregate(
+        &self,
+        aggregate: Aggregate,
+        query: Option<docketd_query::Query>,
+        scope: Option<&[String]>,
+    ) -> Result<Vec<Bucket>>;
 }
 
 /// Persist the operation and any receipt in the same transaction. Never
@@ -159,6 +170,18 @@ impl Service {
                     Err(e) => json!({"valid":false,"error":e.message,"start":e.start,"end":e.end}),
                 },
             ),
+            AggregateTickets(a) => {
+                let query = if let Some(dql) = &a.search.dql {
+                    Some(docketd_query::parse_for(
+                        dql,
+                        &actor.owner_id,
+                        &self.provider.identities()?,
+                    )?)
+                } else {
+                    None
+                };
+                Ok(json!(self.provider.aggregate(a, query, None)?))
+            }
             SearchTickets(s) => {
                 let query = if let Some(dql) = &s.dql {
                     Some(docketd_query::parse_for(
@@ -169,7 +192,7 @@ impl Service {
                 } else {
                     None
                 };
-                Ok(json!(self.provider.search(s, query)?))
+                Ok(json!(self.provider.search(s, query, None)?))
             }
             mut mutation => {
                 let identities_changed = matches!(mutation, SaveIdentity(_));

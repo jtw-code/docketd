@@ -35,6 +35,20 @@ pub enum Direction {
     Desc,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupBy {
+    Project,
+    Status,
+    Priority,
+    Creator,
+    Assignee,
+    Day,
+    Week,
+    Month,
+}
+record!(Aggregate { search:Search,group_by:Option<GroupBy> });
+record!(Bucket { key:Option<String>,count:i64 });
 record!(ValidateQuery { dql: String });
 record!(Search {
     assignee_id:Option<String>,
@@ -289,6 +303,7 @@ pub enum Operation {
     ListTargetVersions,
     AddProject(Project),
     SearchTickets(Search),
+    AggregateTickets(Aggregate),
     ValidateQuery(ValidateQuery),
     GetTicket(Lookup),
     CreateTicket(Create),

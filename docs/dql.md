@@ -114,3 +114,13 @@ Every execution takes one clock reading for all date expressions. Saved queries 
 ## Limits
 
 Each query accepts up to 4,096 UTF-8 bytes, 256 tokens, 32 predicates, 12 combined levels of grouping and unary `NOT`, 50 input values per list, 4,096 identity values after group expansion and five distinct sort keys. A `~` or `!~` value can contain up to 512 UTF-8 bytes. Null characters are invalid. SQLite can interrupt expensive searches, in which case adding a project or narrowing search terms may help.
+
+## Counts and groups
+
+`aggregate_tickets` accepts a `search` object with the same project restrictions, filters, text and DQL as `search_tickets`. Results include every matching ticket once. Limit, offset and sorting have no effect. Omit `group_by` for a single total (including zero). To count open work by assignee, call it with the following arguments.
+
+```json
+{"search":{"dql":"status != Done"},"group_by":"assignee"}
+```
+
+Each entry in `items` contains `key` and `count`. Identity groups use stable IDs and keep missing values under a null key. Dates use the UTC creation date, weeks begin on Monday and month keys are YYYY-MM. Group choices are project, status, priority, creator, assignee, day, week and month.

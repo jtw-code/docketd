@@ -103,7 +103,12 @@ async function checkAssignments(call) {
     hits.items.map((hit) => hit.id),
     [id],
   );
-  console.log("MCP assignments and identity-aware DQL passed");
+  const summary = await call("aggregate_tickets", {
+    search: { dql: "assignee = currentUser()", offset: 100 },
+    group_by: "assignee",
+  });
+  assert.deepEqual(summary.items, [{ key: assignee_id, count: 1 }]);
+  console.log("MCP assignments, aggregation and identity-aware DQL passed");
 }
 
 let client;

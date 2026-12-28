@@ -78,6 +78,12 @@ impl Tools {
         self.execute(Operation::ValidateQuery(p)).await
     }
     #[tool(
+        description = "Count all matching tickets for a search, optionally group_by project, status, priority, creator, assignee, day, week or month (UTC creation dates). Ignores sorting and paging. Null keys include unassigned or unknown identity values."
+    )]
+    async fn aggregate_tickets(&self, Parameters(a): Parameters<Aggregate>) -> CallToolResult {
+        self.execute(Operation::AggregateTickets(a)).await
+    }
+    #[tool(
         description = "Read body, revision, current ticket links from this ticket’s perspective and latest 20 activity entries. Pass next_before as before for older history."
     )]
     async fn get_ticket(&self, Parameters(p): Parameters<Lookup>) -> CallToolResult {

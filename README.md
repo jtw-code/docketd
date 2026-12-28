@@ -81,6 +81,7 @@ For a local MCP proxy use Streamable HTTP upstream at the same URL, without cred
 | `list_saved_views` | Returns saved search definitions for the current owner. |
 | `run_saved_view` | `id`, optional `offset` and `limit`. Returns compact `items`. |
 | `search_tickets` | Returns compact `items`. All arguments are optional. See search options below. |
+| `aggregate_tickets` | Supply the usual filters in `search` and optionally `group_by` project, status, priority, creator, assignee, day, week or month. Returns counts before pagination. |
 | `get_ticket` | `id`, optional `before`. Returns `ticket`, `links` with relation, ID, title and status, the current `closing_commit` when present, newest 20 `notes`, and `next_before` for earlier history. |
 | `create_ticket` | Required `title` and `project` prefix. Optional `assignee_id`, `description`, `target_version`, `priority`, `status`, `labels`, `request_id`. Returns ID and revision. |
 | `update_ticket` | `id`, `expected_revision` and any changed title, description, target_version, priority, status, assignee_id or labels. An empty assignee ID unassigns the ticket. Replaces supplied fields. Optionally include `commit` on transition to Done. A conflict returns `current_revision`. Reread before retrying. |

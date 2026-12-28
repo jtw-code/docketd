@@ -451,8 +451,21 @@ impl TicketRepository for SqliteStore {
         tx.commit()?;
         Ok(value)
     }
-    fn search(&self, s: Search, query: Option<docketd_query::Query>) -> Result<Vec<Hit>> {
-        search(&*self.connection()?, s, query)
+    fn aggregate(
+        &self,
+        aggregate: Aggregate,
+        query: Option<docketd_query::Query>,
+        scope: Option<&[String]>,
+    ) -> Result<Vec<Bucket>> {
+        search::aggregate(&*self.connection()?, aggregate, query, scope)
+    }
+    fn search(
+        &self,
+        s: Search,
+        query: Option<docketd_query::Query>,
+        scope: Option<&[String]>,
+    ) -> Result<Vec<Hit>> {
+        search(&*self.connection()?, s, query, scope)
     }
     fn labels(&self) -> Result<Vec<String>> {
         all(

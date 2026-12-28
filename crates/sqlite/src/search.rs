@@ -1,11 +1,14 @@
+#[path = "aggregate.rs"]
+mod grouping;
+
 use crate::dql;
 use anyhow::{bail, ensure, Result};
 use docketd_core::{
-    model::{Direction, Hit, Search, Sort},
+    model::{Aggregate, Bucket, Direction, GroupBy, Hit, Search, Sort},
     priority, status, target_version,
 };
 use docketd_query::Query;
-use rusqlite::{Connection, ErrorCode, ToSql};
+use rusqlite::{Connection, ErrorCode, Row, ToSql};
 use std::time::{Duration, Instant};
 
 // Quoted input is an exact phrase. Unquoted terms match word starts first,
@@ -86,7 +89,63 @@ impl Drop for SearchBudget<'_> {
     }
 }
 
-pub(super) fn search(db: &Connection, s: Search, query: Option<Query>) -> Result<Vec<Hit>> {
+enum Projection {
+    Hits,
+    Counts(Option<GroupBy>),
+}
+
+pub(super) fn search(
+    db: &Connection,
+    s: Search,
+    query: Option<Query>,
+    scope: Option<&[String]>,
+) -> Result<Vec<Hit>> {
+    run(db, s, query, scope, Projection::Hits, |r| {
+        Ok(Hit {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            status: r.get(2)?,
+            project: r.get(3)?,
+            excerpt: r.get(4)?,
+            priority: r.get(5)?,
+            updated: r.get(6)?,
+            revision: r.get(7)?,
+            created: r.get(8)?,
+            target_version: r.get(9)?,
+            assignee_id: r.get(10)?,
+        })
+    })
+}
+
+pub(super) fn aggregate(
+    db: &Connection,
+    a: Aggregate,
+    query: Option<Query>,
+    scope: Option<&[String]>,
+) -> Result<Vec<Bucket>> {
+    run(
+        db,
+        a.search,
+        query,
+        scope,
+        Projection::Counts(a.group_by),
+        |r| {
+            Ok(Bucket {
+                key: r.get(0)?,
+                count: r.get(1)?,
+            })
+        },
+    )
+}
+
+fn run<T>(
+    db: &Connection,
+    s: Search,
+    query: Option<Query>,
+    scope: Option<&[String]>,
+    projection: Projection,
+    read: fn(&Row) -> rusqlite::Result<T>,
+) -> Result<Vec<T>> {
     let started = Instant::now();
     let mut checks = 0;
     db.progress_handler(
@@ -97,7 +156,7 @@ pub(super) fn search(db: &Connection, s: Search, query: Option<Query>) -> Result
         }),
     );
     let _budget = SearchBudget(db);
-    match execute(db, s, query) {
+    match execute(db, s, query, scope, projection, read) {
         Err(e)
             if e.downcast_ref::<rusqlite::Error>()
                 .and_then(|e| e.sqlite_error_code())
@@ -109,7 +168,14 @@ pub(super) fn search(db: &Connection, s: Search, query: Option<Query>) -> Result
     }
 }
 
-fn execute(db: &Connection, s: Search, query: Option<Query>) -> Result<Vec<Hit>> {
+fn execute<T>(
+    db: &Connection,
+    s: Search,
+    query: Option<Query>,
+    scope: Option<&[String]>,
+    projection: Projection,
+    read: fn(&Row) -> rusqlite::Result<T>,
+) -> Result<Vec<T>> {
     let target = match s.target_version.as_deref() {
         None => None,
         Some("") => Some(String::new()),
@@ -153,62 +219,52 @@ fn execute(db: &Connection, s: Search, query: Option<Query>) -> Result<Vec<Hit>>
         ensure!(from <= to, "Start date must not be after end date");
     }
     let id = q.to_ascii_uppercase();
-    let exact = if q.is_empty()
-        || db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM tickets WHERE id=?1 AND (?2 IS NULL OR project=?2))",
-            rusqlite::params![id, s.project],
-            |r| r.get::<_, bool>(0),
-        )? {
-        Some(id)
-    } else {
-        None
-    };
+    let scope = scope.map(serde_json::to_string).transpose()?;
     let (words, parts, required) = search_terms(q, s.match_any.unwrap_or_default());
     let mut bindings = dql::Bindings::default();
     let filter = match query.as_ref().and_then(|q| q.filter.as_ref()) {
         Some(expr) => bindings.expression(expr)?,
         None => "1".into(),
     };
-    let order = match query.as_ref() {
-        Some(q) if !q.order_by.is_empty() => dql::ordering(&q.order_by)?,
-        _ => ordering(s.sort, s.direction),
+    let limit = s.limit.unwrap_or(30).clamp(1, 100);
+    let offset = s.offset.unwrap_or(0);
+    let page: [(&str, &dyn ToSql); 2] = [(":limit", &limit), (":offset", &offset)];
+    let summary = matches!(projection, Projection::Counts(_));
+    let select = match projection {
+        Projection::Hits => {
+            let order = match query.as_ref() {
+                Some(q) if !q.order_by.is_empty() => dql::ordering(&q.order_by)?,
+                _ => ordering(s.sort, s.direction),
+            };
+            format!("SELECT id,title,status,project,substr(excerpt,1,280),priority,updated,revision,created,target_version,assignee_id
+                     FROM filtered ORDER BY {order},updated DESC,rid DESC LIMIT :limit OFFSET :offset")
+        }
+        Projection::Counts(group) => grouping::sql(group),
     };
     let sql = include_str!("search.sql")
-        .replace("{order}", &order)
+        .replace("{select}", &select)
         .replace("{dql}", &filter);
     let extra: Vec<(&str, &dyn ToSql)> = bindings.params();
     let mut stmt = db.prepare_cached(&sql)?;
     let rows = stmt.query_map(
         [
             rusqlite::named_params! {
-                ":words":words,":parts":parts,":required":required,":exact":exact,
+                ":words":words,":parts":parts,":required":required,":id":id,
+                ":scope":scope,":summary":summary,
                 ":target":target,":project":s.project,":status":s.status,":priority":s.priority,
                 ":creator":s.creator_id,":contributor":s.contributor_id,":assignee":s.assignee_id,
                 ":open":s.open_only.unwrap_or(false),":label":s.label,
                 ":since":s.updated_from,":until":s.updated_to,
                 ":kind":s.note_kind,":author":s.author,
                 ":links":s.has_links.unwrap_or(false),":commit":s.has_commit.unwrap_or(false),
-                ":limit":s.limit.unwrap_or(30).clamp(1,100),":offset":s.offset.unwrap_or(0),
+
             },
             &extra,
+            if summary { &[] } else { &page[..] },
         ]
         .concat()
         .as_slice(),
-        |r| {
-            Ok(Hit {
-                id: r.get(0)?,
-                title: r.get(1)?,
-                status: r.get(2)?,
-                project: r.get(3)?,
-                excerpt: r.get(4)?,
-                priority: r.get(5)?,
-                updated: r.get(6)?,
-                revision: r.get(7)?,
-                created: r.get(8)?,
-                target_version: r.get(9)?,
-                assignee_id: r.get(10)?,
-            })
-        },
+        read,
     )?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -225,11 +281,11 @@ mod tests {
         let query = (!dql.is_empty())
             .then(|| docketd_query::parse_for(dql, docketd_core::Caller::DEFAULT_OWNER, &people))
             .transpose()?;
-        let hits = search(db, serde_json::from_value(filters)?, query)?;
+        let hits = search(db, serde_json::from_value(filters)?, query, None)?;
         Ok(hits.into_iter().map(|hit| hit.id).collect())
     }
 
-    fn store() -> Result<SqliteStore> {
+    pub(super) fn store() -> Result<SqliteStore> {
         let store = SqliteStore::open(Path::new(":memory:"))?;
         store.connection()?.execute_batch(r#"
         INSERT INTO projects VALUES('APP','Product',10),('DOC','Docs',1);
@@ -438,6 +494,7 @@ mod tests {
         let hits = search(
             &db,
             serde_json::from_value(json!({"creator_id":"default"}))?,
+            None,
             None,
         )?;
         assert_eq!(hits[0].assignee_id.as_deref(), Some(agent));
