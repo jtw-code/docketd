@@ -21,7 +21,7 @@ npm ci
 npm run dev
 ```
 
-For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` and open `src-tauri/target/release/bundle/macos/docketd.app`. Pass `--hidden` to the executable to start in the background. The first launch creates an empty DKT project. Add more projects under **Connections & data**.
+For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` and open `src-tauri/target/release/bundle/macos/docketd.app`. Pass `--hidden` to the executable to start in the background. The first launch creates an empty DKT project. Select **＋ New project** beside the sidebar project picker or in the new ticket form. Each project has a permanent prefix and its own ticket counter.
 
 ## Connect Codex
 

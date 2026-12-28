@@ -171,6 +171,18 @@ try {
   assert.equal(reviewed.notes[1].author, "human", "Webview did not approve");
   assert.equal(reviewed.notes[1].kind, "review");
   console.log("Webview approval passed");
+  let results;
+  for (let i = 0; i < 100; i++) {
+    results = (await call("search_tickets", { project: "APP" })).items;
+    if (results.length) break;
+    await sleep(100);
+  }
+  assert.equal(results[0]?.id, "APP-1");
+  assert.equal(results[0].title, "Preserved draft");
+  assert.ok(
+    (await call("list_projects", {})).items.some((p) => p.prefix === "LAB"),
+  );
+  console.log("Sidebar and inline project creation passed");
   await stop();
   await collision();
   console.log("Hidden startup, auth, MCP workflow, restart and history passed");

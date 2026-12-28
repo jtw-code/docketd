@@ -213,8 +213,9 @@ label > * {
 form footer {
   padding: 14px 0 0;
 }
-#addProject button {
-  flex: 0;
+#newProject,
+#newProjectInline {
+  flex: 0 0 auto;
 }
 #message {
   position: fixed;
@@ -241,4 +242,11 @@ code {
   background: #f4f6ef;
   padding: 10px;
   margin: 8px 0;
+}
+
+#code {
+  text-transform: uppercase;
+}
+#projectError {
+  color: #a63328;
 }

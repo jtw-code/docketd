@@ -330,6 +330,7 @@ function edit(t?: Ticket) {
   requestId = crypto.randomUUID();
   el("heading").textContent = t ? "Edit " + t.id : "New ticket";
   field("prefix").disabled = !!t;
+  el("newProjectInline").hidden = !!t;
   field("prefix").value = t?.project || val("project") || "DKT";
   for (const key of ["title", "description"] as const)
     field(key).value = t?.[key] || "";
@@ -372,6 +373,11 @@ el("edit").onsubmit = async (e) => {
         project: val("prefix"),
         request_id: requestId,
       });
+  if (!editing && val("project") && val("project") !== val("prefix")) {
+    field("project").value = val("prefix");
+    for (const key of ["status", "query", "label"]) field(key).value = "";
+    page = 0;
+  }
   dialog("editor").close();
   selected = result.id;
   await refresh();
@@ -407,14 +413,48 @@ el("settings").onclick = () => {
   connection();
 };
 el("quit").onclick = () => invoke("quit_app");
+function newProject() {
+  (el("addProject") as HTMLFormElement).reset();
+  el("projectError").textContent = "";
+  el("example").textContent = "Example ticket ID · MOB-1";
+  dialog("projectDialog").showModal();
+}
+el("newProject").onclick = newProject;
+el("newProjectInline").onclick = newProject;
+el("code").oninput = () => {
+  el("example").textContent =
+    "Example ticket ID · " + (val("code").toUpperCase() || "MOB") + "-1";
+};
 el("addProject").onsubmit = async (e) => {
   e.preventDefault();
   const prefix = val("code").trim().toUpperCase();
-  await run("add_project", { name: val("name").trim(), prefix });
-  await projects();
-  field("project").value = prefix;
-  dialog("preferences").close();
-  await refresh(true);
+  const save = el("saveProject") as HTMLButtonElement;
+  save.disabled = true;
+  try {
+    if (
+      Array.from((el("prefix") as HTMLSelectElement).options).some(
+        (o) => o.value === prefix,
+      )
+    ) {
+      el("projectError").textContent =
+        "That prefix is already in use. Choose another.";
+      return;
+    }
+    await run("add_project", { name: val("name").trim(), prefix });
+    await projects();
+    dialog("projectDialog").close();
+    if (dialog("editor").open) {
+      field("prefix").value = prefix;
+    } else {
+      for (const key of ["status", "query", "label"]) field(key).value = "";
+      field("project").value = prefix;
+      await refresh(true);
+    }
+  } catch (error) {
+    el("projectError").textContent = String(error);
+  } finally {
+    save.disabled = false;
+  }
 };
 for (const id of ["export", "restore"])
   el(id).onclick = async () => {

@@ -22,14 +22,17 @@
             aria-label="Search tickets and notes"
           />
           <div class="row">
-            <select id="project" aria-label="Project"></select
-            ><select id="status" aria-label="Status"></select>
+            <select id="project" aria-label="Project"></select>
+            <button id="newProject" type="button">＋ New project</button>
           </div>
-          <input
-            id="label"
-            placeholder="Filter by label"
-            aria-label="Filter by label"
-          />
+          <div class="row">
+            <select id="status" aria-label="Status"></select>
+            <input
+              id="label"
+              placeholder="Filter by label"
+              aria-label="Filter by label"
+            />
+          </div>
         </section>
         <nav id="hits"></nav>
         <footer>
@@ -42,7 +45,11 @@
     <dialog id="editor">
       <form id="edit">
         <h2 id="heading"></h2>
-        <label>Project<select id="prefix"></select></label>
+        <label for="prefix">Project</label>
+        <div class="row">
+          <select id="prefix"></select
+          ><button type="button" id="newProjectInline">＋ New project</button>
+        </div>
         <label>Title<input id="title" required autofocus /></label>
         <label
           >Ticket body<textarea id="description" rows="6"></textarea>
@@ -73,15 +80,6 @@
       <h2>Connections & data</h2>
       <div id="updates"></div>
       <div id="connection"></div>
-      <h3>Add a project</h3>
-      <form id="addProject" class="row">
-        <input id="name" placeholder="Project name" required /><input
-          id="code"
-          maxlength="12"
-          required
-          placeholder="PREFIX"
-        /><button>Add</button>
-      </form>
       <h3>Local backup</h3>
       <p>
         Export all projects and history to a new JSON file. Restore requires an
@@ -90,6 +88,34 @@
       <button id="export">Export JSON</button>
       <button id="restore">Restore…</button>
       <button class="right" id="quit">Quit docketd</button>
+    </dialog>
+    <dialog id="projectDialog" aria-labelledby="projectHeading">
+      <form id="addProject">
+        <h2 id="projectHeading">New project</h2>
+        <label
+          >Project name<input
+            id="name"
+            placeholder="Mobile app"
+            maxlength="100"
+            autofocus
+            required
+        /></label>
+        <label
+          >Ticket prefix<input
+            id="code"
+            placeholder="MOB"
+            maxlength="12"
+            pattern="[A-Za-z]{1,12}"
+            required
+        /></label>
+        <p>Choose 1–12 letters. The prefix is permanent.</p>
+        <p id="example"></p>
+        <p role="alert" id="projectError"></p>
+        <footer>
+          <button type="button" class="close">Cancel</button
+          ><button id="saveProject" class="primary">Create project</button>
+        </footer>
+      </form>
     </dialog>
     <div id="message" role="alert"></div>
   </body>
