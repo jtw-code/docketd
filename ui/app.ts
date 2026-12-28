@@ -408,7 +408,22 @@ for (const id of ["query", "project", "status", "label"])
 document
   .querySelectorAll<HTMLButtonElement>(".close")
   .forEach((btn) => (btn.onclick = () => btn.closest("dialog")!.close()));
+const login = el("login") as HTMLInputElement;
+async function loginStart(enabled?: boolean) {
+  login.disabled = true;
+  el("loginError").textContent = "";
+  try {
+    login.checked = await invoke<boolean>("login_start", { enabled });
+    login.disabled = false;
+  } catch (error) {
+    if (enabled !== undefined) login.checked = !enabled;
+    el("loginError").textContent =
+      "Unable to configure start at login. " + String(error);
+  }
+}
+login.onchange = () => loginStart(login.checked);
 el("settings").onclick = () => {
+  loginStart();
   dialog("preferences").showModal();
   connection();
 };
@@ -488,7 +503,7 @@ async function connection() {
     );
   }
   el("settings").textContent = c.running
-    ? "Connections & data"
+    ? "Settings"
     : "MCP offline · Settings";
   if (!c.running) {
     el("connection").replaceChildren(

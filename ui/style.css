@@ -250,3 +250,19 @@ code {
 #projectError {
   color: #a63328;
 }
+
+.startup {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-weight: 600;
+  color: var(--green);
+}
+#login {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--green);
+}
+#loginError {
+  color: #a63328;
+}

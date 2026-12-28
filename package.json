@@ -1,7 +1,7 @@
 {
   "name": "docketd",
   "private": true,
-  "version": "0.1.2",
+  "version": "0.1.3",
   "scripts": {
     "build": "tsc && node build.mjs",
     "tauri": "tauri",

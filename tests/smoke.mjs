@@ -1,9 +1,15 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:net";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -11,6 +17,41 @@ import { setTimeout as sleep } from "node:timers/promises";
 const url = new URL("http://127.0.0.1:47831/mcp");
 const dir = mkdtempSync(join(tmpdir(), "docketd-test-"));
 let child, client, token;
+const mac = process.platform === "darwin";
+if (mac) mkdirSync(join(dir, "Library"));
+async function dockPolicy(expected) {
+  if (!mac) return;
+  for (let i = 0; i < 15; i++) {
+    const policy = execFileSync(
+      "/usr/bin/osascript",
+      [
+        "-l",
+        "JavaScript",
+        "-e",
+        `ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${child.pid}).activationPolicy`,
+      ],
+      { encoding: "utf8" },
+    ).trim();
+    if (policy === String(expected)) return;
+    await sleep(100);
+  }
+  assert.fail("Expected macOS activation policy " + expected);
+}
+async function testLogin() {
+  if (!mac) return;
+  const plist = join(dir, "Library", "LaunchAgents", "docketd.plist");
+  assert.equal(existsSync(plist), false);
+  for (const enabled of [true, false]) {
+    child.stdin.write("login\n");
+    for (let i = 0; i < 50 && existsSync(plist) !== enabled; i++)
+      await sleep(100);
+    assert.equal(existsSync(plist), enabled);
+    if (enabled)
+      assert.match(readFileSync(plist, "utf8"), /<string>--hidden<\/string>/);
+  }
+  console.log("Login registration and removal passed in isolated home");
+}
+
 async function measure(phase) {
   if (!process.env.IDLE_PROBE) return;
   await sleep(2000);
@@ -25,7 +66,11 @@ function launch() {
     process.argv[2] || "src-tauri/target/debug/docketd",
     ["--hidden"],
     {
-      env: { ...process.env, DOCKETD_TEST_DIR: dir },
+      env: {
+        ...process.env,
+        ...(mac ? { HOME: dir } : {}),
+        DOCKETD_TEST_DIR: dir,
+      },
       stdio: ["pipe", "inherit", "inherit"],
     },
   );
@@ -97,6 +142,7 @@ async function call(name, args, fail = false) {
 try {
   await start();
   await measure("Connected");
+  await dockPolicy(1);
   const tools = (await client.listTools()).tools;
   assert.equal(tools.length, 6);
   assert.equal((await call("list_projects", {})).items[0].prefix, "DKT");
@@ -183,6 +229,13 @@ try {
     (await call("list_projects", {})).items.some((p) => p.prefix === "LAB"),
   );
   console.log("Sidebar and inline project creation passed");
+  await dockPolicy(0);
+  await testLogin();
+  child.stdin.write("close\n");
+  await sleep(300);
+  await dockPolicy(1);
+  assert.equal((await call("get_ticket", { id })).ticket.status, "Done");
+  console.log("Close-to-tray and continuing MCP service passed");
   await stop();
   await collision();
   console.log("Hidden startup, auth, MCP workflow, restart and history passed");

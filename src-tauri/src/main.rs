@@ -11,6 +11,7 @@ use tauri::{
     tray::TrayIconBuilder,
     AppHandle, Emitter, Manager, State,
 };
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -58,6 +59,8 @@ async fn archive(
 
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        #[cfg(target_os = "macos")]
+        let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -80,13 +83,41 @@ fn reveal(endpoint: State<Endpoint>) -> String {
 fn quit_app(app: AppHandle) {
     app.exit(0)
 }
+#[tauri::command]
+fn login_start(app: AppHandle, enabled: Option<bool>) -> Result<bool, String> {
+    let manager = app.autolaunch();
+    if let Some(enabled) = enabled {
+        let result = if enabled {
+            manager.enable()
+        } else {
+            manager.disable()
+        };
+        result.map_err(|e| e.to_string())?;
+    }
+    manager.is_enabled().map_err(|e| e.to_string())
+}
 fn main() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == "--hidden") {
+                show(app)
+            }
+        }))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg("--hidden")
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            ticket, archive, open_link, connection, reveal, quit_app
+            ticket,
+            archive,
+            open_link,
+            connection,
+            reveal,
+            quit_app,
+            login_start
         ])
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
@@ -95,6 +126,18 @@ fn main() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     for line in std::io::stdin().lines() {
+                        if line.as_deref().ok() == Some("close") {
+                            handle.get_webview_window("main").unwrap().close().unwrap();
+                            continue;
+                        }
+                        if line.as_deref().ok() == Some("login") {
+                            handle
+                                .get_webview_window("main")
+                                .unwrap()
+                                .eval(include_str!("../../tests/login.js"))
+                                .unwrap();
+                            continue;
+                        }
                         if line.as_deref().ok() == Some("offline") {
                             let window = handle.get_webview_window("main").unwrap();
                             if window.is_visible().unwrap() {
@@ -159,13 +202,21 @@ fn main() {
                 .build(app);
             if failed || tray.is_err() || !std::env::args().any(|a| a == "--hidden") {
                 show(app.handle());
+            } else {
+                #[cfg(target_os = "macos")]
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
             Ok(())
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                if window.hide().is_ok() {
+                    #[cfg(target_os = "macos")]
+                    let _ = window
+                        .app_handle()
+                        .set_activation_policy(tauri::ActivationPolicy::Accessory);
+                }
             }
         })
         .build(tauri::generate_context!())

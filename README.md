@@ -1,12 +1,14 @@
 # docketd
 
-Local desktop tickets shared with coding agents. Closing the window leaves the app running. Open the review queue from the tray or launch the app again. Quit from the tray or **Connections & data** to stop the local server.
+Local desktop tickets shared with coding agents. Closing the window leaves the app running. Open the review queue from the tray or launch the app again. Quit from the tray or **Settings** to stop the local server.
+
+Enable **Settings → Start at login** to run in the background when you sign in. It defaults to off and uses the operating system’s per-user startup registration. On macOS closing the window hides the Dock icon. Reopen it from the menu bar. The same local MCP URL and token work after a restart. A client must initialize a new session after losing the old one.
 
 ## Install and update on this Mac
 
 Updates are manual. The desktop app does not contact GitHub or read credentials to check for or install updates. Use a trusted local Apple Silicon disk image. These personal builds are ad hoc signed and lack Developer ID signing and notarization.
 
-1. Check the installed version under **Connections & data**. Export a backup before major upgrades.
+1. Check the installed version under **Settings**. Export a backup before major upgrades.
 2. Quit docketd completely. Closing its window leaves the service running.
 3. Open the new DMG, drag docketd into Applications, choose Replace, eject the volume and relaunch. Tickets, projects and the MCP token remain in the local data directory.
 
@@ -25,7 +27,7 @@ For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` and 
 
 ## Connect Codex
 
-Start docketd first. Check the listening status under **Connections & data**. Set `DOCKETD_TOKEN` in the environment that launches Codex. On macOS, in the same shell that starts Codex, run
+Start docketd first. Check the listening status under **Settings**. Set `DOCKETD_TOKEN` in the environment that launches Codex. On macOS, in the same shell that starts Codex, run
 
 ```sh
 export DOCKETD_TOKEN="$(cat "$HOME/Library/Application Support/dev.docketd.desktop/token")"
