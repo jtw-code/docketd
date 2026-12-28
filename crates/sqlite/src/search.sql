@@ -29,4 +29,5 @@ WHERE (:project IS NULL OR project=:project)
          AND (:kind IS NULL OR n.kind=:kind)
          AND (NOT :links OR json_array_length(n.urls)>0)
          ))
+  AND ({dql})
 ORDER BY {order},updated DESC,rid DESC LIMIT :limit OFFSET :offset

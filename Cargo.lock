@@ -885,12 +885,10 @@ name = "docketd"
 version = "0.1.2"
 dependencies = [
  "anyhow",
- "axum",
- "rmcp",
- "rusqlite",
- "schemars 1.2.3",
- "semver",
- "serde",
+ "docketd-core",
+ "docketd-mcp",
+ "docketd-sqlite",
+ "docketd-storage",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -899,8 +897,79 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tokio",
+]
+
+[[package]]
+name = "docketd-core"
+version = "0.1.2"
+dependencies = [
+ "anyhow",
+ "schemars 1.2.3",
+ "semver",
+ "serde",
+ "serde_json",
  "url",
+]
+
+[[package]]
+name = "docketd-mcp"
+version = "0.1.2"
+dependencies = [
+ "anyhow",
+ "axum",
+ "docketd-core",
+ "docketd-storage",
+ "rmcp",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "docketd-query"
+version = "0.1.2"
+dependencies = [
+ "chrono",
+ "semver",
+ "serde",
+]
+
+[[package]]
+name = "docketd-server"
+version = "0.1.2"
+dependencies = [
+ "anyhow",
+ "axum",
+ "docketd-core",
+ "docketd-mcp",
+ "docketd-sqlite",
+ "docketd-storage",
+ "tokio",
+]
+
+[[package]]
+name = "docketd-sqlite"
+version = "0.1.2"
+dependencies = [
+ "anyhow",
+ "docketd-core",
+ "docketd-query",
+ "docketd-storage",
+ "rusqlite",
+ "semver",
+ "serde",
+ "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "docketd-storage"
+version = "0.1.2"
+dependencies = [
+ "anyhow",
+ "docketd-core",
+ "docketd-query",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

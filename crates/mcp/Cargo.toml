@@ -1,0 +1,13 @@
+[package]
+name = "docketd-mcp"
+version.workspace = true
+edition = "2021"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+docketd-core.workspace = true
+docketd-storage.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+rmcp = { version = "=1.8.0", features = ["transport-streamable-http-server"] }

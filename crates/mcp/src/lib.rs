@@ -1,5 +1,6 @@
-use crate::{model::*, storage::Store};
 use axum::Router;
+use docketd_core::{model::*, Caller};
+use docketd_storage::{fault, Service};
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::CallToolResult,
@@ -10,12 +11,13 @@ use rmcp::{
     ServerHandler,
 };
 use serde_json::json;
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 pub const ADDRESS: &str = "127.0.0.1:47831";
 #[derive(Clone)]
 struct Tools {
-    store: Arc<Store>,
+    store: Arc<Service>,
     tool_router: ToolRouter<Self>,
 }
 #[tool_handler(router = self.tool_router)]
@@ -23,19 +25,12 @@ impl ServerHandler for Tools {}
 impl Tools {
     async fn execute(&self, op: Operation) -> CallToolResult {
         let store = self.store.clone();
-        let result = tokio::task::spawn_blocking(move || store.run(op, "agent")).await;
+        let result = tokio::task::spawn_blocking(move || store.run(op, Caller::Agent)).await;
         match result {
             Ok(Ok(v)) => {
                 CallToolResult::structured(if v.is_array() { json!({"items":v}) } else { v })
             }
-            Ok(Err(e)) => {
-                let message = e.to_string();
-                let mut error = json!({"error":message});
-                if let Some(rev) = e.downcast_ref::<crate::storage::Conflict>() {
-                    error["current_revision"] = json!(rev.0);
-                }
-                CallToolResult::structured_error(error)
-            }
+            Ok(Err(e)) => CallToolResult::structured_error(fault(&e)),
             Err(_) => CallToolResult::structured_error(json!({"error":"Storage worker failed"})),
         }
     }
@@ -53,10 +48,16 @@ impl Tools {
         self.execute(Operation::ListProjects).await
     }
     #[tool(
-        description = "Search by ID or partial words. Quote phrases, use prefix* for word starts, or match_any for OR. Filters include target_version (SemVer or empty string for unscheduled), priority, open_only, note_kind (work, research, review, status, link), author (agent, human), has_links (source URLs), commits, and inclusive updated_from / updated_to dates (YYYY-MM-DD UTC). Sort by relevance, updated, created, priority, status, title, id, project, target_version or revision. Limit 1–100."
+        description = "Optional dql is ANDed with all filters. DQL ORDER BY overrides sort before pagination. Check syntax with validate_query. Search by ID or partial words. Quote phrases, use prefix* for word starts, or match_any for OR. Filters include target_version (SemVer or empty string for unscheduled), priority, open_only, note_kind (work, research, review, status, link), author (agent, human), has_links (source URLs), commits, and inclusive updated_from / updated_to dates (YYYY-MM-DD UTC). Sort by relevance, updated, created, priority, status, title, id, project, target_version or revision. Limit 1–100."
     )]
     async fn search_tickets(&self, Parameters(p): Parameters<Search>) -> CallToolResult {
         self.execute(Operation::SearchTickets(p)).await
+    }
+    #[tool(
+        description = "Validate DQL without running it. Returns valid or an error with UTF-8 byte offsets start and end (exclusive). Example: priority = High AND updated < -7d ORDER BY updated ASC."
+    )]
+    async fn validate_query(&self, Parameters(p): Parameters<ValidateQuery>) -> CallToolResult {
+        self.execute(Operation::ValidateQuery(p)).await
     }
     #[tool(
         description = "Read body, revision, current ticket links from this ticket’s perspective and latest 20 activity entries. Pass next_before as before for older history."
@@ -96,13 +97,12 @@ impl Tools {
     }
 }
 
-pub async fn start(store: Arc<Store>) -> anyhow::Result<tokio::task::JoinHandle<()>> {
-    let listener = tokio::net::TcpListener::bind(ADDRESS).await?;
-    // Keep rmcp's loopback Host allowlist. A local proxy can preserve its own port.
-    let config = StreamableHttpServerConfig::default().with_allowed_origins([
-        format!("http://{ADDRESS}"),
-        "http://localhost:47831".to_string(),
+pub fn router(store: Arc<Service>, port: u16, allowed_hosts: Vec<String>) -> Router {
+    let mut config = StreamableHttpServerConfig::default().with_allowed_origins([
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
     ]);
+    config.allowed_hosts.extend(allowed_hosts);
     let service = StreamableHttpService::new(
         move || {
             Ok(Tools {
@@ -113,7 +113,15 @@ pub async fn start(store: Arc<Store>) -> anyhow::Result<tokio::task::JoinHandle<
         Arc::new(LocalSessionManager::default()),
         config,
     );
-    let router = Router::new().route_service("/mcp", service);
+    Router::new().route_service("/mcp", service)
+}
+
+pub async fn start(
+    store: Arc<Service>,
+    address: SocketAddr,
+) -> anyhow::Result<tokio::task::JoinHandle<()>> {
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    let router = router(store, address.port(), vec![]);
     Ok(tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, router).await {
             eprintln!("{e}");

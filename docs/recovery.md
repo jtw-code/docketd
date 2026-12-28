@@ -1,0 +1,32 @@
+# Backup and recovery
+
+Before upgrading, pause writers and use **Settings → Local backup → Export JSON**. Keep the export outside the [data directory](../README.md#storage-and-recovery). It includes every project, ticket, research note, source URL, commit reference, relationship and saved retry request. Treat it as private. Desktop preferences and application binaries are separate.
+
+## If startup fails
+
+1. Stop clients and quit docketd completely. Closing the window leaves the app running. Use **Settings → Quit docketd** or the menu bar's quit action.
+2. Keep a copy of the whole data directory, including any `tickets.sqlite3-wal` and `tickets.sqlite3-shm` files alongside `tickets.sqlite3`. Never mix files from different snapshots.
+3. If the schema version is unsupported, install a release that supports that version. Do not edit SQLite's `user_version` or the version in a JSON archive. Changing the number can make an incompatible file appear valid.
+4. If an upgrade was interrupted, fix the underlying problem (for example, insufficient disk space) and reopen with the same release. All pending SQLite schema steps and their version updates commit in one transaction. SQLite rolls back any unfinished transaction on recovery.
+5. If the database still cannot open, preserve the original directory and restore a trusted export into a fresh installation.
+
+## Restore a JSON export
+
+1. Pause clients, including agents and proxies. Restore requires an empty destination and does not merge projects. To recover on the same machine, quit docketd, then rename the old data directory and keep it intact.
+2. Launch docketd. Before creating any projects, choose **Settings → Local backup → Restore…** and select the export. A failed restore rolls back all inserted records and search index changes. Retry with a compatible backup.
+3. Verify project names, recent tickets, relationships and history. Search for a distinctive phrase from a research note to check the rebuilt index. Resume clients only when the restored data is correct. Changes made after the export are absent.
+4. To return to the previous directory, quit docketd, move the restored directory aside, and put the saved directory back under its original name. Use a release compatible with that database.
+
+## Format compatibility
+
+SQLite schema versions 0 through 4 and JSON archive versions 1 through 5 are supported. They use independent version numbers. Current exports use archive version 5. Older releases may require an export made before the upgrade.
+
+| JSON version | Restore behavior |
+| --- | --- |
+| 1 | Retains used legacy DKT projects, removes the unused seeded placeholder and repairs implicit project selections in saved create requests. |
+| 2 | Uses explicit projects. |
+| 3 | Adds target versions. |
+| 4 | Adds ticket relationships. |
+| 5 | Preserves the last allocated ticket number for every project, even when greater than the largest remaining ticket number. |
+
+Versions 1 through 4 derive project counters from the largest restored ticket IDs. All versions rebuild the word and substring indexes from restored tickets and notes.

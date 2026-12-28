@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["src-tauri", "apps/server", "crates/*"]
+default-members = ["apps/server", "crates/*"]
+
+[workspace.package]
+version = "0.1.2"
+
+[workspace.dependencies]
+docketd-core = { path = "crates/core" }
+docketd-query = { path = "crates/query" }
+docketd-storage = { path = "crates/storage" }
+docketd-sqlite = { path = "crates/sqlite" }
+docketd-mcp = { path = "crates/mcp" }
+anyhow = "1"
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"
+schemars = "1"
+semver = "1"
+tokio = {version="1", features=["rt-multi-thread","net","sync","macros"]}
+axum = "0.8"
+uuid = { version = "1", features = ["v4"] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

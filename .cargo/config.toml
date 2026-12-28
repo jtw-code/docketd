@@ -1,0 +1,3 @@
+# Keep native packaging and debug paths stable after moving to a workspace.
+[build]
+target-dir = "src-tauri/target"

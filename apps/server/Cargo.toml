@@ -1,0 +1,13 @@
+[package]
+name = "docketd-server"
+version.workspace = true
+edition = "2021"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+docketd-core.workspace = true
+docketd-storage.workspace = true
+docketd-sqlite.workspace = true
+docketd-mcp.workspace = true
+tokio.workspace = true

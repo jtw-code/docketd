@@ -1,0 +1,135 @@
+pub mod model;
+use anyhow::{ensure, Result};
+use model::*;
+use semver::Version;
+
+#[derive(Debug)]
+pub struct Conflict(pub i64);
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Revision conflict. Current revision is {}", self.0)
+    }
+}
+impl std::error::Error for Conflict {}
+
+pub fn required(s: &str, max: usize) -> bool {
+    !s.trim().is_empty() && s.len() <= max && !s.contains('\0')
+}
+pub fn project(p: &Project) -> Result<()> {
+    ensure!(
+        required(&p.name, 100)
+            && required(&p.prefix, 12)
+            && p.prefix.bytes().all(|c| c.is_ascii_uppercase()),
+        "Use a project name and 1–12 uppercase letters for the prefix"
+    );
+    Ok(())
+}
+pub fn status(s: &str) -> Result<()> {
+    ensure!(
+        matches!(
+            s,
+            "Backlog" | "In progress" | "Blocked" | "In review" | "Done"
+        ),
+        "Unknown status"
+    );
+    Ok(())
+}
+pub fn target_version(value: &str) -> Result<String> {
+    let value = value.trim();
+    let version = value.strip_prefix('v').unwrap_or(value);
+    ensure!(
+        version.len() <= 64 && Version::parse(version).is_ok(),
+        "Expected a target version like 1.2.0 or 1.2.0-rc.1 (64 characters max)"
+    );
+    Ok(version.to_owned())
+}
+
+pub fn validate(t: &Ticket) -> Result<()> {
+    ensure!(
+        required(&t.title, 300) && t.description.len() <= 100000,
+        "Title required (300 bytes max), description up to 100 KB"
+    );
+    ensure!(
+        t.revision > 0 && t.labels.len() <= 32 && t.labels.iter().all(|l| required(l, 60)),
+        "Invalid revision or labels"
+    );
+    if let Some(v) = &t.target_version {
+        ensure!(target_version(v)? == *v, "Noncanonical target version");
+    }
+    priority(&t.priority)?;
+    status(&t.status)
+}
+pub fn priority(value: &str) -> Result<()> {
+    ensure!(
+        matches!(value, "Low" | "Normal" | "High" | "Urgent"),
+        "Unknown priority"
+    );
+    Ok(())
+}
+pub fn evidence(s: &str) -> Result<()> {
+    let url = url::Url::parse(s)?;
+    ensure!(
+        matches!(url.scheme(), "https" | "http") && url.host().is_some() && s.len() <= 4096,
+        "Expected an HTTP(S) evidence URL"
+    );
+    Ok(())
+}
+
+pub fn validate_note(n: &Note) -> Result<()> {
+    ensure!(
+        required(&n.text, 50000) && n.urls.len() <= 12,
+        "Note required (50 KB max), up to 12 links"
+    );
+    if let Some(c) = &n.commit {
+        ensure!(
+            n.kind == "status"
+                && n.text.ends_with("→ Done")
+                && required(&c.repository, 512)
+                && (7..=64).contains(&c.hash.len())
+                && c.hash.bytes().all(|v| v.is_ascii_hexdigit())
+                && c.branch.as_ref().is_none_or(|b| required(b, 255)),
+            "Provide repository, 7–64 hexadecimal commit hash and optional branch when closing"
+        );
+    }
+    for u in &n.urls {
+        evidence(u)?;
+    }
+    Ok(())
+}
+
+/// Set by the transport. A request body cannot choose its caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Caller {
+    Human,
+    Agent,
+}
+impl Caller {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Human => "human",
+            Self::Agent => "agent",
+        }
+    }
+}
+impl Operation {
+    pub fn authorize(&self, caller: Caller) -> Result<()> {
+        ensure!(
+            !matches!(self, Self::Review(_)) || caller == Caller::Human,
+            "Only a human can approve a ticket in review"
+        );
+        Ok(())
+    }
+    pub fn request_key(&self, caller: Caller) -> Result<Option<String>> {
+        let id = match self {
+            Self::CreateTicket(a) => a.request_id.as_ref(),
+            Self::AddNote(a) => a.request_id.as_ref(),
+            _ => None,
+        };
+        id.map(|id| {
+            ensure!(required(id, 128), "Invalid request ID");
+            Ok(format!("{}:{id}", caller.as_str()))
+        })
+        .transpose()
+    }
+}

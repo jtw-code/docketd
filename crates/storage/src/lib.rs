@@ -1,0 +1,145 @@
+//! Application operations and storage contracts shared by every transport.
+use anyhow::Result;
+use docketd_core::{model::*, Caller, Conflict};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::sync::Mutex;
+
+pub trait ProjectRepository {
+    fn projects(&self) -> Result<Vec<Project>>;
+}
+pub trait TicketRepository {
+    fn labels(&self) -> Result<Vec<String>>;
+    fn target_versions(&self) -> Result<Vec<String>>;
+    fn reviews(&self) -> Result<i64>;
+    fn detail(&self, lookup: Lookup) -> Result<Detail>;
+    fn search(&self, search: Search, query: Option<docketd_query::Query>) -> Result<Vec<Hit>>;
+}
+
+/// Persist the operation and any receipt in the same transaction. Never
+/// return Committed until all ticket revisions and history are durable.
+pub trait TransactionalWriter {
+    fn write(&self, operation: Operation, caller: Caller) -> Result<Outcome>;
+}
+pub enum Outcome {
+    Unchanged(Value),
+    Committed { value: Value, reviews: i64 },
+}
+pub trait ArchiveStore {
+    fn export(&self) -> Result<Archive>;
+    fn restore(&self, archive: Archive) -> Result<i64>;
+}
+pub trait Provider:
+    ProjectRepository + TicketRepository + TransactionalWriter + ArchiveStore + Send + Sync
+{
+}
+impl<T> Provider for T where
+    T: ProjectRepository + TicketRepository + TransactionalWriter + ArchiveStore + Send + Sync
+{
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Change {
+    pub reviews: i64,
+    pub caller: Caller,
+    pub project: Option<String>,
+    pub tickets: Vec<Revision>,
+    pub restored: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Revision {
+    pub id: String,
+    pub revision: i64,
+}
+
+pub fn fault(error: &anyhow::Error) -> Value {
+    let mut value = json!({"error": error.to_string()});
+    if let Some(Conflict(revision)) = error.downcast_ref::<Conflict>() {
+        value["current_revision"] = json!(revision);
+    }
+    if let Some(diagnostic) = error.downcast_ref::<docketd_query::Diagnostic>() {
+        value["start"] = json!(diagnostic.start);
+        value["end"] = json!(diagnostic.end);
+    }
+    value
+}
+
+pub struct Service {
+    provider: Box<dyn Provider>,
+    // Serialize commits with publication, so a late event cannot undo a newer
+    // review count. Observers must not issue writes synchronously.
+    publish: Mutex<Box<dyn Fn(Change) + Send>>,
+}
+
+impl Service {
+    pub fn new(provider: Box<dyn Provider>, publish: impl Fn(Change) + Send + 'static) -> Self {
+        Self {
+            provider,
+            publish: Mutex::new(Box::new(publish)),
+        }
+    }
+    pub fn reviews(&self) -> Result<i64> {
+        self.provider.reviews()
+    }
+    pub fn run(&self, operation: Operation, caller: Caller) -> Result<Value> {
+        use Operation::*;
+        operation.authorize(caller)?;
+        match operation {
+            ListProjects => Ok(json!(self.provider.projects()?)),
+            ListLabels => Ok(json!(self.provider.labels()?)),
+            ListTargetVersions => Ok(json!(self.provider.target_versions()?)),
+            GetTicket(a) => Ok(json!(self.provider.detail(a)?)),
+            ValidateQuery(a) => Ok(match docketd_query::parse(&a.dql) {
+                Ok(_) => json!({"valid":true}),
+                Err(e) => json!({"valid":false,"error":e.message,"start":e.start,"end":e.end}),
+            }),
+            SearchTickets(s) => {
+                let query = s.dql.as_deref().map(docketd_query::parse).transpose()?;
+                Ok(json!(self.provider.search(s, query)?))
+            }
+            mutation => {
+                let publish = self.publish.lock().unwrap_or_else(|e| e.into_inner());
+                match self.provider.write(mutation, caller)? {
+                    Outcome::Unchanged(value) => Ok(value),
+                    Outcome::Committed { value, reviews } => {
+                        let mut tickets = Vec::new();
+                        for (key, rev) in [("id", "revision"), ("target_id", "target_revision")] {
+                            if let (Some(id), Some(revision)) =
+                                (value[key].as_str(), value[rev].as_i64())
+                            {
+                                tickets.push(Revision {
+                                    id: id.into(),
+                                    revision,
+                                });
+                            }
+                        }
+                        publish(Change {
+                            reviews,
+                            caller,
+                            project: value["prefix"].as_str().map(String::from),
+                            tickets,
+                            restored: false,
+                        });
+                        Ok(value)
+                    }
+                }
+            }
+        }
+    }
+    pub fn export(&self) -> Result<Archive> {
+        self.provider.export()
+    }
+    pub fn restore(&self, archive: Archive) -> Result<()> {
+        let publish = self.publish.lock().unwrap_or_else(|e| e.into_inner());
+        let reviews = self.provider.restore(archive)?;
+        publish(Change {
+            reviews,
+            caller: Caller::Human,
+            project: None,
+            tickets: vec![],
+            restored: true,
+        });
+        Ok(())
+    }
+}

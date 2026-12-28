@@ -1,0 +1,17 @@
+[package]
+name = "docketd-sqlite"
+version.workspace = true
+edition = "2021"
+
+[dependencies]
+anyhow.workspace = true
+docketd-query.workspace = true
+docketd-core.workspace = true
+docketd-storage.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite = { version = "=0.37.0", features = ["bundled","collation","hooks"] }
+
+[dev-dependencies]
+uuid.workspace = true

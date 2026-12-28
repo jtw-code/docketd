@@ -2,9 +2,13 @@
 CREATE TABLE documents(
   rid INTEGER PRIMARY KEY, title TEXT, description TEXT, labels TEXT, notes TEXT, id TEXT
 );
+-- Rebuild from authoritative rows even if the legacy index is incomplete.
+-- Match note_insert's leading newline and chronological sequence.
 INSERT INTO documents
-  SELECT ft.rowid, ft.title, ft.description, ft.labels, ft.notes, t.id
-  FROM ft JOIN tickets t ON t.rowid=ft.rowid;
+  SELECT t.rowid, t.title, t.description, t.labels,
+         coalesce((SELECT group_concat(char(10) || n.body, '' ORDER BY n.seq)
+                   FROM notes n WHERE n.ticket = t.id), ''), t.id
+  FROM tickets t;
 DROP TRIGGER ticket_insert;
 DROP TRIGGER ticket_update;
 DROP TRIGGER note_insert;

@@ -35,7 +35,10 @@ pub enum Direction {
     Desc,
 }
 
+record!(ValidateQuery { dql: String });
 record!(Search {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dql: Option<String>,
     target_version: Option<String>,
     query: Option<String>,
     project: Option<String>,
@@ -177,6 +180,8 @@ record!(Receipt {
 });
 record!(Archive {
     #[serde(default)]
+    project_counters: std::collections::BTreeMap<String,i64>,
+    #[serde(default)]
     links: Vec<TicketLink>,
     version: u32,
     projects: Vec<Project>,
@@ -193,6 +198,7 @@ pub enum Operation {
     ListTargetVersions,
     AddProject(Project),
     SearchTickets(Search),
+    ValidateQuery(ValidateQuery),
     GetTicket(Lookup),
     CreateTicket(Create),
     UpdateTicket(Patch),
@@ -200,4 +206,43 @@ pub enum Operation {
     LinkTickets(LinkChange),
     UnlinkTickets(LinkChange),
     Review(Review),
+}
+
+impl Relation {
+    pub fn inverse(self) -> Self {
+        use Relation::*;
+        match self {
+            RelatedTo => RelatedTo,
+            Documents => DocumentedBy,
+            DocumentedBy => Documents,
+            Blocks => BlockedBy,
+            BlockedBy => Blocks,
+            DependsOn => RequiredBy,
+            RequiredBy => DependsOn,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        use Relation::*;
+        match self {
+            RelatedTo => "related_to",
+            Documents => "documents",
+            DocumentedBy => "documented_by",
+            Blocks => "blocks",
+            BlockedBy => "blocked_by",
+            DependsOn => "depends_on",
+            RequiredBy => "required_by",
+        }
+    }
+
+    // Each relationship has just one stored direction. Sort the endpoints
+    // of a symmetric link so selecting either end produces the same key.
+    pub fn key<'a>(self, id: &'a str, other: &'a str) -> (&'a str, &'static str, &'a str) {
+        use Relation::*;
+        match self {
+            RelatedTo if id > other => (other, self.name(), id),
+            DocumentedBy | BlockedBy | RequiredBy => (other, self.inverse().name(), id),
+            _ => (id, self.name(), other),
+        }
+    }
 }

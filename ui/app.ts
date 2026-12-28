@@ -1017,8 +1017,8 @@ async function connection() {
 }
 dialog("preferences").onclose = () => el("connection").replaceChildren();
 async function start() {
-  await listen<number>("ticket-changed", async (e) => {
-    reviewCount(e.payload);
+  await listen<{ reviews: number }>("ticket-changed", async (e) => {
+    reviewCount(e.payload.reviews);
     await projects();
     await refresh();
   });

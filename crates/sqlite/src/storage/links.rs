@@ -1,48 +1,9 @@
 use super::{all, append, load, Conflict};
-use crate::model::{LinkChange, LinkedTicket, Note, Relation, TicketLink};
 use anyhow::{ensure, Result};
+use docketd_core::model::{LinkChange, LinkedTicket, Note, Relation, TicketLink};
 use rusqlite::{params, Connection, Row};
 use serde::Deserialize;
 use serde_json::{json, Value};
-
-impl Relation {
-    fn inverse(self) -> Self {
-        use Relation::*;
-        match self {
-            RelatedTo => RelatedTo,
-            Documents => DocumentedBy,
-            DocumentedBy => Documents,
-            Blocks => BlockedBy,
-            BlockedBy => Blocks,
-            DependsOn => RequiredBy,
-            RequiredBy => DependsOn,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        use Relation::*;
-        match self {
-            RelatedTo => "related_to",
-            Documents => "documents",
-            DocumentedBy => "documented_by",
-            Blocks => "blocks",
-            BlockedBy => "blocked_by",
-            DependsOn => "depends_on",
-            RequiredBy => "required_by",
-        }
-    }
-
-    // Each relationship has just one stored direction. Sort the endpoints
-    // of a symmetric link so selecting either end produces the same key.
-    fn key<'a>(self, id: &'a str, other: &'a str) -> (&'a str, &'static str, &'a str) {
-        use Relation::*;
-        match self {
-            RelatedTo if id > other => (other, self.name(), id),
-            DocumentedBy | BlockedBy | RequiredBy => (other, self.inverse().name(), id),
-            _ => (id, self.name(), other),
-        }
-    }
-}
 
 fn relation(row: &Row) -> rusqlite::Result<Relation> {
     let name = row.get::<_, String>(1)?;

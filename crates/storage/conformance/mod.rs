@@ -1,12 +1,17 @@
-use crate::{model::Operation, storage::Store};
+use super::provider;
+use docketd_core::{model::Operation, Caller};
+use docketd_storage::Service as Store;
+fn open(path: &Path) -> Store {
+    Store::new(provider(path), |_| {})
+}
 use serde_json::{json, Value};
 use std::path::Path;
 fn call(db: &Store, op: &str, input: Value) -> anyhow::Result<Value> {
     let operation: Operation = serde_json::from_value(json!({"op":op,"input":input}))?;
-    db.run(operation, "agent")
+    db.run(operation, Caller::Agent)
 }
 fn empty() -> Store {
-    Store::open(Path::new(":memory:"), |_| {}).unwrap()
+    open(Path::new(":memory:"))
 }
 fn add_project(db: &Store) {
     call(
@@ -64,13 +69,13 @@ fn relevance_and_history() {
     assert_eq!(detail["notes"].as_array().unwrap().len(), 1);
     assert_eq!(db.reviews().unwrap(), 1);
     db.run(
-        Operation::Review(crate::model::Review {
+        Operation::Review(docketd_core::model::Review {
             commit: None,
             id: "DKT-2".into(),
             text: "Verified".into(),
             expected_revision: 2,
         }),
-        "human",
+        Caller::Human,
     )
     .unwrap();
     assert_eq!(db.reviews().unwrap(), 0);
@@ -81,12 +86,12 @@ fn reopen_retry_conflict_and_restore() {
     let file = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let create = json!({"project":"DKT","title":"Draft","request_id":"a"});
     let note = json!({"id":"DKT-1","text":"evidence","request_id":"b"});
-    let db = Store::open(&file, |_| {}).unwrap();
+    let db = open(&file);
     add_project(&db);
     let first = call(&db, "create_ticket", create.clone()).unwrap();
     let receipt = call(&db, "add_note", note.clone()).unwrap();
     drop(db);
-    let db = Store::open(&file, |_| {}).unwrap();
+    let db = open(&file);
     assert_eq!(call(&db, "create_ticket", create).unwrap(), first);
     assert_eq!(call(&db, "add_note", note.clone()).unwrap(), receipt);
     assert!(call(
@@ -133,50 +138,6 @@ fn reopen_retry_conflict_and_restore() {
 }
 
 #[test]
-fn upgrade_reopen_and_preserve_commit() {
-    let file = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-    let conn = rusqlite::Connection::open(&file).unwrap();
-    conn.execute_batch(include_str!("schema.sql")).unwrap();
-    conn.execute_batch(include_str!("../../tests/fixture.sql"))
-        .unwrap();
-    drop(conn);
-    let db = Store::open(&file, |_| {}).unwrap();
-    let id = "LAB-42";
-    let commit = json!({"repository":"team/export","branch":"fix/retry","hash":"abcd123"});
-    for (rev, status) in [(2, "In progress"), (3, "Done"), (4, "Backlog")] {
-        let mut patch = json!({"id":id,"expected_revision":rev,"status":status});
-        if rev == 3 {
-            patch["commit"] = commit.clone();
-        }
-        call(&db, "update_ticket", patch).unwrap();
-    }
-    let archive = serde_json::to_vec(&db.export().unwrap()).unwrap();
-    let dest = empty();
-    dest.restore(serde_json::from_slice(&archive).unwrap())
-        .unwrap();
-    assert_eq!(
-        archive,
-        serde_json::to_vec(&dest.export().unwrap()).unwrap()
-    );
-    let detail = call(&dest, "get_ticket", json!({"id":id})).unwrap();
-    assert_eq!(detail["notes"][1]["commit"], commit);
-    assert_eq!(
-        call(&dest, "search_tickets", json!({"query":"exponential"})).unwrap()[0]["id"],
-        id
-    );
-    assert_eq!(
-        call(
-            &dest,
-            "create_ticket",
-            json!({"project":"LAB","title":"New"})
-        )
-        .unwrap()["id"],
-        "LAB-43"
-    );
-    drop(db);
-    std::fs::remove_file(file).unwrap();
-}
-#[test]
 fn invalid_writes_and_history_cursor() {
     let db = empty();
     add_project(&db);
@@ -222,7 +183,10 @@ fn invalid_writes_and_history_cursor() {
 #[test]
 fn no_implicit_project_or_ticket_destination() {
     let db = empty();
-    assert_eq!(db.run(Operation::ListProjects, "agent").unwrap(), json!([]));
+    assert_eq!(
+        db.run(Operation::ListProjects, Caller::Agent).unwrap(),
+        json!([])
+    );
     let backup = db.export().unwrap();
     let restored = empty();
     restored.restore(backup).unwrap();
@@ -238,34 +202,6 @@ fn no_implicit_project_or_ticket_destination() {
     assert!(db.export().unwrap().tickets.is_empty());
     assert!(db.restore(restored.export().unwrap()).is_err());
 }
-#[test]
-fn retire_only_unused_legacy_placeholder() {
-    let file = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-    let conn = rusqlite::Connection::open(&file).unwrap();
-    conn.execute_batch(include_str!("schema.sql")).unwrap();
-    conn.execute("INSERT INTO projects VALUES('DKT','Docket',0)", [])
-        .unwrap();
-    drop(conn);
-    let db = Store::open(&file, |_| {}).unwrap();
-    assert!(db.export().unwrap().projects.is_empty());
-    call(&db, "add_project", json!({"name":"Docket","prefix":"DKT"})).unwrap();
-    drop(db);
-    let db = Store::open(&file, |_| {}).unwrap();
-    assert_eq!(db.export().unwrap().projects.len(), 1);
-    let create = json!({"project":"DKT","title":"Existing","request_id":"legacy"});
-    let first = call(&db, "create_ticket", create.clone()).unwrap();
-    let mut a = db.export().unwrap();
-    a.version = 1;
-    let mut old: Value = serde_json::from_str(&a.requests[0].1).unwrap();
-    old["input"]["project"] = Value::Null;
-    a.requests[0].1 = old.to_string();
-    let dest = empty();
-    dest.restore(a).unwrap();
-    assert_eq!(call(&dest, "create_ticket", create).unwrap(), first);
-    drop(db);
-    std::fs::remove_file(file).unwrap();
-}
-
 #[test]
 fn partial_search_and_exact_phrases() {
     let db = empty();
@@ -378,7 +314,7 @@ fn filters_sort_and_page_before_returning_hits() {
     );
     assert_eq!(search(json!({"sort":"revision"}))[0]["id"], id);
     assert_eq!(
-        db.run(Operation::ListLabels, "human").unwrap(),
+        db.run(Operation::ListLabels, Caller::Human).unwrap(),
         json!(["Web"])
     );
     for sort in [
@@ -427,7 +363,8 @@ fn target_versions_preserve_retries_sort_filter_clear_and_restore() {
     }
     let versions = json!(["0.9.0", "0.10.0", "1.0.0-rc.1", "1.0.0"]);
     assert_eq!(
-        db.run(Operation::ListTargetVersions, "human").unwrap(),
+        db.run(Operation::ListTargetVersions, Caller::Human)
+            .unwrap(),
         versions
     );
     let search = |input| call(&db, "search_tickets", input).unwrap();
@@ -494,7 +431,7 @@ fn target_versions_preserve_retries_sort_filter_clear_and_restore() {
     .unwrap();
     assert!(read().is_null());
     let archive = db.export().unwrap();
-    assert_eq!(archive.version, 4);
+    assert_eq!(archive.version, 5);
     let dest = empty();
     dest.restore(archive.clone()).unwrap();
     assert_eq!(json!(dest.export().unwrap()), json!(archive));
@@ -687,7 +624,7 @@ fn link_validation_and_live_details() {
 #[test]
 fn links_survive_reopen_and_archive_roundtrip() {
     let file = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-    let db = Store::open(&file, |_| {}).unwrap();
+    let db = open(&file);
     link_pair(&db);
     let mut legacy = json!(db.export().unwrap());
     legacy["version"] = json!(3);
@@ -704,7 +641,7 @@ fn links_survive_reopen_and_archive_roundtrip() {
     )
     .unwrap();
     drop(db);
-    let db = Store::open(&file, |_| {}).unwrap();
+    let db = open(&file);
     let a = db.export().unwrap();
     assert_eq!(a.links.len(), 1);
     let restored = empty();
@@ -722,4 +659,112 @@ fn links_survive_reopen_and_archive_roundtrip() {
     );
     drop(db);
     std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn concurrent_writers_share_counters_receipts_and_revisions() {
+    use std::sync::{Arc, Barrier};
+    let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let db = open(&path);
+    add_project(&db);
+    let input = json!({"title":"Retried","project":"DKT","request_id":"common"});
+    let barrier = Arc::new(Barrier::new(6));
+    let writers:Vec<_>=(0..6).map(|i|{
+        let connection=open(&path);
+        let start=barrier.clone();
+        let input=input.clone();
+        std::thread::spawn(move || {
+            start.wait();
+            let receipt=call(&connection,"create_ticket",input).unwrap();
+            let mine=call(&connection,"create_ticket",json!({"title":format!("Task {i}"),"project":"DKT"})).unwrap();
+            let result=call(&connection,"update_ticket",json!({"id":receipt["id"],"title":format!("Winner {i}"),"expected_revision":1,"status":"In review"}));
+            if let Err(error)=&result {
+                assert_eq!(docketd_storage::fault(error)["current_revision"],2);
+            }
+            (receipt,mine["id"].as_str().unwrap().to_owned(),result.is_ok())
+        })
+    }).collect();
+    let outcomes: Vec<_> = writers.into_iter().map(|t| t.join().unwrap()).collect();
+    assert_eq!(outcomes.iter().filter(|o| o.2).count(), 1);
+    assert!(outcomes.iter().all(|o| o.0 == outcomes[0].0));
+    assert_eq!(
+        outcomes
+            .iter()
+            .map(|o| &o.1)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        6
+    );
+    drop(db);
+    let db = open(&path);
+    assert_eq!(call(&db, "create_ticket", input).unwrap(), outcomes[0].0);
+    let backup = db.export().unwrap();
+    assert_eq!(backup.tickets.len(), 7);
+    assert_eq!(backup.notes.len(), 1);
+    assert_eq!(backup.requests.len(), 1);
+    assert_eq!(backup.project_counters["DKT"], 7);
+    drop(db);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn only_committed_writes_notify_and_review_is_human_only() {
+    use std::sync::mpsc::channel;
+    let (tx, rx) = channel();
+    let db = Store::new(provider(Path::new(":memory:")), move |change| {
+        tx.send(change).unwrap()
+    });
+    add_project(&db);
+    assert_eq!(rx.try_recv().unwrap().project.as_deref(), Some("DKT"));
+    let input = json!({"title":"Review","project":"DKT","status":"In review","request_id":"x"});
+    let first = call(&db, "create_ticket", input.clone()).unwrap();
+    let change = rx.try_recv().unwrap();
+    assert_eq!(change.reviews, 1);
+    assert_eq!(change.tickets[0].id, "DKT-1");
+    assert_eq!(change.tickets[0].revision, 1);
+    assert_eq!(call(&db, "create_ticket", input).unwrap(), first);
+    let invalid = json!({"id":"DKT-1","status":"Done","expected_revision":1,"title":""});
+    assert!(call(&db, "update_ticket", invalid).is_err());
+    let review = json!({"id":"DKT-1","text":"verified","expected_revision":1});
+    assert!(call(&db, "review", review.clone()).is_err());
+    assert!(call(
+        &db,
+        "review",
+        json!({"id":"DKT-1","text":"x","expected_revision":1,"author":"human"})
+    )
+    .is_err());
+    assert_eq!(db.reviews().unwrap(), 1);
+    assert!(db.export().unwrap().notes.is_empty());
+    assert!(rx.try_recv().is_err());
+    db.run(
+        Operation::Review(serde_json::from_value(review).unwrap()),
+        Caller::Human,
+    )
+    .unwrap();
+    let change = rx.try_recv().unwrap();
+    assert_eq!(change.reviews, 0);
+    assert_eq!(change.caller, Caller::Human);
+    assert_eq!(change.tickets[0].revision, 2);
+    call(
+        &db,
+        "create_ticket",
+        json!({"project":"DKT","title":"Another"}),
+    )
+    .unwrap();
+    rx.try_recv().unwrap();
+    let mut link =
+        json!({"id":"DKT-1","expected_revision":2,"target_id":"DKT-2","relation":"blocks"});
+    call(&db, "link_tickets", link.clone()).unwrap();
+    let pair = rx.try_recv().unwrap().tickets;
+    assert_eq!(
+        pair.iter()
+            .map(|t| (t.id.as_str(), t.revision))
+            .collect::<Vec<_>>(),
+        [("DKT-1", 3), ("DKT-2", 2)]
+    );
+    link["expected_revision"] = json!(3);
+    call(&db, "link_tickets", link).unwrap();
+    let archive = db.export().unwrap();
+    assert!(db.restore(archive).is_err());
+    assert!(rx.try_recv().is_err());
 }

@@ -24,8 +24,8 @@ node -e '
     throw Error("Version mismatch in npm or Tauri configuration")
 '
 cargo metadata --locked --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml |
-  node -e 'const project = JSON.parse(require("fs").readFileSync(0, "utf8")).packages.find(p => p.name === "docketd")
-    if (project.version !== require("./package.json").version) throw Error("Cargo version mismatch")'
+  node -e 'const packages = JSON.parse(require("fs").readFileSync(0, "utf8")).packages
+    if (packages.some(p => p.version !== require("./package.json").version)) throw Error("Cargo version mismatch")'
 if [[ ${1:-} == --draft ]]; then
   [[ $(gh api "repos/$repo" --jq .private) == true ]] || fail "Personal builds require a private repository."
   [[ $(gh api "repos/$repo/commits/main" --jq .sha) == "$commit" ]] || fail "Push the release commit to main first."

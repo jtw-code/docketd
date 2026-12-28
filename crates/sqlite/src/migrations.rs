@@ -1,0 +1,302 @@
+//! SQLite schema versions and portable JSON versions evolve independently.
+use anyhow::{ensure, Context, Result};
+use docketd_core::model::{Archive, Ticket};
+use rusqlite::{Connection, TransactionBehavior};
+
+pub(super) const ARCHIVE_VERSION: u32 = 5;
+
+// Entry n upgrades SQLite user_version n to n + 1. Version zero covers
+// both an empty database and the original unversioned desktop schema.
+const MIGRATIONS: &[fn(&Connection) -> Result<()>] = &[
+    |db| {
+        db.execute_batch(include_str!("schema.sql"))?;
+        if !db
+            .prepare("SELECT * FROM notes")?
+            .column_names()
+            .contains(&"commit_ref")
+        {
+            db.execute("ALTER TABLE notes ADD COLUMN commit_ref TEXT", [])?;
+        }
+        super::migrate_legacy_projects(db)
+    },
+    |db| Ok(db.execute_batch(include_str!("fragments.sql"))?),
+    |db| {
+        db.execute("ALTER TABLE tickets ADD COLUMN target_version TEXT", [])?;
+        Ok(())
+    },
+    |db| Ok(db.execute_batch(include_str!("storage/links.sql"))?),
+];
+
+fn schema_version(db: &Connection) -> Result<usize> {
+    let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    ensure!(
+        (0..=MIGRATIONS.len() as i64).contains(&version),
+        "Unsupported SQLite schema version {version} (supported 0–{}). Keep the data directory intact. Install a compatible docketd release or restore a backup into an empty installation. See docs/recovery.md.",
+        MIGRATIONS.len()
+    );
+    Ok(version as usize)
+}
+
+pub(super) fn migrate(db: &mut Connection) -> Result<()> {
+    // Refuse unknown files before taking a write lock or changing journal mode.
+    let version = schema_version(db)?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    if version < MIGRATIONS.len() {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Another process may have completed the upgrade while we waited.
+        let start = schema_version(&tx)?;
+        for (index, apply) in MIGRATIONS.iter().enumerate().skip(start) {
+            let next = index + 1;
+            apply(&tx).with_context(|| {
+                format!("SQLite migration {index} to {next} failed. Keep the data directory intact and see docs/recovery.md.")
+            })?;
+            tx.pragma_update(None, "user_version", next as i64)?;
+        }
+        tx.commit()?;
+    }
+    // WAL is persistent and SQLite only permits this change outside a transaction.
+    db.execute_batch("PRAGMA journal_mode=WAL")?;
+    Ok(())
+}
+
+pub(super) fn ticket_sequence(ticket: &Ticket) -> Result<i64> {
+    let seq = ticket
+        .id
+        .strip_prefix(&format!("{}-", ticket.project))
+        .context("Project mismatch")?
+        .parse::<i64>()?;
+    ensure!(
+        seq > 0 && format!("{}-{seq}", ticket.project) == ticket.id,
+        "Invalid ID"
+    );
+    Ok(seq)
+}
+
+pub(super) fn validate_archive(a: &Archive) -> Result<()> {
+    ensure!(
+        (1..=ARCHIVE_VERSION).contains(&a.version),
+        "Unsupported archive version {} (supported 1–{ARCHIVE_VERSION}). Keep the original file and use a compatible docketd release or restore an earlier backup. See docs/recovery.md.",
+        a.version
+    );
+    // Earlier exports only recorded ticket IDs, so restore derives the last
+    // number used in each project from those IDs.
+    if a.version >= 5 || !a.project_counters.is_empty() {
+        ensure!(
+            a.project_counters.len() == a.projects.len()
+                && a.projects
+                    .iter()
+                    .all(|p| a.project_counters.get(&p.prefix).is_some_and(|&n| n >= 0)),
+            "Expected one nonnegative ID counter per project"
+        );
+        for ticket in &a.tickets {
+            let seq = ticket_sequence(ticket)?;
+            ensure!(
+                a.project_counters
+                    .get(&ticket.project)
+                    .is_some_and(|&last| last >= seq),
+                "Project counter missing or below ticket ID {}",
+                ticket.id
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SqliteStore;
+    use docketd_storage::ArchiveStore;
+    use serde_json::json;
+    use std::path::Path;
+
+    fn legacy_db() -> Result<Connection> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        db.execute_batch(include_str!("../../../tests/fixture.sql"))?;
+        Ok(db)
+    }
+
+    fn scalar(db: &Connection, sql: &str) -> i64 {
+        db.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn every_supported_schema_upgrades_once_and_indexes_the_old_notes() -> Result<()> {
+        for version in 0..=MIGRATIONS.len() {
+            let mut db = legacy_db()?;
+            for step in &MIGRATIONS[..version] {
+                step(&db)?;
+            }
+            if version < 2 {
+                // Simulate an incomplete external export of the legacy index.
+                db.execute("DELETE FROM ft", [])?;
+            }
+            db.pragma_update(None, "user_version", version as i64)?;
+            migrate(&mut db)?;
+            assert_eq!(schema_version(&db)?, MIGRATIONS.len());
+            assert_eq!(
+                scalar(&db, "SELECT seq FROM projects WHERE prefix='LAB'"),
+                42
+            );
+            assert_eq!(
+                scalar(&db, "SELECT count(*) FROM ft WHERE ft MATCH 'retry'"),
+                1
+            );
+            assert_eq!(
+                scalar(
+                    &db,
+                    "SELECT count(*) FROM fragments WHERE fragments MATCH 'pone'"
+                ),
+                1
+            );
+            let changes = db.total_changes();
+            migrate(&mut db)?;
+            assert_eq!(changes, db.total_changes());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn failure_in_final_step_rolls_back_all_steps_and_allows_retry() -> Result<()> {
+        let mut db = legacy_db()?;
+        // Fail after both the original FTS table and its triggers have been replaced.
+        db.execute("CREATE TABLE ticket_links(conflict INTEGER)", [])?;
+        assert!(migrate(&mut db).is_err());
+        assert_eq!(schema_version(&db)?, 0);
+        assert_eq!(
+            scalar(&db, "SELECT count(*) FROM ft WHERE ft MATCH 'retry'"),
+            1
+        );
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT count(*) FROM sqlite_schema WHERE name IN ('documents', 'fragments')"
+            ),
+            0
+        );
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT count(*) FROM pragma_table_info('notes') WHERE name='commit_ref'"
+            ),
+            0
+        );
+        db.execute("DROP TABLE ticket_links", [])?;
+        migrate(&mut db)?;
+        assert_eq!(schema_version(&db)?, MIGRATIONS.len());
+        Ok(())
+    }
+
+    #[test]
+    fn unsupported_schema_is_refused_before_modifying_the_file() -> Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        Connection::open(&path)?.execute_batch("PRAGMA user_version = 999")?;
+        let original = std::fs::read(&path)?;
+        let error = SqliteStore::open(&path).err().expect("unsupported schema");
+        assert!(error.to_string().contains("999"));
+        assert!(error.to_string().contains("backup"));
+        assert_eq!(std::fs::read(&path)?, original);
+        std::fs::remove_file(&path)?;
+        Ok(())
+    }
+
+    // Construct the old wire formats directly, without serializing today's model.
+    fn archive(version: u32) -> Archive {
+        let created = "2026-12-01T00:00:00Z";
+        let payload = json!({"op":"create_ticket","input":{
+            "project": if version == 1 {None} else {Some("DKT")},
+            "title":"Prototype","description":null,"labels":null,
+            "priority":null,"status":null,"request_id":"a"
+        }});
+        let receipt = json!({"id":"DKT-7","revision":1,"note":null});
+        let mut data = json!({
+            "version":version,
+            "projects":[{"prefix":"DKT","name":"Docket"}],
+            "tickets":[{"id":"DKT-7","project":"DKT","title":"Prototype","description":"",
+                "status":"Done","priority":"Normal","labels":[],"revision":2,
+                "created":created,"updated":created}],
+            "notes":[{"seq":9,"ticket":"DKT-7","kind":"status","author":"agent",
+                "text":"Backlog → Done","urls":[],"created":created,
+                "commit":{"repository":"demo/app","branch":"stable","hash":"123abcd"}}],
+            "requests":[["agent:a",payload.to_string(),receipt.to_string()]]
+        });
+        if version >= 3 {
+            data["tickets"][0]["target_version"] = json!("2.0.0-rc.1");
+        }
+        if version >= 4 {
+            let mut linked = data["tickets"][0].clone();
+            linked["id"] = json!("DKT-2");
+            data["tickets"].as_array_mut().unwrap().push(linked);
+            data["links"] = json!([{"id":"DKT-2","relation":"blocks","target_id":"DKT-7"}]);
+        }
+        if version >= 5 {
+            data["project_counters"] = json!({"DKT":12});
+        }
+        serde_json::from_value(data).unwrap()
+    }
+
+    #[test]
+    fn restore_historical_archives_and_recover_from_new_backup() -> Result<()> {
+        for version in 1..=ARCHIVE_VERSION {
+            let store = SqliteStore::open(Path::new(":memory:"))?;
+            store.restore(archive(version))?;
+            let backup = store.export()?;
+            assert_eq!(backup.version, ARCHIVE_VERSION);
+            assert_eq!(
+                backup.project_counters["DKT"],
+                if version >= 5 { 12 } else { 7 }
+            );
+            assert_eq!(backup.links.len(), usize::from(version >= 4));
+            assert_eq!(backup.notes[0].seq, 9);
+            assert_eq!(
+                backup.notes[0].commit.as_ref().unwrap().branch.as_deref(),
+                Some("stable")
+            );
+            assert_eq!(
+                backup.tickets[0].target_version.as_deref(),
+                (version >= 3).then_some("2.0.0-rc.1")
+            );
+            assert_eq!(backup.requests, archive(2).requests);
+            let bytes = serde_json::to_vec(&backup)?;
+            let recovered = SqliteStore::open(Path::new(":memory:"))?;
+            recovered.restore(serde_json::from_slice(&bytes)?)?;
+            assert_eq!(serde_json::to_vec(&recovered.export()?)?, bytes);
+            let db = recovered.db.lock().unwrap();
+            assert_eq!(
+                scalar(&db, "SELECT count(*) FROM ft WHERE ft MATCH 'Backlog'"),
+                1
+            );
+            assert_eq!(
+                scalar(
+                    &db,
+                    "SELECT count(*) FROM fragments WHERE fragments MATCH 'cklo'"
+                ),
+                1
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_archives_leave_an_empty_store_available_for_recovery() -> Result<()> {
+        let store = SqliteStore::open(Path::new(":memory:"))?;
+        let empty = store.export()?;
+        let error = store.restore(archive(999)).unwrap_err();
+        assert!(error.to_string().contains("backup"));
+        let mut invalid = archive(5);
+        invalid.project_counters.insert("DKT".into(), 6);
+        assert!(store.restore(invalid).is_err());
+        let mut incomplete = archive(5);
+        incomplete.project_counters.clear();
+        assert!(store.restore(incomplete).is_err());
+        // A duplicate request fails after tickets, links and notes were inserted.
+        let mut duplicate = archive(5);
+        duplicate.requests.push(duplicate.requests[0].clone());
+        assert!(store.restore(duplicate).is_err());
+        assert_eq!(json!(store.export()?), json!(empty));
+        store.restore(archive(5))?;
+        assert_eq!(store.export()?.links.len(), 1);
+        Ok(())
+    }
+}

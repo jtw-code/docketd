@@ -9,7 +9,7 @@ if [[ ${1:-} != --image-only ]]; then
   npm run tauri build -- --bundles app --ci
 fi
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
-grep -Fxq "version = \"$version\"" src-tauri/Cargo.toml
+grep -Fxq "version = \"$version\"" Cargo.toml
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 stage=$(mktemp -d)

@@ -1,11 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod mcp;
-mod model;
-mod storage;
-#[cfg(test)]
-mod tests;
-use std::{fs, io::Write, sync::Arc};
-use storage::Store;
+use anyhow::Context;
+use docketd_core::{evidence, model, Caller};
+use docketd_mcp as mcp;
+use docketd_sqlite::SqliteStore;
+use docketd_storage::Service;
+use std::{fs, io::Write, net::SocketAddr, sync::Arc};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -17,7 +16,7 @@ use tauri_plugin_opener::OpenerExt;
 
 #[tauri::command]
 fn ticket(
-    store: State<Arc<Store>>,
+    store: State<Arc<Service>>,
     operation: model::Operation,
 ) -> Result<serde_json::Value, String> {
     #[cfg(debug_assertions)]
@@ -29,11 +28,13 @@ fn ticket(
             );
         }
     }
-    store.run(operation, "human").map_err(|e| e.to_string())
+    store
+        .run(operation, Caller::Human)
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 fn open_link(app: AppHandle, url: String) -> Result<(), String> {
-    storage::evidence(&url).map_err(|e| e.to_string())?;
+    evidence(&url).map_err(|e| e.to_string())?;
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|e| e.to_string())
@@ -41,7 +42,7 @@ fn open_link(app: AppHandle, url: String) -> Result<(), String> {
 #[tauri::command]
 async fn archive(
     app: AppHandle,
-    store: State<'_, Arc<Store>>,
+    store: State<'_, Arc<Service>>,
     restore: bool,
 ) -> Result<bool, String> {
     let file = app.dialog().file().add_filter("Docket JSON", &["json"]);
@@ -54,7 +55,10 @@ async fn archive(
     let path = path.into_path().map_err(|e| e.to_string())?;
     (|| -> anyhow::Result<bool> {
         if restore {
-            store.restore(serde_json::from_reader(fs::File::open(path)?)?)?;
+            let archive=serde_json::from_reader(fs::File::open(path)?).context(
+                "Could not decode archive. Keep the file intact and use a compatible docketd release or restore an earlier backup. See docs/recovery.md."
+            )?;
+            store.restore(archive)?;
         } else {
             let bytes = serde_json::to_vec_pretty(&store.export()?)?;
             let mut output = fs::File::create_new(path)?;
@@ -79,12 +83,13 @@ fn show(app: &AppHandle) {
     }
 }
 struct Endpoint {
+    address: SocketAddr,
     task: Option<tokio::task::JoinHandle<()>>,
     error: Option<String>,
 }
 #[tauri::command]
-fn connection(endpoint: State<Endpoint>, store: State<Arc<Store>>) -> serde_json::Value {
-    serde_json::json!({"mac":cfg!(target_os="macos"),"version":env!("CARGO_PKG_VERSION"),"url":format!("http://{}/mcp",mcp::ADDRESS),"error":endpoint.error,"running":endpoint.task.as_ref().is_some_and(|t|!t.is_finished()),"reviews":store.reviews().ok()})
+fn connection(endpoint: State<Endpoint>, store: State<Arc<Service>>) -> serde_json::Value {
+    serde_json::json!({"mac":cfg!(target_os="macos"),"version":env!("CARGO_PKG_VERSION"),"url":format!("http://{}/mcp",endpoint.address),"error":endpoint.error,"running":endpoint.task.as_ref().is_some_and(|t|!t.is_finished()),"reviews":store.reviews().ok()})
 }
 #[tauri::command]
 fn set_appearance(app: AppHandle, mode: &str) {
@@ -111,7 +116,32 @@ fn login_start(app: AppHandle, enabled: Option<bool>) -> Result<bool, String> {
     }
     manager.is_enabled().map_err(|e| e.to_string())
 }
+fn endpoint_address() -> SocketAddr {
+    #[cfg(debug_assertions)]
+    if let Some(path) = std::env::var_os("DOCKETD_TEST_DIR") {
+        assert_eq!(
+            std::env::var("DOCKETD_DISPOSABLE_VM").as_deref(),
+            Ok("1"),
+            "Native smoke requires a disposable VM"
+        );
+        assert!(
+            std::path::Path::new(&path).is_absolute(),
+            "Expected an absolute smoke test directory"
+        );
+        let port: u16 = std::env::var("DOCKETD_TEST_PORT")
+            .expect("Expected a test port")
+            .parse()
+            .expect("Invalid test port");
+        assert!(
+            port > 1023 && port != 47831,
+            "Use a separate unprivileged test port"
+        );
+        return ([127, 0, 0, 1], port).into();
+    }
+    mcp::ADDRESS.parse().expect("Static loopback address")
+}
 fn main() {
+    let address = endpoint_address();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|a| a == "--hidden") {
@@ -134,7 +164,7 @@ fn main() {
             quit_app,
             login_start
         ])
-        .setup(|app| {
+        .setup(move |app| {
             let dir = app.path().app_local_data_dir()?;
             #[cfg(debug_assertions)]
             let dir = if let Some(smoke) = std::env::var_os("DOCKETD_TEST_DIR") {
@@ -192,18 +222,27 @@ fn main() {
             let menu = Menu::with_items(app, &[&open, &review, &quit])?;
             let handle = app.handle().clone();
             let item = review.clone();
-            let store = Arc::new(Store::open(&dir.join("tickets.sqlite3"), move |n| {
-                let _ = item.set_text(format!("In review ({n})"));
-                let _ = handle.emit("ticket-changed", n);
-            })?);
+            let provider = SqliteStore::open(&dir.join("tickets.sqlite3"))?;
+            let store = Arc::new(Service::new(Box::new(provider), move |event| {
+                let _ = item.set_text(format!("In review ({})", event.reviews));
+                let _ = handle.emit("ticket-changed", event);
+            }));
             review.set_text(format!("In review ({})", store.reviews()?))?;
-            let result = tauri::async_runtime::block_on(mcp::start(store.clone()));
+            let result = tauri::async_runtime::block_on(mcp::start(store.clone(), address));
             let failed = result.is_err();
             let (task, error) = match result {
                 Ok(t) => (Some(t), None),
                 Err(e) => (None, Some(e.to_string())),
             };
-            app.manage(Endpoint { task, error });
+            #[cfg(debug_assertions)]
+            if !failed && std::env::var_os("DOCKETD_TEST_DIR").is_some() {
+                fs::write(dir.join("listening"), std::process::id().to_string())?;
+            }
+            app.manage(Endpoint {
+                address,
+                task,
+                error,
+            });
             app.manage(store);
             let tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
