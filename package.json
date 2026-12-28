@@ -6,8 +6,9 @@
     "build": "tsc && node build.mjs",
     "tauri": "tauri",
     "dev": "tauri dev",
-    "test": "npm run build && cargo test --manifest-path src-tauri/Cargo.toml",
-    "smoke": "node tests/smoke.mjs",
+    "test": "bash scripts/test-docker.sh",
+    "smoke": "npm test",
+    "smoke:native": "node tests/smoke.mjs",
     "package:mac": "bash scripts/package-mac.sh",
     "release:mac": "bash scripts/release-mac.sh"
   },

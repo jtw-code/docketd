@@ -1,0 +1,79 @@
+# Use scripts/test-docker.sh to give each invocation a separate project.
+x-rust: &rust
+  image: rust:1-slim
+  working_dir: /source
+  environment:
+    CARGO_TARGET_DIR: /build/target
+    CARGO_HOME: /build/cargo
+    CARGO_PROFILE_DEV_DEBUG: "0"
+    CARGO_BUILD_JOBS: "4"
+  volumes:
+    - ./Cargo.toml:/source/Cargo.toml:ro
+    - ./Cargo.lock:/source/Cargo.lock:ro
+    - ./apps:/source/apps:ro
+    - ./crates:/source/crates:ro
+    - ./src-tauri/Cargo.toml:/source/src-tauri/Cargo.toml:ro
+    - ./src-tauri/src:/source/src-tauri/src:ro
+    - ./src-tauri/build.rs:/source/src-tauri/build.rs:ro
+    - ./tests:/source/tests:ro
+    - build:/build
+
+services:
+  # Only dependency preparation needs egress. Never run a test or server here.
+  prepare:
+    <<: *rust
+    networks: [prepare]
+    command:
+      - sh
+      - -ec
+      - |
+        if test -d /seed; then
+          mkdir -p /build/cargo/registry
+          cp -R /seed/index /seed/cache /build/cargo/registry/
+        fi
+        cargo test --locked --no-run
+        cargo build --locked --package docketd-server
+
+  units:
+    <<: *rust
+    network_mode: none
+    command: ["cargo", "test", "--locked", "--offline"]
+
+  server:
+    image: rust:1-slim
+    networks: [test]
+    volumes:
+      - build:/build:ro
+      - data:/data
+    command:
+      - /build/target/debug/docketd-server
+      - --bind
+      - 0.0.0.0:47831
+      - --database
+      - /data/tickets.sqlite3
+      - --allowed-host
+      - server:47831
+      - --allow-unauthenticated
+
+  client:
+    image: node:22-bookworm-slim
+    networks: [test]
+    working_dir: /source
+    environment:
+      DOCKETD_TEST_RUN: ${COMPOSE_PROJECT_NAME}
+    volumes:
+      - ./node_modules:/source/node_modules:ro
+      - ./package.json:/source/package.json:ro
+      - ./build.mjs:/source/build.mjs:ro
+      - ./tsconfig.json:/source/tsconfig.json:ro
+      - ./ui:/source/ui:ro
+      - ./tests:/source/tests:ro
+    command: ["npm", "run", "build"]
+
+networks:
+  prepare: {}
+  test:
+    internal: true
+volumes:
+  build:
+  data:

@@ -1,9 +1,7 @@
+import { afterRestart, connect, makeProxy, seed, toolsFor } from "./mcp.mjs";
 import { checkLinks } from "./links.mjs";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:net";
-import { createServer as httpServer, request } from "node:http";
 import { once } from "node:events";
 import {
   mkdirSync,
@@ -16,26 +14,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
-const url = new URL("http://127.0.0.1:47831/mcp");
+if (process.env.DOCKETD_DISPOSABLE_VM !== "1" || process.argv.length !== 2) {
+  throw Error(
+    "Native smoke requires a disposable GUI VM and DOCKETD_DISPOSABLE_VM=1. Use npm test for isolated Docker tests.",
+  );
+}
+async function testPort() {
+  const listener = createServer();
+  listener.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const { port } = listener.address();
+  await new Promise((resolve) => listener.close(resolve));
+  if (port === 47831) throw Error("Refusing the standard desktop port");
+  return port;
+}
+const port = await testPort();
+const url = new URL("http://127.0.0.1:" + port + "/mcp");
+const proxy = makeProxy(url);
 const dir = mkdtempSync(join(tmpdir(), "docketd-test-"));
 let child, client;
-const proxy = httpServer((req, res) => {
-  assert.equal(req.headers.authorization, undefined);
-  const upstream = request(
-    url,
-    {
-      method: req.method,
-      headers: { ...req.headers, host: "localhost:" + proxy.address().port },
-    },
-    (reply) => {
-      res.writeHead(reply.statusCode, reply.headers);
-      reply.pipe(res);
-    },
-  );
-  upstream.on("error", () => res.destroy());
-  res.on("close", () => upstream.destroy());
-  req.pipe(upstream);
-});
 const mac = process.platform === "darwin";
 if (mac) mkdirSync(join(dir, "Library"));
 async function dockPolicy(expected) {
@@ -80,26 +77,30 @@ async function measure(phase) {
   console.log(phase);
   assert.equal((await once(probe, "exit"))[0], 0);
 }
-function launch() {
-  child = spawn(
-    process.argv[2] || "src-tauri/target/debug/docketd",
-    ["--hidden"],
-    {
-      env: {
-        ...process.env,
-        ...(mac ? { HOME: dir } : {}),
-        DOCKETD_TEST_DIR: dir,
-      },
-      stdio: ["pipe", "inherit", "inherit"],
+async function launch() {
+  child = spawn("src-tauri/target/debug/docketd", ["--hidden"], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      USERPROFILE: dir,
+      APPDATA: join(dir, "Roaming"),
+      LOCALAPPDATA: join(dir, "Local"),
+      XDG_DATA_HOME: join(dir, "data"),
+      XDG_CONFIG_HOME: join(dir, "config"),
+      XDG_CACHE_HOME: join(dir, "cache"),
+      DOCKETD_TEST_PORT: String(port),
+      DOCKETD_TEST_DIR: dir,
     },
-  );
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+  await once(child, "spawn");
 }
 async function collision() {
   const listener = createServer((s) => s.destroy());
-  listener.listen(47831, "127.0.0.1");
+  listener.listen(port, "127.0.0.1");
   await once(listener, "listening");
   try {
-    launch();
+    await launch();
     const timer = setTimeout(() => child.kill(), 15000);
     const interval = setInterval(() => child.stdin.write("offline\n"), 500);
     const [code] = await once(child, "exit");
@@ -113,15 +114,19 @@ async function collision() {
   }
 }
 async function start(endpoint = url) {
-  assert.equal(await fetch(url).catch(() => null), null, "Port in use");
-  launch();
+  await launch();
   for (let i = 0; i < 150; i++) {
     await sleep(100);
-    if (child.exitCode !== null) throw Error("App exited");
-    const ready = join(dir, "ready");
-    if (existsSync(ready) && readFileSync(ready, "utf8") === String(child.pid))
-      break;
-    if (i === 149) assert.fail("Webview did not initialize search");
+    if (child.exitCode !== null || child.signalCode !== null)
+      throw Error("App exited");
+    const ownsMarker = (name) => {
+      const path = join(dir, name);
+      return (
+        existsSync(path) && readFileSync(path, "utf8") === String(child.pid)
+      );
+    };
+    if (ownsMarker("ready") && ownsMarker("listening")) break;
+    if (i === 149) assert.fail("Webview or test MCP listener did not start");
   }
   assert.equal(existsSync(join(dir, "token")), false);
   if (endpoint !== url) await measure("No client");
@@ -130,12 +135,11 @@ async function start(endpoint = url) {
       .status,
     403,
   );
-  client = new Client({ name: "docketd-smoke", version: "1" });
-  await client.connect(new StreamableHTTPClientTransport(endpoint));
+  client = await connect(endpoint);
 }
 async function stop() {
   await client?.close();
-  if (child && child.exitCode === null) {
+  if (child?.pid && child.exitCode === null && child.signalCode === null) {
     const exit = once(child, "exit");
     const timeout = setTimeout(() => child.kill(), 5000);
     child.stdin.end("quit\n");
@@ -145,12 +149,6 @@ async function stop() {
   }
   child = null;
   client = null;
-  assert.equal(await fetch(url).catch(() => null), null);
-}
-async function call(name, args, fail = false) {
-  const r = await client.callTool({ name, arguments: args });
-  assert.equal(!!r.isError, fail, JSON.stringify(r.content));
-  return r.structuredContent;
 }
 try {
   proxy.listen(0, "127.0.0.1");
@@ -159,123 +157,16 @@ try {
   await start(proxyUrl);
   await measure("Connected");
   await dockPolicy(1);
-  const tools = (await client.listTools()).tools;
-  assert.equal(tools.length, 9);
-  assert.deepEqual((await call("list_projects", {})).items, []);
-  assert.ok(
-    tools
-      .find((t) => t.name === "create_ticket")
-      .inputSchema.required.includes("project"),
-  );
-  const project = { name: "Exports", prefix: "EXP" };
-  await call("create_project", { ...project, prefix: "EXP-1" }, true);
-  assert.deepEqual(await call("create_project", project), project);
-  await call("create_project", { name: "Collision", prefix: "EXP" }, true);
-  assert.deepEqual((await call("list_projects", {})).items, [
-    { name: "Exports", prefix: "EXP" },
-  ]);
-  console.log("Empty startup and explicit project creation passed");
-  const create = {
-    title: "Export retry",
-    target_version: "1.0.0-rc.1",
-    labels: ["release"],
-    project: "EXP",
-    description: "Draft",
-    request_id: "create",
-  };
-  const { id } = await call("create_ticket", create);
-  assert.equal(id, "EXP-1");
-  assert.equal((await call("create_ticket", create)).id, id);
-  const note = {
-    id,
-    kind: "research",
-    text: "Retry evidence: circuitbreaker",
-    urls: ["https://example.org/source"],
-    request_id: "research",
-  };
-  await call("add_note", note);
-  if (process.env.TEST_CODEX)
-    await (await import("./codex.mjs")).codexSearch(dir, proxyUrl, id);
-  assert.equal(
-    (await call("search_tickets", { query: "circuitbreaker" })).items[0].id,
-    id,
-  );
-  assert.equal(
-    (
-      await call(
-        "update_ticket",
-        { id, expected_revision: 1, status: "Done" },
-        true,
-      )
-    ).current_revision,
-    2,
-  );
-  const markdown = [
-    "## Revised",
-    "",
-    "**Important**",
-    "",
-    "- [x] Tested",
-    "",
-    "```js",
-    "a < b",
-    "```",
-    "",
-    "[source](https://example.org/spec)",
-    "[local](file:///tmp/file)",
-    "[unsafe](javascript:alert(1))",
-    "![diagram](https://example.org/image)",
-    '<img src="x" onerror="alert(1)">',
-  ].join("\n");
-  await call("update_ticket", {
-    id,
-    description: markdown,
-    status: "In review",
-    expected_revision: 2,
+  await seed(client, "Exports", async (id) => {
+    if (process.env.TEST_CODEX)
+      await (await import("./codex.mjs")).codexSearch(dir, proxyUrl, id);
   });
   child.stdin.write("appearance\n");
   await sleep(700);
   await stop();
   await start();
-  assert.equal((await call("add_note", note)).revision, 2);
-  const commit = {
-    hash: "abcdef1",
-    repository: "team/export",
-    branch: "fix/retry",
-  };
-  await call("update_ticket", {
-    id,
-    expected_revision: 3,
-    status: "Done",
-    commit,
-  });
-  const d = await call("get_ticket", { id });
-  assert.equal(d.ticket.description, markdown);
-  assert.deepEqual(d.closing_commit, commit);
-  assert.deepEqual(d.notes[0].commit, commit);
-  assert.deepEqual(d.notes[2].urls, note.urls);
-  assert.equal(d.notes[2].kind, "research");
-  await call("update_ticket", {
-    id,
-    expected_revision: 4,
-    status: "In review",
-  });
-  await call("create_ticket", {
-    project: "EXP",
-    title: "Alpha",
-    priority: "Urgent",
-  });
-  const partial = await call("search_tickets", {
-    query: "breaker",
-    note_kind: "research",
-    has_links: true,
-    has_commit: true,
-    sort: "priority",
-  });
-  assert.deepEqual(
-    partial.items.map((h) => h.id),
-    [id],
-  );
+  const { id } = await afterRestart(client, "Exports");
+  const call = toolsFor(client);
   child.stdin.write("review\n");
   let reviewed;
   for (let i = 0; i < 80; i++) {
@@ -322,6 +213,9 @@ try {
   );
 } finally {
   proxy.close();
-  await stop();
-  rmSync(dir, { recursive: true, force: true });
+  try {
+    await stop();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

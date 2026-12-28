@@ -20,10 +20,12 @@ Use Node 20+ with npm, Rust 1.101.0 and the native Tauri build prerequisites. On
 
 ```sh
 npm ci
-npm run dev
+cargo check --locked -p docketd
 ```
 
-For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` and open `src-tauri/target/release/bundle/macos/docketd.app`. Pass `--hidden` to the executable to start in the background. The first launch starts with no projects. Every ticket requires an explicit project. Select **+ New project** between **Settings** and **New ticket** or in the new ticket form. Each project has a permanent prefix and its own ticket counter.
+See [workspace architecture and build commands](docs/architecture.md). Only launch development builds in a disposable environment.
+
+For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` to create `src-tauri/target/release/bundle/macos/docketd.app`. Pass `--hidden` to the executable to start in the background. The first launch starts with no projects. Every ticket requires an explicit project. Select **+ New project** between **Settings** and **New ticket** or in the new ticket form. Each project has a permanent prefix and its own ticket counter.
 
 ## Appearance and search
 
@@ -93,6 +95,8 @@ Reading API-2 now shows `required_by` and APP-1 in `get_ticket.links`. Use the l
 
 ### MCP search options
 
+Pass `dql` to `search_tickets` to combine an advanced expression with ordinary filters. A DQL ORDER BY takes precedence over sort. Use `validate_query` with the same `dql` to check syntax without searching. See [DQL examples](docs/dql.md).
+
 - `query`, `match_any` (default false), `project` prefix, `target_version`, `status`, `open_only` (exclude Done), `priority` and `label`.
 - `note_kind` (work, research, review, status or link), `author` (human or agent) and `has_links` (source URLs) require a single matching activity record. Use `note_kind: "link"` for link and unlink history. `has_commit` independently checks for a closing commit, including past closures.
 - `updated_from` and `updated_to` accept inclusive UTC dates in YYYY-MM-DD format.
@@ -128,27 +132,22 @@ The pinned nookdb-core 1.1.0 source exposes transactions but lacks a ranked full
 | Linux | `$XDG_DATA_HOME/dev.docketd.desktop` or `~/.local/share/dev.docketd.desktop` |
 | Windows | `%LOCALAPPDATA%\dev.docketd.desktop` |
 
-**Export JSON** writes a new file with version 4 (restore also accepts versions 1–3), projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
+**Export JSON** writes a new file with version 5 (restore also accepts versions 1–4), project counters, projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. See [migration and recovery instructions](docs/recovery.md). **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
 
 ## Verification and release
 
-`npm test` builds TypeScript and runs Rust tests. For the desktop workflow, quit other instances and run
+After `npm ci`, run `npm test` with Docker Compose available. This builds the frontend, runs the headless Rust tests, and exercises MCP from a separate container against a disposable server. `npm run smoke` runs the same suite. You can leave your installed app running.
 
-```sh
-npm run tauri build -- --debug --no-bundle --ci
-npm run smoke
-```
-
-The smoke test uses a temporary database and the official MCP client. Set `TEST_CODEX=1` to exercise Codex app-server registration and search with an ephemeral Codex home. Use a debug binary only. Test hooks are excluded from release builds. On macOS compile `cc tests/idle.c -o /tmp/docket-idle` and set `IDLE_PROBE=/tmp/docket-idle` for ten-second main-process samples before and after connection.
+Use a disposable GUI VM for desktop and installer checks. See [Testing](docs/testing.md) for isolation, concurrent runs, cleanup and the guarded native smoke command.
 
 ### Local Mac releases
 
 GitHub Actions is disabled. Commits and tags do not start builds. Run these commands on the Apple Silicon build machine after installing dependencies and committing the version bump.
 
-- `npm run release:mac` runs the frontend and Rust tests, builds the personal DMG locally and verifies it. No upload occurs.
+- `npm run release:mac` runs the Docker suite, builds the personal DMG locally and verifies it. No upload occurs.
 - `npm run release:mac -- --draft` runs the same checks and build, then uploads the DMG to a draft GitHub Release for the current commit. Push the commit to main first. Only the maintainer needs the GitHub CLI for this step. Use one release tag (for example, `v0.1.1`) for all platforms. The script derives it from the app version and refuses to reuse an existing tag. Build each available platform from the same commit and attach the platform-specific packages to that draft.
 
-The current script produces ad hoc signed personal builds. Keep them private. Public distribution and signed updater artifacts are planned in [PLAN.md](PLAN.md). Before publishing, test the exact draft assets, review the release notes and publish manually from GitHub Releases. Build Windows and Linux packages locally on their respective platforms.
+The current script produces ad hoc signed personal builds. Keep them private. Public distribution and signed updater artifacts are planned in [PLAN.md](PLAN.md). Before publishing, test the exact draft assets in disposable VMs, review the release notes and publish manually from GitHub Releases. Build Windows and Linux packages locally on their respective platforms.
 
 - Check macOS Apple Silicon signature, notarization, DMG install and menu bar. Check per-user NSIS installation and WebView2 on clean Windows 11 x64. Test both .deb and AppImage on Ubuntu 22.04 x64, including a desktop with no tray extension.
 - Launch, hide, create via MCP, add research and open evidence, request review, approve, quit and verify port release. Relaunch and search closed work. Verify the launcher restores the window and a port collision is visible.
