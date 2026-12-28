@@ -4,19 +4,13 @@ Local desktop tickets shared with coding agents. Closing the window leaves the a
 
 ## Install and update on this Mac
 
-The [private Apple Silicon releases](https://github.com/jtw-code/docketd/releases) contain ad hoc signed disk images for personal use. These builds have no Developer ID signature or Apple notarization. For the initial local install use the locally built DMG or run `npm run package:mac` after installing dependencies. Open the image, drag docketd into Applications and eject the volume.
+Updates are manual. The desktop app does not contact GitHub or read credentials to check for or install updates. Use a trusted local Apple Silicon disk image. These personal builds are ad hoc signed and lack Developer ID signing and notarization.
 
-Under **Connections & data → Check for updates**, docketd uses Homebrew's `/opt/homebrew/bin/gh` and the existing GitHub login to find the highest stable `mac-vX.Y.Z` release with a matching arm64 DMG. There is no polling. **Open installer** downloads the image to the app cache and compares the SHA-256 digest with GitHub's release metadata before opening it. Quit docketd and drag the updated app into Applications, choose Replace, then launch it again. Tickets, projects and the MCP token remain in the local data directory. Export a backup before major upgrades.
+1. Check the installed version under **Connections & data**. Export a backup before major upgrades.
+2. Quit docketd completely. Closing its window leaves the service running.
+3. Open the new DMG, drag docketd into Applications, choose Replace, eject the volume and relaunch. Tickets, projects and the MCP token remain in the local data directory.
 
-To ship a personal update, bump the version in package.json, package-lock.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock and src-tauri/tauri.conf.json together. Test, commit, push and build from the clean checkout. Publish a fresh tag for every build.
-
-```sh
-npm run package:mac
-version=$(node -p "require('./package.json').version")
-gh release create "mac-v$version" "src-tauri/target/release/bundle/dmg/docketd-$version-arm64.dmg" --target "$(git rev-parse HEAD)" --title "docketd $version for Apple Silicon" --generate-notes
-```
-
-Personal Mac tags are separate from the signed cross-platform `v*` workflow.
+To build an installer from a local checkout with dependencies installed, run `npm run package:mac`. The DMG is written to `src-tauri/target/release/bundle/dmg/`. Keep package.json, both lockfiles, Cargo.toml and tauri.conf.json versions in sync when preparing a new build.
 
 ## Run
 

@@ -437,47 +437,14 @@ async function connection() {
     reviews: number;
   }>("connection");
   reviewCount(c.reviews);
+  const info = el("updates");
+  info.replaceChildren(node("h3", "docketd " + c.version));
   if (c.mac) {
-    const status = node(
-      "p",
-      "Uses your GitHub CLI login to check private Mac releases.",
-    );
-    const check = action("Check for updates", async () => {
-      status.textContent = "Checking GitHub…";
-      download.hidden = true;
-      try {
-        const result = await invoke<string>("mac_update", { download: false });
-        status.textContent =
-          result === "Current"
-            ? "You’re up to date."
-            : "Version " + result + " available.";
-        download.hidden = result === "Current";
-      } catch (error) {
-        status.textContent = String(error);
-      }
-    });
-    const download = action(
-      "Open installer",
-      async () => {
-        status.textContent = "Downloading and verifying…";
-        try {
-          const result = await invoke<string>("mac_update", { download: true });
-          status.textContent =
-            result === "Current"
-              ? "You’re up to date."
-              : "Quit docketd, then drag the new app into Applications and choose Replace.";
-        } catch (error) {
-          status.textContent = String(error);
-        }
-      },
-      "primary",
-    );
-    download.hidden = true;
-    el("updates").replaceChildren(
-      node("h3", "docketd " + c.version),
-      status,
-      check,
-      download,
+    info.append(
+      node(
+        "p",
+        "To update, quit docketd and drag the new app from a trusted DMG into Applications. Choose Replace. Your tickets stay on this Mac.",
+      ),
     );
   }
   el("settings").textContent = c.running

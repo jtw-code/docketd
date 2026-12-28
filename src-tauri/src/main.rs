@@ -4,8 +4,6 @@ mod model;
 mod storage;
 #[cfg(test)]
 mod tests;
-#[cfg(target_os = "macos")]
-mod updates;
 use std::{fs, io::Write, sync::Arc};
 use storage::Store;
 use tauri::{
@@ -82,30 +80,13 @@ fn reveal(endpoint: State<Endpoint>) -> String {
 fn quit_app(app: AppHandle) {
     app.exit(0)
 }
-#[tauri::command]
-async fn mac_update(app: AppHandle, download: bool) -> Result<String, String> {
-    #[cfg(target_os = "macos")]
-    {
-        let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
-        tauri::async_runtime::spawn_blocking(move || updates::check(download, &cache))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, download);
-        Err("Personal updates require macOS.".into())
-    }
-}
-
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            ticket, archive, open_link, connection, reveal, quit_app, mac_update
+            ticket, archive, open_link, connection, reveal, quit_app
         ])
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
