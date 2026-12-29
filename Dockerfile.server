@@ -11,8 +11,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 
 FROM debian:stable-slim
 ARG VERSION
+ARG REVISION
 LABEL org.opencontainers.image.title="docketd-server" \
-      org.opencontainers.image.version="${VERSION}"
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
 RUN mkdir -p /etc/docketd /var/lib/docketd && chown 10001:10001 /var/lib/docketd
 COPY --from=builder /source/target/release/docketd-server /usr/local/bin/docketd-server
 USER 10001:10001
