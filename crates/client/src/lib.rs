@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::{fmt, sync::Arc};
 
 pub use events::Events;
-pub use remote::validate_endpoint;
+pub use remote::{oidc::BrowserSignIn, validate_endpoint};
 pub use workspaces::{ProjectRef, TicketRef, Workspaces};
 
 pub type Result<T> = std::result::Result<T, Error>;

@@ -6,17 +6,20 @@ use docketd_core::{
     model::{Actor, Identity, SaveIdentity},
     required, Caller,
 };
-use docketd_storage::auth::{Access, AuthStore, Manage, Role};
+use docketd_storage::auth::{Access, AuthStore, Forbidden, Manage, OidcLogin, Role};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
+#[path = "oidc.rs"]
+mod oidc;
+
 const SESSION_SECONDS: i64 = 3600;
 const MAX_TOKEN_SECONDS: i64 = 365 * 24 * 3600;
 const INVALID: &str = "Invalid or expired credential";
-const COLUMNS:&str = "SELECT id,principal_id,name,projects,writable,issued_at,expires_at,last_used_at,revoked_at,parent_id FROM auth_credentials";
+const COLUMNS:&str = "SELECT id,principal_id,name,projects,writable,issued_at,expires_at,last_used_at,revoked_at,parent_id,oidc FROM auth_credentials";
 
 #[derive(Serialize)]
 struct Credential {
@@ -119,7 +122,9 @@ fn metadata(r: &Row) -> rusqlite::Result<Credential> {
         expires_at: r.get(6)?,
         last_used_at: r.get(7)?,
         revoked_at: r.get(8)?,
-        kind: if parent_id.is_some() {
+        kind: if r.get::<_, bool>(10)? {
+            "oidc"
+        } else if parent_id.is_some() {
             "session"
         } else {
             "token"
@@ -149,6 +154,14 @@ fn validate_scope(db: &Connection, projects: &mut Option<Vec<String>>) -> Result
     Ok(())
 }
 
+fn role_name(role: Role) -> &'static str {
+    match role {
+        Role::Admin => "admin",
+        Role::Member => "member",
+        Role::Viewer => "viewer",
+    }
+}
+
 fn set_grant(db: &Connection, mut g: Grant) -> Result<Grant> {
     let user = identities::get(db, &g.user_id)?;
     ensure!(
@@ -156,11 +169,7 @@ fn set_grant(db: &Connection, mut g: Grant) -> Result<Grant> {
         "Only registered people can hold grants"
     );
     validate_scope(db, &mut g.projects)?;
-    let role = match g.role {
-        Role::Admin => "admin",
-        Role::Member => "member",
-        Role::Viewer => "viewer",
-    };
+    let role = role_name(g.role);
     db.execute("INSERT INTO auth_grants(user_id,role,projects,create_projects) VALUES(?,?,?,?)
        ON CONFLICT(user_id) DO UPDATE SET role=excluded.role,projects=excluded.projects,create_projects=excluded.create_projects",
        params![g.user_id,role,g.projects.as_ref().map(serde_json::to_string).transpose()?,g.create_projects])?;
@@ -189,6 +198,7 @@ fn effective(db: &Connection, c: &Credential) -> Result<Access> {
     let agent = principal.owner_id.is_some();
     let owner_id = principal.owner_id.unwrap_or_else(|| principal.id.clone());
     let g = grant_for(db, &owner_id)?;
+    let expires_at = oidc::check(db, c, &g, agent, time)?;
     let projects = match (g.projects, &c.projects) {
         (Some(mut allowed), Some(requested)) => {
             allowed.retain(|p| requested.binary_search(p).is_ok());
@@ -217,7 +227,7 @@ fn effective(db: &Connection, c: &Credential) -> Result<Access> {
         create_projects: write && !agent && projects.is_none() && g.create_projects,
         projects,
         credential_id: Some(c.id.clone()),
-        expires_at: c.expires_at,
+        expires_at,
     })
 }
 
@@ -238,6 +248,17 @@ pub(super) fn recheck(db: &Connection, access: &Access) -> Result<()> {
             && access.expires_at == current.expires_at,
         "Permissions changed. Authenticate again."
     );
+    Ok(())
+}
+
+pub(super) fn identity_edit(db: &Connection, access: &Access, input: &SaveIdentity) -> Result<()> {
+    if oidc::bound(db, &access.actor.owner_id)? {
+        // An SSO administrator must never deactivate or change a recovery
+        // principal, even when local logins have been temporarily disabled.
+        if let Some(id) = input.id.as_deref().or(input.owner_id.as_deref()) {
+            oidc::check_target(db, id)?;
+        }
+    }
     Ok(())
 }
 
@@ -291,6 +312,7 @@ struct Issue<'a> {
     write: bool,
     expires_at: Option<i64>,
     parent_id: Option<&'a str>,
+    oidc: bool,
 }
 
 fn insert(db: &Connection, mut request: Issue<'_>, secret: &str) -> Result<Credential> {
@@ -307,10 +329,10 @@ fn insert(db: &Connection, mut request: Issue<'_>, secret: &str) -> Result<Crede
     grant_for(db, actor.owner_id.as_deref().unwrap_or(&actor.id))?;
     validate_scope(db, &mut request.projects)?;
     let id = random_hex::<16>()?;
-    db.execute("INSERT INTO auth_credentials(id,principal_id,name,digest,projects,writable,expires_at,parent_id)
-        VALUES(?,?,?,?,?,?,?,?)",params![
+    db.execute("INSERT INTO auth_credentials(id,principal_id,name,digest,projects,writable,expires_at,parent_id,oidc)
+        VALUES(?,?,?,?,?,?,?,?,?)",params![
             id,actor.id,name,digest(secret)?,request.projects.as_ref().map(serde_json::to_string).transpose()?,
-            request.write,request.expires_at,request.parent_id])?;
+            request.write,request.expires_at,request.parent_id,request.oidc])?;
     credential(db, &id)
 }
 
@@ -332,8 +354,9 @@ fn revoke(db: &Connection, id: &str) -> Result<Value> {
 }
 
 fn session(db: &Connection, parent: &Credential) -> Result<Value> {
-    ensure!(parent.parent_id.is_none(), "A session requires a token");
+    ensure!(parent.kind == "token", "A session requires a token");
     let deadline = now(db)? + SESSION_SECONDS;
+    let expires_at = effective(db, parent)?.expires_at;
     issue(
         db,
         Issue {
@@ -341,8 +364,9 @@ fn session(db: &Connection, parent: &Credential) -> Result<Value> {
             name: &parent.name,
             projects: parent.projects.clone(),
             write: parent.write,
-            expires_at: Some(parent.expires_at.map_or(deadline, |t| t.min(deadline))),
+            expires_at: Some(expires_at.map_or(deadline, |t| t.min(deadline))),
             parent_id: Some(&parent.id),
+            oidc: false,
         },
     )
 }
@@ -360,7 +384,7 @@ fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) ->
             return session(db, &parent);
         }
         Manage::SignOut => {
-            ensure!(current.parent_id.is_some(), "Expected a session");
+            ensure!(current.kind != "token", "Expected a session");
             return revoke(db, &current.id);
         }
         _ => ensure!(access.admin(), docketd_storage::auth::Forbidden),
@@ -383,15 +407,18 @@ fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) ->
             role,
             projects,
             create_projects,
-        } => json!(set_grant(
-            db,
-            Grant {
-                user_id,
-                role,
-                projects,
-                create_projects
-            }
-        )?),
+        } => {
+            oidc::grant_allowed(db, current, &user_id, role)?;
+            json!(set_grant(
+                db,
+                Grant {
+                    user_id,
+                    role,
+                    projects,
+                    create_projects
+                }
+            )?)
+        }
         Manage::Issue {
             principal_id,
             name,
@@ -399,6 +426,7 @@ fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) ->
             write,
             expires_at,
         } => {
+            oidc::issue_allowed(db, current, &principal_id)?;
             let time = now(db)?;
             ensure!(
                 expires_at > time && expires_at <= time + MAX_TOKEN_SECONDS,
@@ -413,15 +441,14 @@ fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) ->
                     write,
                     expires_at: Some(expires_at),
                     parent_id: None,
+                    oidc: false,
                 },
             )?
         }
         Manage::Rotate { id } => {
             let original = credential(db, &id)?;
-            ensure!(
-                original.parent_id.is_none(),
-                "Rotate a token, not a session"
-            );
+            ensure!(original.kind == "token", "Rotate a token, not a session");
+            oidc::issue_allowed(db, current, &original.principal_id)?;
             effective(db, &original)?;
             // A new public ID also invalidates in-flight requests for the old ID.
             revoke(db, &id)?;
@@ -434,10 +461,16 @@ fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) ->
                     write: original.write,
                     expires_at: original.expires_at,
                     parent_id: None,
+                    oidc: false,
                 },
             )?
         }
-        Manage::Revoke { id } => revoke(db, &id)?,
+        Manage::Revoke { id } => {
+            if current.kind == "oidc" {
+                oidc::check_target(db, &credential(db, &id)?.principal_id)?;
+            }
+            revoke(db, &id)?
+        }
         _ => bail!("Invalid management action"),
     };
     ensure!(
@@ -467,6 +500,12 @@ impl SqliteStore {
 }
 
 impl AuthStore for SqliteStore {
+    fn configure_oidc(&self, issuer: Option<&str>, enforced: bool) -> Result<()> {
+        self.auth_transaction(|db| oidc::configure(db, issuer, enforced))
+    }
+    fn oidc_login(&self, login: OidcLogin, request_id: Option<u128>) -> Result<Value> {
+        self.auth_transaction(|db| oidc::login(db, login, request_id))?
+    }
     fn revalidate(&self, access: &Access) -> Result<()> {
         let conn = self.connection()?;
         if access.credential_id.is_none() {
@@ -510,6 +549,7 @@ impl AuthStore for SqliteStore {
                     write: true,
                     expires_at: None,
                     parent_id: None,
+                    oidc: false,
                 },
                 secret,
             )?;
@@ -578,6 +618,8 @@ mod tests {
     use super::*;
     use docketd_storage::ArchiveStore;
     use std::path::Path;
+
+    include!("oidc_tests.rs");
 
     const BOOTSTRAP: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

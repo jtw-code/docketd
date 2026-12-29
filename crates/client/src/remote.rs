@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{io::Write, net::IpAddr, time::Duration};
 
+pub(crate) mod oidc;
+
 const CONNECT: Duration = Duration::from_secs(5);
 const REQUEST: Duration = Duration::from_secs(20);
 const MAX_REQUEST: usize = 2 * 1024 * 1024;
@@ -88,8 +90,8 @@ struct Transport {
     authorization: Option<HeaderValue>,
 }
 
-impl Remote {
-    pub async fn connect(base: &str, token: Option<&str>) -> Result<Self> {
+impl Transport {
+    fn new(base: &str, token: Option<&str>) -> Result<Self> {
         let endpoint = validate_endpoint(base)?;
         let authorization = token
             .map(|secret| {
@@ -121,11 +123,17 @@ impl Remote {
             .read_timeout(Duration::from_secs(45))
             .build()
             .map_err(transport_error)?;
-        let transport = Transport {
+        Ok(Self {
             endpoint,
             http,
             authorization,
-        };
+        })
+    }
+}
+
+impl Remote {
+    pub async fn connect(base: &str, token: Option<&str>) -> Result<Self> {
+        let transport = Transport::new(base, token)?;
         let response = transport
             .json("capabilities", None)
             .await
@@ -253,8 +261,11 @@ impl Transport {
     }
 
     async fn json(&self, route: &str, body: Option<Vec<u8>>) -> Result<Value> {
-        let mut response = self
-            .request(route, body)
+        self.send_json(self.request(route, body)).await
+    }
+
+    async fn send_json(&self, request: RequestBuilder) -> Result<Value> {
+        let mut response = request
             .header(ACCEPT, "application/json")
             .timeout(REQUEST)
             .send()

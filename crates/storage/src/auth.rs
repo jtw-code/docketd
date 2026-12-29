@@ -96,7 +96,21 @@ pub enum Manage {
     SignOut,
 }
 
+/// Verified claims from the server's OIDC callback only. Never deserialize
+/// this as client input. A missing mapped role is an authenticated denial.
+pub struct OidcLogin {
+    pub issuer: String,
+    pub subject: String,
+    pub name: String,
+    pub role: Option<Role>,
+    pub provision: bool,
+    pub expires_at: i64,
+    pub issued_at: i64,
+}
+
 pub trait AuthStore: Send + Sync {
+    fn configure_oidc(&self, issuer: Option<&str>, enforced: bool) -> Result<()>;
+    fn oidc_login(&self, login: OidcLogin, request_id: Option<u128>) -> Result<Value>;
     fn revalidate(&self, access: &Access) -> Result<()>;
     fn enrolled(&self) -> Result<bool>;
     fn enroll(&self, name: &str, secret: &str) -> Result<()>;

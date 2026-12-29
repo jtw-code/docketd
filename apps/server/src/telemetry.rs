@@ -66,6 +66,11 @@ fn route(path: &str) -> &'static str {
         "/api/v1/capabilities" => "capabilities",
         "/api/v1/operations" => "operations",
         "/api/v1/auth" => "auth",
+        "/api/v1/oidc/start"
+        | "/api/v1/oidc/authorize"
+        | "/api/v1/oidc/callback"
+        | "/api/v1/oidc/finish"
+        | "/api/v1/oidc/cancel" => "oidc",
         "/api/v1/whoami" => "whoami",
         "/api/v1/events" => "events",
         "/mcp" => "mcp",

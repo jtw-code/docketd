@@ -22,6 +22,10 @@ pub struct Pairing {
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     #[serde(default)]
+    pub browser: bool,
+    #[serde(default)]
+    pub signed_out: bool,
+    #[serde(default)]
     pub agents: Vec<Pairing>,
     pub id: String,
     pub name: String,
@@ -120,6 +124,9 @@ impl<V: Vault> Profiles<V> {
     }
     pub fn credential(&self, profile: &Profile) -> Result<String, String> {
         profile.check()?;
+        if profile.signed_out {
+            return Err("Sign in again to reconnect this workspace".into());
+        }
         let raw = self.vault.get(&profile.account())?;
         let stored: Stored =
             serde_json::from_str(&raw).map_err(|_| "Re-enter the workspace credential")?;
@@ -141,6 +148,29 @@ impl<V: Vault> Profiles<V> {
         actor_id: &str,
         token: &str,
     ) -> Result<Profile, String> {
+        self.save_as(previous, name, endpoint, actor_id, token, false)
+    }
+
+    pub fn save_session(
+        &self,
+        previous: Option<&Profile>,
+        name: &str,
+        endpoint: &str,
+        actor_id: &str,
+        token: &str,
+    ) -> Result<Profile, String> {
+        self.save_as(previous, name, endpoint, actor_id, token, true)
+    }
+
+    fn save_as(
+        &self,
+        previous: Option<&Profile>,
+        name: &str,
+        endpoint: &str,
+        actor_id: &str,
+        token: &str,
+        browser: bool,
+    ) -> Result<Profile, String> {
         if token.len() != 64 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
             return Err("Enter a valid workspace credential".into());
         }
@@ -156,6 +186,8 @@ impl<V: Vault> Profiles<V> {
             list.retain(|p| p.id != old.id);
         }
         let p = Profile {
+            browser,
+            signed_out: false,
             agents: previous.map(|p| p.agents.clone()).unwrap_or_default(),
             id: previous
                 .map(|p| p.id.clone())
@@ -194,6 +226,25 @@ impl<V: Vault> Profiles<V> {
             }
         }
         Ok(p)
+    }
+
+    /// Forget a browser credential without orphaning drafts, changing the
+    /// pinned identity or unregistering independent agent connections.
+    pub fn forget_session(&self, previous: &Profile) -> Result<Profile, String> {
+        let mut list = self.list()?;
+        let index = list
+            .iter()
+            .position(|p| p == previous && p.browser && !p.signed_out)
+            .ok_or("Browser session changed. Reload the workspace settings.")?;
+        list[index].slot = Uuid::new_v4().to_string();
+        list[index].signed_out = true;
+        self.persist(&list)?;
+        if let Err(error) = self.vault.remove(&previous.account()) {
+            list[index] = previous.clone();
+            self.persist(&list)?;
+            return Err(error);
+        }
+        Ok(list.swap_remove(index))
     }
     fn agent_slot(p: &Profile, pair: &Pairing) -> String {
         format!("agent.{}.{}.{}", p.id, pair.agent, pair.digest)
@@ -300,6 +351,39 @@ mod tests {
             Ok(())
         }
     }
+    #[test]
+    fn browser_sessions_keep_identity_and_drafts_pinned_after_sign_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("workspaces.json");
+        let profiles = Profiles::new(file.clone(), Fake::default());
+        let user = "a".repeat(32);
+        let secret = "b".repeat(64);
+        let endpoint = "https://one.test";
+        let first = profiles
+            .save_session(None, "First", endpoint, &user, &secret)
+            .unwrap();
+        assert!(first.browser && !first.signed_out);
+        assert!(!fs::read_to_string(&file).unwrap().contains(&secret));
+        let out = profiles.forget_session(&first).unwrap();
+        assert!(out.signed_out && out.browser);
+        assert_ne!(first.slot, out.slot);
+        assert!(profiles.credential(&first).is_err() && profiles.credential(&out).is_err());
+        assert!(profiles.vault.0.lock().unwrap().is_empty());
+        assert!(profiles
+            .save_session(Some(&out), "First", endpoint, &"f".repeat(32), &secret)
+            .is_err());
+        assert!(profiles
+            .save_session(Some(&out), "First", "https://other.test", &user, &secret)
+            .is_err());
+        let next = profiles
+            .save_session(Some(&out), "First", endpoint, &user, &secret)
+            .unwrap();
+        assert_eq!(first.id, next.id);
+        assert!(!next.signed_out);
+        assert!(profiles.forget_session(&first).is_err());
+        assert!(profiles.credential(&next).unwrap() == secret);
+    }
+
     #[test]
     fn agent_slots_are_scoped_separate_and_removable() {
         let dir = tempfile::tempdir().unwrap();

@@ -224,6 +224,7 @@ pub(crate) fn router(
     auth: Arc<dyn AuthStore>,
     shutdown: CancellationToken,
     changes: tokio::sync::broadcast::Sender<docketd_storage::Change>,
+    oidc: Router,
 ) -> Router {
     let events = crate::events::Events {
         service: service.clone(),
@@ -263,5 +264,38 @@ pub(crate) fn router(
             shutdown,
             api.required,
         ))
-        .layer(middleware::from_fn_with_state(api, gate))
+        .layer(middleware::from_fn_with_state(api.clone(), gate))
+        // The browser login routes have a separate, narrowly scoped boundary.
+        // No path-based exceptions in the bearer gate.
+        .merge(oidc.layer(middleware::from_fn_with_state(api, login_gate)))
+}
+
+async fn login_gate(
+    State(api): State<Api>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if !api.required
+        || !accepted(&api, peer, &request)
+        || request.headers().contains_key(header::AUTHORIZATION)
+        || request.headers().contains_key(header::ORIGIN)
+    {
+        return error(StatusCode::FORBIDDEN, "Untrusted sign-in request");
+    }
+    let mut response = next.run(request).await;
+    for (name, value) in [
+        (header::CACHE_CONTROL, "no-store"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        ),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ] {
+        response
+            .headers_mut()
+            .insert(name, header::HeaderValue::from_static(value));
+    }
+    response
 }

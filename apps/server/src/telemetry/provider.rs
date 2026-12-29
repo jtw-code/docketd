@@ -4,7 +4,7 @@ use super::metrics;
 use anyhow::Result;
 use docketd_core::{model::*, Conflict};
 use docketd_storage::{
-    auth::{Access, AuthStore, Manage},
+    auth::{Access, AuthStore, Manage, OidcLogin},
     ArchiveStore, IdentityRepository, Outcome, ProjectRepository, TicketRepository,
     TransactionalWriter, ViewRepository,
 };
@@ -54,6 +54,8 @@ observe!(ArchiveStore {
     restore(archive:Archive)->i64;
 });
 observe!(AuthStore {
+    configure_oidc(issuer:Option<&str>,enforced:bool)->();
+    oidc_login(login:OidcLogin,request_id:Option<u128>)->Value;
     enrolled()->bool;
     enroll(name:&str,secret:&str)->();
     authenticate_request(secret:&str,request_id:Option<u128>)->Access;

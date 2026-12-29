@@ -10,7 +10,7 @@ interface Grant {
 }
 interface Credential {
   id: string;
-  kind: "token" | "session";
+  kind: "token" | "session" | "oidc";
   parent_id: string | null;
   principal_id: string;
   name: string;
@@ -327,7 +327,13 @@ export function openAccess(workspace: string, label: string) {
       node("b", c.name),
       node(
         "span",
-        (c.parent_id ? "Session" : "Token") + " · " + status,
+        (c.kind === "oidc"
+          ? "Browser session"
+          : c.parent_id
+            ? "Session"
+            : "Token") +
+          " · " +
+          status,
         "badge",
       ),
     );
@@ -559,7 +565,7 @@ export function openAccess(workspace: string, label: string) {
     form.append(
       node(
         "p",
-        c.kind === "session"
+        c.kind !== "token"
           ? "This session will immediately stop working."
           : "This token and every session started with it will immediately stop working.",
       ),
@@ -569,7 +575,9 @@ export function openAccess(workspace: string, label: string) {
       form.append(
         node(
           "p",
-          "This workspace uses this credential. You will need to reconnect with a valid token.",
+          c.kind === "oidc"
+            ? "This workspace uses this session. You will need to sign in again."
+            : "This workspace uses this credential. You will need to reconnect with a valid token.",
           "access-danger",
         ),
       );
@@ -580,11 +588,16 @@ export function openAccess(workspace: string, label: string) {
           "The replacement keeps the same limits and expiration. Save the new secret before leaving.",
         ),
       );
-    editor(action + " " + c.kind, form, action, async () => {
-      if (rotate) return reveal("rotate", { id: c.id });
-      await manage("revoke", { id: c.id });
-      if (dialog.open) await load();
-    });
+    editor(
+      action + " " + (c.kind === "oidc" ? "browser session" : c.kind),
+      form,
+      action,
+      async () => {
+        if (rotate) return reveal("rotate", { id: c.id });
+        await manage("revoke", { id: c.id });
+        if (dialog.open) await load();
+      },
+    );
   }
 
   async function reveal(action: "issue" | "rotate", args: object) {

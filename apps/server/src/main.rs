@@ -3,6 +3,7 @@ mod archive;
 mod config;
 mod enroll;
 mod events;
+mod oidc;
 mod telemetry;
 mod tls;
 
@@ -90,6 +91,7 @@ async fn main() -> Result<()> {
         "Cannot start an enrolled workspace without authentication"
     );
     anyhow::ensure!(enrolled || settings.allow_unauthenticated,"Enroll the first administrator or explicitly choose --allow-unauthenticated for an isolated test workspace");
+    let oidc = oidc::router(&settings, provider.clone())?;
     let (changes, _) = tokio::sync::broadcast::channel(256);
     let publish = changes.clone();
     let store = Arc::new(Service::shared(provider.clone(), move |change| {
@@ -97,7 +99,7 @@ async fn main() -> Result<()> {
     }));
     let sessions = CancellationToken::new();
     telemetry::start_management(settings.management_bind, store.clone(), sessions.clone()).await?;
-    let router = api::router(&settings, store, provider, sessions.clone(), changes)
+    let router = api::router(&settings, store, provider, sessions.clone(), changes, oidc)
         .layer(axum::middleware::from_fn(telemetry::http));
     tracing::info!(target:"docketd",event="listening",%address,authenticated=enrolled,tls=tls.is_some());
     if let Some(config) = tls {

@@ -109,6 +109,13 @@ async function fixture(t, override) {
       parent_id: "token-id",
       kind: "session",
     },
+    {
+      ...credential,
+      name: "Browser",
+      id: "browser",
+      kind: "oidc",
+      principal_id: "root",
+    },
     { ...credential, name: "Expired", id: "expired", expires_at: now - 1 },
     { ...credential, name: "Revoked", id: "revoked", revoked_at: now - 1 },
   ];
@@ -234,7 +241,8 @@ test("metadata and effective rights reflect current grants, actor type, expiry a
     /Viewer · All projects · Read only/,
   );
   assert.match(row("Session").textContent, /Parent token · token-id/);
-  for (const name of ["Session", "Revoked", "Expired"])
+  assert.match(row("Browser").textContent, /Browser session · Active/);
+  for (const name of ["Session", "Browser", "Revoked", "Expired"])
     assert.ok(!row(name).textContent.includes("Rotate"));
   assert.ok(!$("button", row("Revoked")));
   assert.ok(!document.body.textContent.includes("one-time-placeholder"));

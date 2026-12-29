@@ -68,7 +68,7 @@ The example's zero expiry deliberately requires replacement. Use `projects: null
 | `start_session` | Exchange a valid token for a session limited to one hour and capped by the parent expiry. |
 | `renew_session`, `sign_out` | Use the current session as the bearer credential. Renewal replaces the session. Sign-out invalidates it. |
 
-Authenticated MCP operates in stateless mode. A proxy must preserve each client's bearer credential or use a distinct upstream registration for each principal. A single shared upstream credential cannot distinguish owners. This build supports manually provisioned bearer credentials. Interactive OAuth discovery and SSO remain separate work. Servers behind proxies never derive the actor from forwarded identity headers. See the [MCP session guidance](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices) and [OWASP guidance on opaque session identifiers](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).
+Authenticated MCP operates in stateless mode. A proxy must preserve each client's bearer credential or use a distinct upstream registration for each principal. A single shared upstream credential cannot distinguish owners. MCP clients use dedicated agent bearer credentials. [Browser sign-in](oidc.md) is available for desktop users. MCP has no interactive OAuth flow. Servers behind proxies never derive the actor from forwarded identity headers. See the [MCP session guidance](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices) and [OWASP guidance on opaque session identifiers](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).
 
 ## Verification
 
@@ -89,3 +89,17 @@ Subsequent `change` events contain a nullable `project` prefix, a `tickets` arra
 Clients check the `dashboards` capability first. `list_dashboards` returns visible layouts, ownership, revision and sharing metadata. `save_dashboard` accepts a name, one or two `columns`, 1–24 ordered `widgets`, and optional `shared_with` human IDs. Supply `id` and `expected_revision` for updates or to `delete_dashboard`. Names and widget titles use 1–100 trimmed UTF-8 bytes.
 
 A widget has a `title`, a `kind` of `count`, `table`, `bar` or `pie` and one of `search` or `view_id`. Charts require `group_by` set to `project`, `status`, `priority` or `assignee`. The viewer resolves each saved view and runs the queries under their own identity. A dashboard grants no additional view or project permissions. A change to a shared view or dashboard sends a metadata-free `resync` to the owner, previous recipients and current recipients so connected clients can reload the permitted definitions.
+
+## Browser sign-in
+
+Only an [OIDC-configured server](oidc.md) exposes these routes. Requests use HTTPS, without a bearer token or an Origin header. They are intended for a native client and top-level browser navigation. Send JSON for finish and cancellation.
+
+| Method and path | Purpose |
+| --- | --- |
+| POST `/api/v1/oidc/start` | Returns a five-minute `flow` and a private `secret`. Keep the secret in native memory. |
+| GET `/api/v1/oidc/authorize?flow=…` | Open in the system browser on the workspace origin. Sets a short-lived Secure, HttpOnly cookie before redirecting to the provider. |
+| GET `/api/v1/oidc/callback` | Provider redirect only. The browser shows a single-use handoff code after verification. |
+| POST `/api/v1/oidc/finish` | Submit `flow`, `secret` and the handoff `code`. Returns a separate docketd session `secret` to use as a bearer credential. Verify `whoami` before saving. |
+| POST `/api/v1/oidc/cancel` | Submit `flow` and `secret` to discard the attempt. Returns 204. |
+
+Use `sign_out` with a browser session to end it. Repeat browser authorization to renew. The normal token rotation and child session APIs cannot extend a browser session.

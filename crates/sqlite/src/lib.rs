@@ -523,6 +523,9 @@ impl TransactionalWriter for SqliteStore {
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         caller.check(&identities::require_active(&tx, &caller.id)?)?;
         auth::recheck(&tx, access)?;
+        if let Operation::SaveIdentity(input) = &op {
+            auth::identity_edit(&tx, access, input)?;
+        }
         if matches!(op, Operation::SaveView(_) | Operation::DeleteView(_)) {
             let visible = match &access.projects {
                 Some(scope) => auth::visible_users(&tx, scope, &caller.owner_id)?,

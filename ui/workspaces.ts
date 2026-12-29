@@ -3,8 +3,11 @@ import { openUnified, unifiedConnectionChanged } from "./unified.js";
 import { pairAgent } from "./pairing.js";
 import { openAccess } from "./access.js";
 import { confirmDraft } from "./draft-ui.js";
+import { browserLogin } from "./oidc.js";
 
 type Profile = {
+  browser?: boolean;
+  signed_out?: boolean;
   agents?: string[];
   id: string;
   name: string;
@@ -13,6 +16,7 @@ type Profile = {
   slot: string;
 };
 type Access = {
+  expires_at?: number | null;
   actor: { id: string; origin: string };
   role: string;
   write: boolean;
@@ -46,6 +50,7 @@ const select = byId("workspace") as HTMLSelectElement;
 const form = byId("workspaceForm") as HTMLFormElement;
 const dialog = byId("workspaceDialog") as HTMLDialogElement;
 const error = byId("workspaceMessage");
+const login = browserLogin(form, error);
 const local = "local";
 const connections = new Map<string, State>();
 const profiles = new Map<string, Profile>();
@@ -133,8 +138,14 @@ function render() {
   rows.replaceChildren();
   for (const p of profiles.values()) {
     const s = connections.get(p.id);
-    const status = s?.status ?? "Not connected";
-    select.add(new Option(p.name + (s?.offline ? " · Offline" : ""), p.id));
+    const status = p.signed_out ? "Signed out" : (s?.status ?? "Not connected");
+    select.add(
+      new Option(
+        p.name +
+          (p.signed_out ? " · Signed out" : s?.offline ? " · Offline" : ""),
+        p.id,
+      ),
+    );
     const row = document.createElement("div");
     row.className = "workspace-entry";
     const info = document.createElement("div");
@@ -144,16 +155,27 @@ function render() {
     text.textContent = p.endpoint + " · " + status;
     const identity = document.createElement("small");
     identity.textContent =
-      "User " + p.actor_id + (s?.access ? " · " + accessLabel(s.access) : "");
+      "User " +
+      p.actor_id +
+      (s?.access ? " · " + accessLabel(s.access) : "") +
+      (p.browser && s?.access?.expires_at
+        ? " · Session expires " +
+          new Date(s.access.expires_at * 1000).toLocaleString()
+        : "");
     info.append(name, text, identity);
     const actions = document.createElement("div");
+    if (!p.signed_out)
+      actions.append(
+        button(p.id === active ? "Reconnect" : "Switch", () =>
+          change(p.id, true),
+        ),
+      );
     actions.append(
-      button(p.id === active ? "Reconnect" : "Switch", () =>
-        change(p.id, true),
-      ),
-      button("Edit", () => editor(p)),
-      button("Remove", () => remove(p)),
+      button(p.browser ? "Sign in again" : "Edit", () => editor(p)),
     );
+    if (p.browser && !p.signed_out)
+      actions.append(button("Sign out", () => signOut(p)));
+    actions.append(button("Remove", () => remove(p)));
     row.append(info, actions);
     rows.append(row);
   }
@@ -167,6 +189,9 @@ function render() {
         : (state?.status ?? "Connecting…");
   byId("workspaceBar").classList.toggle("stale", !!state?.offline);
   byId("retryWorkspace").hidden = !state?.offline;
+  byId("retryWorkspace").textContent = needsSignIn()
+    ? "Sign in again"
+    : "Reconnect";
   byId("pairAgent").hidden = active === local;
   byId("access").hidden =
     active === local || state?.access?.role !== "admin" || !!state.offline;
@@ -189,6 +214,17 @@ function render() {
     });
 }
 
+function needsSignIn() {
+  const state = connections.get(active);
+  const expiry = state?.access?.expires_at;
+  return (
+    profiles.get(active)?.browser &&
+    state?.offline &&
+    ((expiry && expiry * 1000 <= Date.now()) ||
+      /expired|credential/i.test(state.status))
+  );
+}
+
 function editor(p?: Profile) {
   selected = p;
   form.reset();
@@ -196,13 +232,16 @@ function editor(p?: Profile) {
   input("workspaceName").value = p?.name ?? "";
   input("workspaceEndpoint").value = p?.endpoint ?? "";
   input("workspaceEndpoint").readOnly = !!p;
-  input("workspaceToken").required = !p;
-  input("workspaceToken").placeholder = p
-    ? "Leave blank to keep the current credential"
-    : "Personal credential";
+  input("workspaceToken").placeholder =
+    p && !p.signed_out
+      ? "Leave blank to keep the current credential"
+      : "Personal credential";
   byId("workspaceHeading").textContent = p
-    ? "Edit workspace"
+    ? p.browser
+      ? "Sign in again"
+      : "Edit workspace"
     : "Add remote workspace";
+  login.open(p);
   dialog.showModal();
 }
 
@@ -220,17 +259,23 @@ async function configure(mode: "test" | "save") {
   const id = selected?.id;
   settingsBusy = true;
   error.textContent = "Checking connection…";
-  form
-    .querySelectorAll("button,input")
+  dialog
+    .querySelectorAll("button,input,select")
     .forEach((b) => b.setAttribute("disabled", ""));
   try {
-    const result = await invoke<Connected>("workspace_open", {
-      mode,
-      workspace: id,
-      name: input("workspaceName").value.trim(),
-      endpoint: input("workspaceEndpoint").value.trim(),
-      token: input("workspaceToken").value.trim(),
-    });
+    if (login.browser() && !login.waiting()) {
+      await login.start(id);
+      return;
+    }
+    const result = login.browser()
+      ? await login.finish<Connected>()
+      : await invoke<Connected>("workspace_open", {
+          mode,
+          workspace: id,
+          name: input("workspaceName").value.trim(),
+          endpoint: input("workspaceEndpoint").value.trim(),
+          token: input("workspaceToken").value.trim(),
+        });
     if (mode === "test") {
       error.textContent =
         "Connected · docketd " +
@@ -250,9 +295,56 @@ async function configure(mode: "test" | "save") {
     else hooks.notify(String(e));
   } finally {
     settingsBusy = false;
-    form
-      .querySelectorAll("button,input")
+    dialog
+      .querySelectorAll("button,input,select")
       .forEach((b) => b.removeAttribute("disabled"));
+    login.render();
+    login.focus();
+  }
+}
+
+async function signOut(p: Profile) {
+  if (settingsBusy || navigating) return;
+  if (
+    !(await confirmDraft(
+      "Sign out of " + p.name + "?",
+      "End this browser session and forget its credential on this device. Workspace settings, drafts and separate agent pairings stay on this device.",
+      "Sign out",
+    ))
+  )
+    return;
+  if (p.id === active && !(await change(local))) return;
+  settingsBusy = true;
+  const forget = (forgetOnly: boolean) =>
+    invoke<Profile>("workspace_sign_out", {
+      workspace: p.id,
+      slot: p.slot,
+      forgetOnly,
+    });
+  try {
+    let updated: Profile;
+    try {
+      updated = await forget(false);
+    } catch {
+      if (
+        !(await confirmDraft(
+          "Forget this session locally?",
+          "The server could not confirm sign-out. This session may still work until it expires. Forget its credential on this device anyway?",
+          "Forget on device",
+        ))
+      )
+        return;
+      updated = await forget(true);
+    }
+    profiles.set(p.id, updated);
+    connections.delete(p.id);
+    render();
+  } catch {
+    hooks.notify(
+      "Cannot forget this session. Check the device credential store and retry.",
+    );
+  } finally {
+    settingsBusy = false;
   }
 }
 
@@ -287,6 +379,11 @@ async function remove(p: Profile) {
 async function change(id: string, force = false) {
   select.value = active;
   if (navigating || settingsBusy) return false;
+  const profile = profiles.get(id);
+  if (profile?.signed_out) {
+    editor(profile);
+    return false;
+  }
   if (id === active && !force) return true;
   if (pendingWrites) {
     hooks.notify("Wait for the current save before switching.");
@@ -392,9 +489,11 @@ export async function mountWorkspaces(callbacks: typeof hooks) {
   dialog.onclose = () => {
     form.reset();
     input("workspaceToken").value = "";
+    login.reset();
   };
   select.onchange = () => change(select.value);
-  byId("retryWorkspace").onclick = () => change(active, true);
+  byId("retryWorkspace").onclick = () =>
+    needsSignIn() ? editor(profiles.get(active)) : change(active, true);
   await listen<{ workspace: string; slot: string; event: Event }>(
     "workspace-event",
     async ({ payload }) => {

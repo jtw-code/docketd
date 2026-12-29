@@ -22,3 +22,4 @@ docketd-mcp.workspace = true
 docketd-client = {path = "../crates/client"}
 keyring = {version = "3.6.3", features=["apple-native", "windows-native", "sync-secret-service", "crypto-rust"]}
 getrandom = "0.4"
+open = "5"

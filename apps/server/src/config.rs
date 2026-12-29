@@ -20,6 +20,7 @@ docketd-server restore ARCHIVE [--config PATH] [--database NEW_FILE]
   --port PORT                     Separate TCP port (1–65535)
   --allowed-host HOST:PORT        Additional HTTP Host, repeatable
   --auth required                 Require enrolled credentials
+  --oidc-config PATH              Optional OpenID Connect policy TOML
   --trusted-proxy IP              Accept requests only from this peer
   --management-bind IP:PORT       Optional private management listener
   --log-level LEVEL               off, error, warn, info (default), debug, trace
@@ -45,6 +46,7 @@ struct Layer {
     allow_unauthenticated: Option<bool>,
     database_password_file: Option<PathBuf>,
     auth: Option<String>,
+    oidc_config: Option<PathBuf>,
     trusted_proxy: Option<IpAddr>,
     management_bind: Option<SocketAddr>,
     log_level: Option<String>,
@@ -68,6 +70,7 @@ pub struct Settings {
     pub log_level: String,
     pub log_format: String,
     pub tls: Option<(PathBuf, PathBuf)>,
+    pub oidc_config: Option<PathBuf>,
 
     pub allow_unauthenticated: bool,
 }
@@ -93,6 +96,7 @@ impl Layer {
             "bind" => self.bind = Some(value),
             "port" => self.port = Some(value.parse().context("Invalid port, expected 1–65535")?),
             "database_password_file" => self.database_password_file = Some(value.into()),
+            "oidc_config" => self.oidc_config = Some(value.into()),
             "auth" => self.auth = Some(value),
             "trusted_proxy" => {
                 self.trusted_proxy =
@@ -182,6 +186,7 @@ impl Settings {
         let mut log_level = String::from("info");
         let mut log_format = String::from("text");
         let mut required = false;
+        let mut oidc_config = None;
         for layer in layers {
             if let Some(auth) = layer.auth {
                 ensure!(
@@ -190,6 +195,7 @@ impl Settings {
                 );
                 required = true;
             }
+            oidc_config = layer.oidc_config.or(oidc_config);
             management_bind = layer.management_bind.or(management_bind);
             log_level = layer.log_level.unwrap_or(log_level);
             log_format = layer.log_format.unwrap_or(log_format);
@@ -261,6 +267,10 @@ impl Settings {
         ensure!(bind.ip().is_loopback() || allow_unauthenticated ||
             (required && (tls.is_some() || proxy.is_some())),
             "Remote credentials require TLS or a trusted proxy. Only use --allow-unauthenticated on an isolated network.");
+        ensure!(
+            oidc_config.is_none() || (required && (tls.is_some() || proxy.is_some())),
+            "OpenID Connect requires --auth required and TLS or a trusted proxy"
+        );
         for host in &allowed_hosts {
             let authority = host
                 .parse::<Authority>()
@@ -271,6 +281,15 @@ impl Settings {
                     && authority.port_u16().is_some_and(|p| p != 0),
                 "Expected allowed Host in HOST:PORT form"
             );
+        }
+        // Browsers and the desktop omit the default HTTPS port from Host.
+        // Keep the allowlist explicit, and permit the equivalent spelling.
+        if tls.is_some() || proxy.is_some() {
+            let https: Vec<_> = allowed_hosts
+                .iter()
+                .filter_map(|h| h.strip_suffix(":443").map(str::to_owned))
+                .collect();
+            allowed_hosts.extend(https);
         }
         let database = database
             .context("Supply a database file with --database PATH, TOML or DOCKETD_DATABASE")?;
@@ -289,6 +308,7 @@ impl Settings {
             log_format,
             trusted_proxy: proxy,
             tls,
+            oidc_config,
             allow_unauthenticated,
         })
     }
@@ -411,6 +431,31 @@ mod tests {
         assert!(settings(file, &allow, &[]).is_ok());
         assert!(settings(file, &allow, &["--no-allow-unauthenticated"]).is_err());
         assert!(settings(file, &[("DOCKETD_ALLOW_UNAUTHENTICATED", "yes")], &[]).is_err());
+    }
+
+    #[test]
+    fn oidc_requires_authenticated_transport_and_resolves_like_other_files() {
+        let base = "database='db'\noidc_config='file'";
+        assert!(settings(base, &[], &["--allow-unauthenticated"]).is_err());
+        assert!(settings(base, &[], &["--auth", "required"]).is_err());
+        let opts = [
+            "--auth",
+            "required",
+            "--trusted-proxy",
+            "127.0.0.1",
+            "--allowed-host",
+            "tickets.example.org:443",
+            "--oidc-config",
+            "cli",
+        ];
+        let selected = settings(base, &[("DOCKETD_OIDC_CONFIG", "env")], &opts).unwrap();
+        assert_eq!(selected.oidc_config, Some(PathBuf::from("cli")));
+        assert_eq!(
+            selected.allowed_hosts,
+            ["tickets.example.org:443", "tickets.example.org"]
+        );
+        let inherited = settings(base, &[("DOCKETD_OIDC_CONFIG", "env")], &opts[..6]).unwrap();
+        assert_eq!(inherited.oidc_config, Some(PathBuf::from("env")));
     }
 
     #[test]

@@ -1,0 +1,110 @@
+# Test-only overlay. No service exposes a host port or real credential.
+services:
+  prepare:
+    command:
+      - sh
+      - -ec
+      - |
+        if test -d /seed; then
+          mkdir -p /build/cargo/registry
+          cp -R /seed/index /seed/cache /build/cargo/registry/
+        fi
+        cargo build --locked --package docketd-server
+  roots:
+    profiles: [oidc]
+    image: rust:1-slim
+    network_mode: none
+    working_dir: /tmp
+    tmpfs: [/tmp]
+    volumes:
+      - ./tests/oidc/roots.sh:/roots.sh:ro
+      - root-ca:/roots
+      - server-keys:/conf
+      - issuer-keys:/identity
+    command: [sh, /roots.sh]
+  realm:
+    profiles: [oidc]
+    image: node:22-bookworm-slim
+    network_mode: none
+    volumes:
+      - ./tests/oidc/realm.mjs:/realm.mjs:ro
+      - server-keys:/conf
+      - issuer-keys:/identity
+      - credentials:/credentials
+    command: [node, /realm.mjs]
+  identity:
+    profiles: [oidc]
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    pull_policy: never
+    networks: [test]
+    mem_limit: 1g
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: operator
+      KC_HOSTNAME: https://identity:8443
+      KC_HTTP_ENABLED: "false"
+      KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/data/import/chain.pem
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/data/import/server.pem
+      KC_DB: dev-mem
+    volumes:
+      - issuer-keys:/opt/keycloak/data/import:ro
+    logging:
+      driver: none
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        export KC_BOOTSTRAP_ADMIN_PASSWORD=$$(</opt/keycloak/data/import/operator)
+        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
+  oidc-server:
+    profiles: [oidc]
+    image: rust:1-slim
+    networks:
+      test:
+        aliases: [server]
+    logging:
+      driver: none
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - build:/build:ro
+      - data:/data
+      - root-ca:/roots:ro
+      - server-keys:/conf:ro
+      - enrollment:/enrollment
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        umask 077
+        server=/build/target/debug/docketd-server
+        if ! test -e /enrollment/admin; then
+          chmod 700 /enrollment
+          "$$server" enroll --database /data/test.db --auth-token-file /enrollment/admin --admin-name Operator
+        fi
+        exec "$$server" --database /data/test.db --auth required --bind 0.0.0.0:47831 \
+          --allowed-host server:47831 --tls-cert-file /conf/chain.pem --tls-key-file /conf/server.pem \
+          --oidc-config "$$1"
+      - sh
+    command: [/conf/oidc.toml]
+  browser:
+    profiles: [oidc]
+    image: node:22-bookworm-slim
+    networks: [test]
+    read_only: true
+    working_dir: /source
+    environment:
+      DOCKETD_OIDC_TEST: ${COMPOSE_PROJECT_NAME}
+      NODE_EXTRA_CA_CERTS: /roots/root.pem
+    volumes:
+      - ./tests/oidc:/source/tests/oidc:ro
+      - ./node_modules:/source/node_modules:ro
+      - root-ca:/roots:ro
+      - enrollment:/enrollment:ro
+      - credentials:/credentials:ro
+    entrypoint: [node, tests/oidc/check.mjs]
+volumes:
+  enrollment:
+  root-ca:
+  credentials:
+  issuer-keys:
+  server-keys:

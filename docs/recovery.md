@@ -21,7 +21,7 @@ Before upgrading, pause writers and use **Settings → Local backup → Export J
 
 ## Format compatibility
 
-SQLite schema versions 0 through 13 and JSON archive versions 1 through 10 are supported. They use independent version numbers. Current exports use archive version 10. Older releases may require an export made before the upgrade. Schema 11 adds local security audit history, excluded from portable archives. Schema 12 stores saved view recipients. Schema 13 adds named dashboards and viewer permissions.
+SQLite schema versions 0 through 14 and JSON archive versions 1 through 10 are supported. They use independent version numbers. Current exports use archive version 10. Older releases may require an export made before the upgrade. Schema 11 adds local security audit history, excluded from portable archives. Schema 12 stores saved view recipients. Schema 13 adds named dashboards and viewer permissions. Schema 14 stores installation-local [SSO bindings](oidc.md) and session policy. Portable restores require fresh account provisioning and agent pairing.
 
 SQLite schema 9 stores grants, credentials and sessions locally. A portable backup excludes them. Enroll an administrator and configure access again after a restore. Schema 10 removes generated link and unlink messages from text searches and snippets so those messages cannot reveal ticket IDs from another project. The original messages remain in history, and you can still filter by the link activity type.
 

@@ -34,6 +34,7 @@ const MIGRATIONS: &[fn(&Connection) -> Result<()>] = &[
     |db| Ok(db.execute_batch(include_str!("audit.sql"))?),
     |db| Ok(db.execute_batch(include_str!("view_shares.sql"))?),
     |db| Ok(db.execute_batch(include_str!("dashboards.sql"))?),
+    |db| Ok(db.execute_batch(include_str!("oidc.sql"))?),
 ];
 
 fn schema_version(db: &Connection) -> Result<usize> {

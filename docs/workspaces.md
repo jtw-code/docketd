@@ -2,7 +2,9 @@
 
 The app starts in **Local**. It opens the embedded database and the local MCP listener without contacting any server or reading any remote credential. Remote workspaces connect on demand. A connected workspace can stay subscribed in the background when you select a different one.
 
-## Add a server
+For enterprise sign-in, follow [the browser flow](oidc.md#sign-in-renew-and-leave) with the workspace's HTTPS origin.
+
+## Add a server with a personal credential
 
 1. Ask a workspace administrator for a personal credential. See [Manage access](administration.md) for issuance and [enrollment](api.md#enrollment) for a new server.
 2. In **Settings → Add workspace**, enter a unique name, the server origin such as `https://tickets.example.com` and the credential. Omit any path, username, password, query and fragment. Plain HTTP is limited to literal loopback IP addresses.

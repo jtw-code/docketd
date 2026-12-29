@@ -51,6 +51,7 @@ Run these scripts from the repository root. They create temporary Docker resourc
 | Command | Coverage |
 | --- | --- |
 | `tests/access/run.sh` | HTTP and MCP permission parity, identities, sessions, views and dashboards |
+| `tests/oidc/run.sh` | [Test-only Keycloak](../tests/oidc/), issuer validation, permissions, expiry and administrator recovery |
 | `tests/events/run.sh` | Scoped resynchronization, changed permissions and server replacement |
 | `tests/tls/run.sh` | Direct TLS and reverse proxy |
 | `tests/clients/run.sh` | Real Codex app server, Inspector, SDK and MCPProxy |
