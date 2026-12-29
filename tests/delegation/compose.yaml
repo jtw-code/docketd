@@ -1,4 +1,7 @@
 services:
+  roots:
+    volumes:
+      - ingress:/ingress
   oidc-server:
     environment:
       DOCKETD_OAUTH_CONFIG: /registrations/clients.toml
@@ -40,6 +43,7 @@ services:
       - ./tests/delegation:/source/tests/delegation:ro
       - ./node_modules:/source/node_modules:ro
       - root-ca:/roots:ro
+      - ingress:/ingress:ro
       - enrollment:/enrollment:ro
       - registrations:/registrations
       - fixture:/fixture
@@ -58,6 +62,7 @@ services:
     entrypoint: [node, tests/delegation/check.mjs]
 volumes:
   registrations:
+  ingress:
   fixture:
   cli:
   proxy-config:

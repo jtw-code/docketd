@@ -1,4 +1,5 @@
 import { randomBytes, createHash } from "node:crypto";
+import { createServer } from "node:https";
 import { spawn } from "node:child_process";
 import { codex, withCodex, Failure } from "../clients/codex.mjs";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
@@ -71,7 +72,45 @@ const grant = (owner, projects) =>
     projects,
     create_projects: false,
   });
-const callback = (i) => "http://127.0.0.1:" + (54801 + i) + "/oauth/callback";
+const ingress = "https://proxy:8447";
+const callback = (i) =>
+  i === 1 && s.bob
+    ? ingress + "/oauth/callback/bob"
+    : "http://127.0.0.1:" + (54801 + i) + "/oauth/callback";
+// Terminate TLS inside the isolated proxy namespace. Only Bob's OAuth
+// callback is forwarded. Never relay the management API or other paths.
+async function completeCallback(i, location) {
+  if (i !== 1) return http(location.href);
+  const edge = createServer(
+    { cert: read("/ingress/chain.pem"), key: read("/ingress/server.pem") },
+    async (req, res) => {
+      if (
+        req.method !== "GET" ||
+        req.url.split("?")[0] !== "/oauth/callback/bob"
+      )
+        return res.writeHead(404).end();
+      try {
+        const upstream = await fetch(proxy + req.url, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(10000),
+        });
+        await upstream.body?.cancel();
+        res.writeHead(upstream.status).end();
+      } catch {
+        res.writeHead(502).end();
+      }
+    },
+  );
+  await new Promise((resolve, reject) =>
+    edge.once("error", reject).listen(8447, "0.0.0.0", resolve),
+  );
+  try {
+    await http(location.href);
+  } finally {
+    edge.close();
+  }
+}
+
 function config() {
   let text = 'issuer = "' + origin + '"\n';
   for (let i = 0; i < 3; i++)
@@ -80,7 +119,10 @@ function config() {
       (names[i] ?? "direct") +
       '"\nredirect_uri = "' +
       callback(i) +
-      '"\n';
+      '"\n' +
+      (i === 1 && s.bob
+        ? 'owner_id = "' + s.bob.owner + '"\nagent_id = "' + s.bob.agent + '"\n'
+        : "");
   if (s.alice)
     text +=
       '[[clients]]\nclient_id = "managed"\nredirect_uri = "https://proxy.test/callback"\nowner_id = "' +
@@ -199,7 +241,13 @@ async function seed() {
         protocol: "http",
         enabled: true,
         trust_mode: "auto",
-        oauth: { client_id: name, redirect_uri: callback(i), scopes: ["mcp"] },
+        oauth: {
+          client_id: name,
+          ...(i === 1
+            ? { callback_base_url: ingress }
+            : { redirect_uri: callback(i) }),
+          scopes: ["mcp"],
+        },
       })),
     }),
   );
@@ -218,6 +266,19 @@ async function approve(url, n) {
   check(request, "no approval prompt");
   const cookie = r.headers.get("set-cookie").split(";")[0];
   const client_id = new URL(url).searchParams.get("client_id");
+  if (client_id === "bob") {
+    check(
+      new URL(url).searchParams.get("redirect_uri") === callback(1),
+      "proxy did not use managed callback",
+    );
+    await manage(s.alice.human, "inspect_connection", { request }, 403);
+    await manage(
+      s.alice.human,
+      "approve_connection",
+      { request, ...approval("alice") },
+      403,
+    );
+  }
   if (client_id === "managed")
     await manage(s.bob.human, "inspect_connection", { request }, 403);
   const client = await manage(s[n].human, "inspect_connection", { request });
@@ -464,7 +525,7 @@ async function trial() {
         location.href.startsWith(callback(i) + "?"),
         "untrusted proxy callback",
       );
-      await http(location.href);
+      await completeCallback(i, location);
       s[n].grant = grant;
       s[n].token = (
         await post(
