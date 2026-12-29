@@ -167,14 +167,15 @@ fn corrupt_or_incompatible_backups_never_publish_a_partial_database() -> Result<
     let target = dir.path().join("target");
     let mut snapshot = json!(service(Path::new(":memory:"))?.export()?);
     let verify = || run("verify", &[archive.display().to_string()]);
-    for version in [0, 9] {
+    let current = snapshot["version"].as_u64().unwrap();
+    for version in [0, current + 1] {
         snapshot["version"] = json!(version);
         fs::write(&archive, serde_json::to_vec(&snapshot)?)?;
         assert!(verify().is_err());
         assert!(restore(&archive, &target).is_err());
         assert!(!target.exists());
     }
-    snapshot["version"] = json!(8);
+    snapshot["version"] = json!(current);
     snapshot["projects"] =
         json!([{"prefix":"APP","name":"First"},{"prefix":"APP","name":"Duplicate"}]);
     snapshot["project_counters"] = json!({"APP":1});
