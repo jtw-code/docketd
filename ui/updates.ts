@@ -58,8 +58,11 @@ export async function showUpdates(
       if (!result) status.textContent = "You’re up to date.";
       else {
         status.textContent = "";
-        await offer(result, version, guard, () =>
-          generation === serial && !!root.closest("dialog")?.open,
+        await offer(
+          result,
+          version,
+          guard,
+          () => generation === serial && !!root.closest("dialog")?.open,
         );
       }
     } catch {

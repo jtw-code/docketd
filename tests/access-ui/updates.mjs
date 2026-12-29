@@ -148,7 +148,9 @@ test("approval, pending writes, cancellation, verification errors and safe retry
 test("a late check cannot open an offer over a new Settings session", async (t) => {
   const s = await setup(t);
   let finish;
-  s.offer = new Promise((resolve) => { finish = resolve; });
+  s.offer = new Promise((resolve) => {
+    finish = resolve;
+  });
   const earlier = button("Check for updates").onclick();
   const settings = document.querySelector("dialog");
   settings.close();

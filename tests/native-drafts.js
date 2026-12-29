@@ -9,10 +9,11 @@
     }
     throw Error("Timed out waiting for " + fn.toString());
   };
-  const report = (text) => window.__TAURI__.core.invoke("ticket", {
-    workspace: "local",
-    operation: { op: "add_note", input: { id: "EXP-1", text } },
-  });
+  const report = (text) =>
+    window.__TAURI__.core.invoke("ticket", {
+      workspace: "local",
+      operation: { op: "add_note", input: { id: "EXP-1", text } },
+    });
   try {
     const text = "Unsent decision about APP-1";
     if (get("preferences").open) get("preferences").close();
@@ -29,18 +30,27 @@
       const resume = document.querySelector(".draft-item button");
       if (!resume) throw Error("Missing draft");
       resume.click();
-      await wait(() =>
-        !document.querySelector(".draft-dialog[open]") &&
-        get("detail").textContent.includes("The ticket changed since this review began"),
+      await wait(
+        () =>
+          !document.querySelector(".draft-dialog[open]") &&
+          get("detail").textContent.includes(
+            "The ticket changed since this review began",
+          ),
       );
-      if (get("comment").dataset.ticket !== "APP-1" ||
-          get("comment").value !== text || get("kind").value !== "review")
+      if (
+        get("comment").dataset.ticket !== "APP-1" ||
+        get("comment").value !== text ||
+        get("kind").value !== "review"
+      )
         throw Error("Review text, kind or ticket changed");
       if (phase === "recover") {
-        const submit = [...get("detail").querySelectorAll("button")]
-          .find((button) => button.textContent === "Add note");
+        const submit = [...get("detail").querySelectorAll("button")].find(
+          (button) => button.textContent === "Add note",
+        );
         submit.click();
-        await wait(() => document.querySelector(".draft-dialog[open] .dismiss"));
+        await wait(() =>
+          document.querySelector(".draft-dialog[open] .dismiss"),
+        );
         document.querySelector(".draft-dialog[open] .dismiss").click();
         if (get("comment").value !== text) throw Error("Cancel lost draft");
         get("comment").value = "";

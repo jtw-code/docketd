@@ -225,7 +225,9 @@ try {
   assert.equal((await call("get_ticket", { id })).ticket.status, "Done");
   console.log("Close-to-tray and continuing MCP service passed");
   const written = await call("add_note", {
-    id: "APP-1", kind: "research", text: "New information from another writer",
+    id: "APP-1",
+    kind: "research",
+    text: "New information from another writer",
   });
   await draftCheck("reopen");
   await stop();
@@ -234,7 +236,9 @@ try {
   const ticket = await toolsFor(client)("get_ticket", { id: "APP-1" });
   assert.equal(ticket.ticket.revision, written.revision);
   assert.equal(ticket.notes[0].text, "New information from another writer");
-  console.log("Unsent review, concurrent edit, tray reopening and process restart passed");
+  console.log(
+    "Unsent review, concurrent edit, tray reopening and process restart passed",
+  );
   await stop();
   await collision();
   console.log(
