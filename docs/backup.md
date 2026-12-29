@@ -17,7 +17,7 @@ docketd-server backup /backups/before-upgrade.json --config /etc/docketd/server.
 docketd-server verify /backups/before-upgrade.json
 ```
 
-Backup opens the current SQLite schema read-only and exports one consistent transaction. No migration runs and a missing source fails. The server can remain online. Pause writers first when the export must include all work up to an upgrade. Later writes require another export.
+Backup opens the current SQLite schema read-only and exports one consistent transaction. No migration runs and a missing source fails. The operator also needs write access to record snapshot creation in the separate [audit history](audit.md) within the source database. Backup fails before publishing the file if the audit event cannot be written. The server can remain online. Pause writers first when the export must include all work up to an upgrade. Later writes require another export.
 
 `verify` performs a full in-memory restore, including archive version and reference validation. It requires no database path. Allow memory for the archive plus a rebuilt database. A successful check establishes that this version can import the file. Protect archive provenance and verify that the recovered workspace has the contents you expect.
 

@@ -1,4 +1,5 @@
 //! Application operations and storage contracts shared by every transport.
+pub mod audit;
 pub mod auth;
 use anyhow::{ensure, Context, Result};
 use auth::{Access, Forbidden};
@@ -39,6 +40,14 @@ pub trait TicketRepository {
 /// Persist the operation and any receipt in the same transaction. Never
 /// return Committed until all ticket revisions and history are durable.
 pub trait TransactionalWriter {
+    /// Successful writes record the event in the mutation transaction. Reads
+    /// and failed operations record it here before returning to the caller.
+    fn record(
+        &self,
+        access: &Access,
+        activity: &audit::Activity,
+        outcome: &'static str,
+    ) -> Result<()>;
     fn write(&self, operation: Operation, access: &Access) -> Result<Outcome>;
 }
 pub enum Outcome {
@@ -148,6 +157,19 @@ impl Service {
     }
 
     pub fn run_with(&self, operation: Operation, access: &Access) -> Result<Value> {
+        let activity = audit::Activity::from_operation(&operation);
+        let result = self.dispatch(operation, access);
+        if access.request_id.is_some() && (!activity.mutation || result.is_err()) {
+            self.provider.record(
+                access,
+                &activity,
+                audit::Activity::cause(result.as_ref().err()),
+            )?;
+        }
+        result
+    }
+
+    fn dispatch(&self, operation: Operation, access: &Access) -> Result<Value> {
         use Operation::*;
         let actor = &access.actor;
         let caller = actor.origin;

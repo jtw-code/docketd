@@ -223,6 +223,9 @@ fn main() {
             let handle = app.handle().clone();
             let item = review.clone();
             let provider = SqliteStore::open(&dir.join("tickets.sqlite3"))?;
+            if docketd_storage::auth::AuthStore::enrolled(&provider)? {
+                return Err("Open an enrolled workspace through its authenticated server".into());
+            }
             let store = Arc::new(Service::new(Box::new(provider), move |event| {
                 let _ = item.set_text(format!("In review ({})", event.reviews));
                 let _ = handle.emit("ticket-changed", event);

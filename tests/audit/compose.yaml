@@ -1,0 +1,48 @@
+# Overlay compose.test.yaml. Only the server can access the disposable database.
+services:
+  prepare:
+    # This suite needs only the server executable and its dependency graph.
+    command:
+      - sh
+      - -ec
+      - |
+        if test -d /seed; then
+          mkdir -p /build/cargo/registry
+          cp -R /seed/index /seed/cache /build/cargo/registry/
+        fi
+        cargo build --locked --package docketd-server
+  audit-server:
+    image: rust:1-slim
+    networks: [test]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - build:/build:ro
+      - data:/data
+      - audit-enrollment:/enrollment
+    logging:
+      driver: none
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        if ! test -e /enrollment/admin; then
+          chmod 700 /enrollment
+          /build/target/debug/docketd-server enroll --database /data/test.db --auth-token-file /enrollment/admin --admin-name Alice
+        fi
+        exec /build/target/debug/docketd-server --auth required --database /data/test.db --bind 127.0.0.1:47831
+  audit-client:
+    image: node:22-bookworm-slim
+    network_mode: service:audit-server
+    read_only: true
+    working_dir: /source
+    environment:
+      DOCKETD_AUDIT_TEST: ${COMPOSE_PROJECT_NAME}
+    volumes:
+      - audit-enrollment:/enrollment:ro
+      - audit-snapshot:/snapshot
+      - ./tests/audit:/source/tests/audit:ro
+volumes:
+  audit-enrollment:
+  audit-snapshot:

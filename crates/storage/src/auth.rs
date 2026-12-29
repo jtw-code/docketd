@@ -15,6 +15,8 @@ pub enum Role {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Access {
+    #[serde(skip)]
+    pub request_id: Option<u128>,
     pub actor: Actor,
     pub role: Role,
     pub projects: Option<Vec<String>>,
@@ -26,6 +28,7 @@ pub struct Access {
 impl Access {
     pub fn local(actor: Actor) -> Self {
         Self {
+            request_id: None,
             actor,
             role: Role::Admin,
             projects: None,
@@ -55,6 +58,17 @@ impl Access {
 #[serde(deny_unknown_fields, tag = "action", rename_all = "snake_case")]
 pub enum Manage {
     Whoami,
+    SearchAudit {
+        #[serde(default)]
+        filter: crate::audit::AuditFilter,
+    },
+    ExportAudit {
+        #[serde(default)]
+        filter: crate::audit::AuditFilter,
+    },
+    SetAuditRetention {
+        days: i64,
+    },
     ListGrants,
     SetGrant {
         user_id: String,
@@ -85,8 +99,14 @@ pub trait AuthStore: Send + Sync {
     fn revalidate(&self, access: &Access) -> Result<()>;
     fn enrolled(&self) -> Result<bool>;
     fn enroll(&self, name: &str, secret: &str) -> Result<()>;
-    fn authenticate(&self, secret: &str) -> Result<Access>;
-    fn manage(&self, secret: &str, op: Manage) -> Result<Value>;
+    fn authenticate_request(&self, secret: &str, request_id: Option<u128>) -> Result<Access>;
+    fn manage_request(&self, secret: &str, op: Manage, request_id: Option<u128>) -> Result<Value>;
+    fn authenticate(&self, secret: &str) -> Result<Access> {
+        self.authenticate_request(secret, None)
+    }
+    fn manage(&self, secret: &str, op: Manage) -> Result<Value> {
+        self.manage_request(secret, op, None)
+    }
 }
 
 #[derive(Debug)]

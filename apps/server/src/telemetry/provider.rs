@@ -45,6 +45,7 @@ observe!(TicketRepository {
     aggregate(aggregate:Aggregate,query:Option<docketd_query::Query>,scope:Option<&[String]>)->Vec<Bucket>;
 });
 observe!(TransactionalWriter {
+    record(access:&Access,activity:&docketd_storage::audit::Activity,outcome:&'static str)->();
     write(operation:Operation,access:&Access)->Outcome;
 });
 observe!(ArchiveStore {
@@ -54,7 +55,7 @@ observe!(ArchiveStore {
 observe!(AuthStore {
     enrolled()->bool;
     enroll(name:&str,secret:&str)->();
-    authenticate(secret:&str)->Access;
+    authenticate_request(secret:&str,request_id:Option<u128>)->Access;
     revalidate(access:&Access)->();
-    manage(secret:&str,op:Manage)->Value;
+    manage_request(secret:&str,op:Manage,request_id:Option<u128>)->Value;
 });

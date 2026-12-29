@@ -46,6 +46,9 @@ pub(crate) fn init(level: &str, format: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Correlation(pub u128);
+
 #[derive(Clone, Default)]
 struct RequestActor(Arc<OnceLock<String>>);
 
@@ -60,6 +63,7 @@ pub(crate) fn record_actor(request: &Request, access: &Access) {
 
 fn route(path: &str) -> &'static str {
     match path {
+        "/api/v1/capabilities" => "capabilities",
         "/api/v1/operations" => "operations",
         "/api/v1/auth" => "auth",
         "/api/v1/whoami" => "whoami",
@@ -83,6 +87,7 @@ pub(crate) async fn http(mut request: Request, next: Next) -> Response {
             .unwrap();
     }
     let id = u128::from_be_bytes(bytes);
+    request.extensions_mut().insert(Correlation(id));
     if route == "mcp" {
         let tool_actor = actor.clone();
         let observer = docketd_mcp::ToolObserver(Arc::new(move |duration, failed, conflict| {

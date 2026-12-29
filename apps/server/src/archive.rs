@@ -106,6 +106,7 @@ fn backup(source: &Path, archive: &Path) -> Result<()> {
         let mut writer = BufWriter::new(file);
         serde_json::to_writer(&mut writer, &snapshot)?;
         writer.flush()?;
+        SqliteStore::record_backup(source).context("Cannot audit workspace export")?;
         Ok(())
     })
 }

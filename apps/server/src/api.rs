@@ -119,12 +119,16 @@ async fn gate(
     if !accepted(&api, peer, &request) {
         return error(StatusCode::FORBIDDEN, "Untrusted host, origin or proxy");
     }
+    let request_id = request
+        .extensions()
+        .get::<crate::telemetry::Correlation>()
+        .map(|v| v.0);
     let access = if api.required {
-        let Some(secret) = bearer(request.headers()).map(str::to_owned) else {
-            return unauthorized();
-        };
+        let secret = bearer(request.headers()).unwrap_or_default().to_owned();
         let auth = api.auth.clone();
-        match tokio::task::spawn_blocking(move || auth.authenticate(&secret)).await {
+        match tokio::task::spawn_blocking(move || auth.authenticate_request(&secret, request_id))
+            .await
+        {
             Ok(Ok(access)) => access,
             Ok(Err(_)) => return unauthorized(),
             Err(_) => {
@@ -139,7 +143,17 @@ async fn gate(
         if request.headers().contains_key(header::AUTHORIZATION) {
             return unauthorized();
         }
-        Access::local(Caller::Agent.into())
+        let mut access = Access::local(Caller::Agent.into());
+        access.request_id = request_id;
+        let auth = api.auth.clone();
+        let checked = access.clone();
+        if !matches!(
+            tokio::task::spawn_blocking(move || auth.revalidate(&checked)).await,
+            Ok(Ok(()))
+        ) {
+            return unauthorized();
+        }
+        access
     };
     if request.uri().path() != "/api/v1/auth" {
         request.headers_mut().remove(header::AUTHORIZATION);
@@ -188,6 +202,7 @@ async fn operation(
 }
 async fn manage(
     State(api): State<Api>,
+    Extension(access): Extension<Access>,
     headers: HeaderMap,
     input: Result<Json<Manage>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
@@ -197,7 +212,7 @@ async fn manage(
     let Ok(Json(op)) = input else {
         return error(StatusCode::BAD_REQUEST, "Invalid management payload");
     };
-    execute(move || api.auth.manage(&secret, op)).await
+    execute(move || api.auth.manage_request(&secret, op, access.request_id)).await
 }
 async fn whoami(Extension(access): Extension<Access>) -> Json<Access> {
     Json(access)
@@ -225,6 +240,13 @@ pub(crate) fn router(
         port: settings.bind.port(),
     };
     Router::new()
+        .route(
+            "/api/v1/capabilities",
+            get(|| async {
+                Json(json!({"api_version":1, "version":env!("CARGO_PKG_VERSION"),
+                "capabilities":["operations","events","whoami","auth","audit"]}))
+            }),
+        )
         .route("/api/v1/operations", post(operation))
         .route("/api/v1/auth", post(manage))
         .route("/api/v1/whoami", get(whoami))

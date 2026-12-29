@@ -23,6 +23,7 @@ Send one `Authorization: Bearer <secret>` header on **every** authenticated HTTP
 
 | Route | Request | Response |
 | --- | --- | --- |
+| `GET /api/v1/capabilities` | No body | Numeric API version, release version and supported capabilities. Caller permissions may further restrict each feature. |
 | `GET /api/v1/whoami` | No body | Actor ID, human owner, origin, role, effective project list, write and project-creation access, credential ID and expiration |
 | `POST /api/v1/operations` | JSON with `op` and optional `input` | A result object or an object with an `items` array |
 | `POST /api/v1/auth` | JSON with `action` and its arguments | Credential, grant, list or session response |
@@ -59,6 +60,7 @@ The example's zero expiry deliberately requires replacement. Use `projects: null
 
 | Action | Arguments and behavior |
 | --- | --- |
+| `search_audit`, `export_audit`, `set_audit_retention` | [Restricted security history and retention](audit.md). |
 | `whoami` | Returns current effective access. |
 | `list_grants`, `list_credentials` | Returns metadata including token names, public IDs, last use, scope, expiry and revocation. |
 | `issue`, `rotate` | The returned `secret` is shown once. Rotate by public `id`. Rotation creates a new ID and invalidates the previous token and its sessions. |

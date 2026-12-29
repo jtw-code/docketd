@@ -206,6 +206,7 @@ fn effective(db: &Connection, c: &Credential) -> Result<Access> {
         Role::Member
     };
     Ok(Access {
+        request_id: None,
         actor: Actor {
             id: principal.id,
             owner_id,
@@ -222,6 +223,7 @@ fn effective(db: &Connection, c: &Credential) -> Result<Access> {
 
 pub(super) fn recheck(db: &Connection, access: &Access) -> Result<()> {
     let Some(id) = access.credential_id.as_ref() else {
+        ensure!(!enrolled(db)?, docketd_storage::auth::Forbidden);
         return Ok(());
     };
     let current = effective(db, &credential(db, id)?)?;
@@ -345,11 +347,10 @@ fn session(db: &Connection, parent: &Credential) -> Result<Value> {
     )
 }
 
-fn manage(db: &Connection, secret: &str, op: Manage) -> Result<Value> {
-    let (current, access) = authenticate(db, secret)?;
+fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) -> Result<Value> {
     match op {
         Manage::Whoami => return Ok(json!(access)),
-        Manage::StartSession => return session(db, &current),
+        Manage::StartSession => return session(db, current),
         Manage::RenewSession => {
             let parent = credential(
                 db,
@@ -365,6 +366,10 @@ fn manage(db: &Connection, secret: &str, op: Manage) -> Result<Value> {
         _ => ensure!(access.admin(), docketd_storage::auth::Forbidden),
     }
     let result = match op {
+        Manage::SearchAudit { filter } | Manage::ExportAudit { filter } => {
+            return super::audit::search(db, filter)
+        }
+        Manage::SetAuditRetention { days } => return super::audit::retention(db, days),
         Manage::ListCredentials => {
             return Ok(json!(super::all(
                 db,
@@ -508,16 +513,63 @@ impl AuthStore for SqliteStore {
                 },
                 secret,
             )?;
+            super::audit::append(db, None, None, "enroll", Some(&user.id), "ok")?;
             Ok(())
         })
     }
 
-    fn authenticate(&self, secret: &str) -> Result<Access> {
-        self.auth_transaction(|db| Ok(authenticate(db, secret)?.1))
+    fn authenticate_request(&self, secret: &str, request_id: Option<u128>) -> Result<Access> {
+        self.auth_transaction(|db| {
+            let result = authenticate(db, secret).map(|(_, mut access)| {
+                access.request_id = request_id;
+                access
+            });
+            super::audit::append(
+                db,
+                result.as_ref().ok(),
+                request_id,
+                "authenticate",
+                None,
+                if result.is_ok() { "ok" } else { "denied" },
+            )?;
+            Ok(result)
+        })?
     }
 
-    fn manage(&self, secret: &str, op: Manage) -> Result<Value> {
-        self.auth_transaction(|db| manage(db, secret, op))
+    fn manage_request(&self, secret: &str, op: Manage, request_id: Option<u128>) -> Result<Value> {
+        let mut db = self.connection()?;
+        let mut tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (action, resource) = super::audit::management(&op);
+        let (current, access) = match authenticate(&tx, secret) {
+            Ok(current) => current,
+            Err(error) => {
+                super::audit::append(&tx, None, request_id, "authenticate", None, "denied")?;
+                tx.commit()?;
+                return Err(error);
+            }
+        };
+        // Preserve the record of a denial while rolling back every partial
+        // credential change, including failed last-administrator checks.
+        let scope = tx.savepoint()?;
+        let result = manage(&scope, &current, &access, op);
+        if result.is_ok() {
+            scope.commit()?;
+        } else {
+            scope.finish()?;
+        }
+        let id = resource
+            .as_deref()
+            .or_else(|| result.as_ref().ok()?.get("id")?.as_str());
+        super::audit::append(
+            &tx,
+            Some(&access),
+            request_id,
+            action,
+            id,
+            docketd_storage::audit::Activity::cause(result.as_ref().err()),
+        )?;
+        tx.commit()?;
+        result
     }
 }
 

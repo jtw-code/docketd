@@ -1,4 +1,5 @@
 mod activity;
+mod audit;
 mod auth;
 mod dql;
 mod identities;
@@ -490,16 +491,34 @@ fn list_values(db: &Connection, sql: &str, scope: Option<&[String]>) -> Result<V
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 impl TransactionalWriter for SqliteStore {
+    fn record(
+        &self,
+        access: &Access,
+        activity: &docketd_storage::audit::Activity,
+        outcome: &'static str,
+    ) -> Result<()> {
+        let mut db = self.connection()?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        audit::append(
+            &tx,
+            Some(access),
+            None,
+            activity.action,
+            activity.resource.as_deref(),
+            outcome,
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
     fn write(&self, op: Operation, access: &Access) -> Result<Outcome> {
         access.authorize(&op)?;
+        let activity = docketd_storage::audit::Activity::from_operation(&op);
         let caller = &access.actor;
         let request = op.request_key(caller)?;
         let mut db = self.connection()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         caller.check(&identities::require_active(&tx, &caller.id)?)?;
-        if access.credential_id.is_some() {
-            auth::recheck(&tx, access)?;
-        }
+        auth::recheck(&tx, access)?;
         if access.projects.is_some() {
             let view_id = match &op {
                 Operation::SaveView(v) => v.id.as_deref(),
@@ -529,7 +548,10 @@ impl TransactionalWriter for SqliteStore {
                     prev == payload,
                     "Request ID already used for another operation"
                 );
-                return Ok(Outcome::Unchanged(serde_json::from_str(&result)?));
+                let value = serde_json::from_str(&result)?;
+                audit::write(&tx, access, &activity, &value, "replayed")?;
+                tx.commit()?;
+                return Ok(Outcome::Unchanged(value));
             }
         }
         if access.credential_id.is_some() {
@@ -554,6 +576,17 @@ impl TransactionalWriter for SqliteStore {
             }
         }
         let result = write(&tx, op, caller)?;
+        audit::write(
+            &tx,
+            access,
+            &activity,
+            &result,
+            if result["changed"] == false {
+                "unchanged"
+            } else {
+                "ok"
+            },
+        )?;
         if let Some(key) = request {
             tx.execute(
                 "INSERT INTO requests VALUES(?,?,?)",
@@ -593,6 +626,9 @@ impl ArchiveStore for SqliteStore {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })?,
         };
+        if !db.is_readonly("main")? {
+            audit::append(&db, None, None, "export", None, "ok")?;
+        }
         db.commit()?;
         Ok(archive)
     }
@@ -683,6 +719,7 @@ impl ArchiveStore for SqliteStore {
         }
         drop(stmt);
         let reviews = count(&tx)?;
+        audit::append(&tx, None, None, "restore", None, "ok")?;
         tx.commit()?;
         Ok(reviews)
     }
