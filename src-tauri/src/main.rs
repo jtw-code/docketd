@@ -80,12 +80,18 @@ fn show(app: &AppHandle) {
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
         let _ = w.unminimize();
         let _ = w.show();
+        let _ = w.emit("window-visibility", true);
         // Automated webview checks should not steal keyboard input from the desktop.
         if !cfg!(debug_assertions) || std::env::var_os("DOCKETD_TEST_DIR").is_none() {
             let _ = w.set_focus();
         }
     }
 }
+fn request_quit(app: &AppHandle) {
+    show(app);
+    let _ = app.emit("request-quit", ());
+}
+struct HasTray(bool);
 struct Endpoint {
     address: SocketAddr,
     task: Option<tokio::task::JoinHandle<()>>,
@@ -274,7 +280,7 @@ fn main() {
                 .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "quit" => app.exit(0),
+                    "quit" => request_quit(app),
                     "reviews" => {
                         show(app);
                         let _ = app.emit("reviews", ());
@@ -283,6 +289,7 @@ fn main() {
                     _ => {}
                 })
                 .build(app);
+            app.manage(HasTray(tray.is_ok()));
             if failed || tray.is_err() || !std::env::args().any(|a| a == "--hidden") {
                 show(app.handle());
             } else {
@@ -294,7 +301,10 @@ fn main() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                if window.hide().is_ok() {
+                if !window.try_state::<HasTray>().is_some_and(|tray| tray.0) {
+                    request_quit(window.app_handle());
+                } else if window.hide().is_ok() {
+                    let _ = window.emit("window-visibility", false);
                     #[cfg(target_os = "macos")]
                     let _ = window
                         .app_handle()
@@ -305,6 +315,17 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Failed to start docketd")
         .run(|_app, _event| {
+            // User-initiated exits (including Command-Q) go through the same
+            // draft guard. Programmatic exits after confirmation have a code.
+            if let tauri::RunEvent::ExitRequested {
+                code: None,
+                ref api,
+                ..
+            } = _event
+            {
+                api.prevent_exit();
+                request_quit(_app);
+            }
             if matches!(_event, tauri::RunEvent::Exit) {
                 if let Some(task) = &_app.state::<Endpoint>().task {
                     task.abort();

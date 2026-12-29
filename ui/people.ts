@@ -1,3 +1,4 @@
+import { invoke } from "./ipc.js";
 export interface Identity {
   id: string;
   name: string;
@@ -69,7 +70,6 @@ function openDirectory(
   { id: workspace, label }: { id: string; label: string },
   changed: () => Promise<void>,
 ) {
-  const { invoke } = window.__TAURI__.core;
   const dialog = node("dialog");
   dialog.id = "peopleDialog";
   dialog.setAttribute("aria-labelledby", "peopleHeading");

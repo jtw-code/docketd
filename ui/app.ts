@@ -1,4 +1,5 @@
-import { dashboardChanged } from "./dashboards.js";
+import { invoke, pendingChanges, leaveWhenReady } from "./ipc.js";
+import { dashboardChanged, hasDashboardDraft } from "./dashboards.js";
 import { installKeyboard } from "./keyboard.js";
 import {
   mountWorkspaces,
@@ -150,7 +151,6 @@ interface Operations {
   review: Receipt;
 }
 const {
-  core: { invoke },
   event: { listen },
 } = window.__TAURI__;
 function run<K extends keyof Operations>(op: K, input?: object) {
@@ -871,6 +871,11 @@ function draftStatus() {
 
 export function guardDraftsBeforeLeaving(reason: LeaveReason) {
   if (reason !== "workspace") {
+    if (pendingChanges()) {
+      message("Wait for pending changes to finish, then try again.");
+      return Promise.resolve(false);
+    }
+    if (hasDashboardDraft()) return confirmLeaving(reason, true);
     const others = [...byWorkspace.values()].filter(
       (d) => d !== drafts && d.all.length,
     );
@@ -1770,9 +1775,21 @@ el("settings").onclick = () => {
   dialog("preferences").showModal();
   connection();
 };
-el("quit").onclick = async () => {
-  if (await guardDraftsBeforeLeaving("quit")) await invoke("quit_app");
-};
+let checkingQuit = false;
+async function requestQuit() {
+  if (checkingQuit) return;
+  checkingQuit = true;
+  try {
+    if (!(await guardDraftsBeforeLeaving("quit"))) return;
+    if (!(await leaveWhenReady(() => invoke<void>("quit_app"))))
+      message("Wait for pending changes to finish, then try again.");
+  } catch {
+    message("Could not quit. Your changes are still here.");
+  } finally {
+    checkingQuit = false;
+  }
+}
+el("quit").onclick = requestQuit;
 function newProject() {
   (el("addProject") as HTMLFormElement).reset();
   el("projectError").textContent = "";
@@ -1901,6 +1918,30 @@ async function refreshWorkspace(reviews?: number) {
 }
 async function start() {
   installKeyboard();
+  await listen("request-quit", requestQuit);
+  // Tray counts are maintained by the native listener. Batch local refreshes
+  // while hidden, keeping disconnect and access events active for remote data.
+  let hidden = document.hidden;
+  let dirty = false;
+  const visible = async (shown: boolean) => {
+    hidden = !shown;
+    if (hidden || !dirty) return;
+    dirty = false;
+    dashboardChanged("local");
+    if (workspace() === "local") {
+      try {
+        await refreshWorkspace();
+      } catch {
+        dirty = true;
+        message("Could not refresh local tickets. Reopen to retry.");
+      }
+    }
+  };
+  document.addEventListener(
+    "visibilitychange",
+    () => void visible(!document.hidden),
+  );
+  await listen<boolean>("window-visibility", ({ payload }) => visible(payload));
   setupPeople(
     () => ({ id: workspace(), label: workspaceName() }),
     async () => {
@@ -1915,6 +1956,10 @@ async function start() {
     restored: boolean;
   }>("ticket-changed", async (e) => {
     if (workspace() !== "local") return;
+    if (hidden) {
+      dirty = true;
+      return;
+    }
     dashboardChanged("local");
     const { identities_changed, restored, views_changed } = e.payload;
     if (identities_changed || restored) await loadPeople();

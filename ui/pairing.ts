@@ -1,6 +1,5 @@
+import { invoke } from "./ipc.js";
 import { confirmDraft } from "./draft-ui.js";
-
-const { invoke } = window.__TAURI__.core;
 
 function button(label: string, click: () => unknown) {
   const b = document.createElement("button");

@@ -1,7 +1,7 @@
+import { invoke } from "./ipc.js";
 // Only the short-lived code and a local dialog handle enter the webview.
 // Browser destinations, server flow IDs, proofs and sessions stay in Rust.
 export function browserLogin(form: HTMLFormElement, message: HTMLElement) {
-  const { invoke } = window.__TAURI__.core;
   const token = form.querySelector<HTMLInputElement>("#workspaceToken")!;
   const name = form.querySelector<HTMLInputElement>("#workspaceName")!;
   const endpoint = form.querySelector<HTMLInputElement>("#workspaceEndpoint")!;

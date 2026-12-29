@@ -67,6 +67,7 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   let shared;
   let revision = 1;
   let paused;
+  let writing;
   let failed = false;
   const invoke = async (cmd, args = {}) => {
     const { workspace, operation } = args;
@@ -149,6 +150,7 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
       case "get_ticket":
         return { ticket, links: [], notes: [] };
       case "add_note":
+        if (writing) await writing;
         return { id: ticket.id, revision: ++revision };
       default:
         throw Error(operation.op);
@@ -249,7 +251,15 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   await change("east");
   assert.equal(el("comment").value, "private east draft");
   assert.equal(el("drafts").textContent, "Drafts · 2");
+  writing = new Promise((resolve) => {
+    release = resolve;
+  });
   el("detail").querySelector("button.primary").click();
+  await tick();
+  await listeners["request-quit"]();
+  assert.match(el("message").textContent, /Wait for pending changes/);
+  assert.equal(document.querySelector(".draft-dialog[open]"), null);
+  release();
   await tick();
   assert.deepEqual(
     calls.filter((c) => c[1] === "add_note"),

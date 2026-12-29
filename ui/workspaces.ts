@@ -1,3 +1,4 @@
+import { invoke, readOnly } from "./ipc.js";
 import { dashboardChanged, openDashboards } from "./dashboards.js";
 import { openUnified, unifiedConnectionChanged } from "./unified.js";
 import { pairAgent } from "./pairing.js";
@@ -41,7 +42,6 @@ type State = {
   reviews?: number;
 };
 const {
-  core: { invoke },
   event: { listen },
 } = window.__TAURI__;
 const byId = (id: string) => document.getElementById(id)!;
@@ -74,7 +74,6 @@ export const workspaceName = () => profiles.get(active)?.name ?? "Local";
 export const activeAccess = () => connections.get(active)?.access;
 export const workspaceKey = (id = active) =>
   id === local ? local : id + "." + profiles.get(id)!.actor_id;
-const readOnly = /^(list_|get_|search_|aggregate_|validate_|run_saved_view)/;
 
 export async function runInWorkspace<T>(
   op: string,

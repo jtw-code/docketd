@@ -1,3 +1,4 @@
+import { invoke } from "./ipc.js";
 import { confirmDraft } from "./draft-ui.js";
 import { identityLabel, type Identity } from "./people.js";
 
@@ -170,6 +171,10 @@ function chart(
   root.append(legend);
 }
 
+let currentDraft: (() => boolean) | undefined;
+export function hasDashboardDraft() {
+  return currentDraft?.() ?? false;
+}
 let notify: ((workspace: string, offline: boolean) => void) | undefined;
 export function dashboardChanged(workspace: string, offline = false) {
   notify?.(workspace, offline);
@@ -180,7 +185,6 @@ export function openDashboards(
   label: string,
   openTicket: (id: string) => Promise<void>,
 ) {
-  const { invoke } = window.__TAURI__.core;
   const run = <T>(op: string, input?: object) =>
     invoke<T>("ticket", {
       workspace,
@@ -260,10 +264,14 @@ export function openDashboards(
     offline = disconnected;
     if (!writing) void refresh();
   };
+  currentDraft = () => !!draft;
   notify = event;
   box.onclose = () => {
     generation++;
-    if (notify === event) notify = undefined;
+    if (notify === event) {
+      notify = undefined;
+      currentDraft = undefined;
+    }
     box.remove();
   };
   function unavailable(message: string) {

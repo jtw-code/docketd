@@ -41,6 +41,9 @@ try {
       revision: 1,
     }));
     const listeners = {};
+    window.appEvent = (name, payload) => listeners[name]({ payload });
+    window.searches = 0;
+    window.quitCount = 0;
     window.__TAURI__ = {
       event: {
         listen: (k, fn) => {
@@ -49,6 +52,10 @@ try {
       },
       core: {
         invoke: async (cmd, args = {}) => {
+          if (cmd === "quit_app") {
+            window.quitCount++;
+            return;
+          }
           if (cmd === "workspace_list")
             return [
               {
@@ -122,6 +129,7 @@ try {
             case "list_target_versions":
               return [];
             case "search_tickets":
+              window.searches++;
               return tickets.map((t) => ({ ...t, excerpt: "Excerpt" }));
             case "get_ticket":
               return {
@@ -240,9 +248,46 @@ try {
   );
   await press("Enter");
   await page.locator("#detail").getByText("Done", { exact: true }).waitFor();
+  // A fresh renderer restores persisted drafts. Closing a tray window keeps
+  // the editor alive. A hidden burst must trigger a single catch-up read.
+  await page.reload();
+  await page.waitForSelector("#comment");
+  await page.locator("#comment").fill("Draft review text");
+  await page.evaluate(async () => {
+    await window.appEvent("window-visibility", false);
+    window.searches = 0;
+    for (let n = 0; n < 50; n++)
+      await window.appEvent("ticket-changed", { reviews: n });
+  });
+  assert.equal(await page.evaluate(() => window.searches), 0);
+  await page.evaluate(() => window.appEvent("window-visibility", true));
+  assert.equal(await page.evaluate(() => window.searches), 1);
+  assert.equal(
+    await page.locator("#comment").inputValue(),
+    "Draft review text",
+  );
+  await page.evaluate(() => {
+    void window.appEvent("request-quit");
+    void window.appEvent("request-quit");
+  });
+  await page.waitForSelector("dialog.draft-dialog[open]");
+  assert.equal(await page.locator("dialog.draft-dialog[open]").count(), 1);
+  await page.locator("dialog.draft-dialog .dismiss").click();
+  assert.equal(await page.evaluate(() => window.quitCount), 0);
+  await page.reload();
+  await page.waitForSelector("#comment");
+  assert.equal(
+    await page.locator("#comment").inputValue(),
+    "Draft review text",
+  );
+  await page.evaluate(() => {
+    void window.appEvent("request-quit");
+  });
+  await page.locator("dialog.draft-dialog .primary").click();
+  await page.waitForFunction(() => window.quitCount === 1);
   assert.deepEqual(errors, []);
   console.log(
-    "Chromium keyboard review and dialog flows, WCAG A/AA scans and window layout checks passed.",
+    "Chromium keyboard review, draft restoration, tray event simulation, WCAG A/AA scans and window layout checks passed.",
   );
 } finally {
   await browser.close();

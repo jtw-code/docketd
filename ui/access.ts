@@ -1,3 +1,4 @@
+import { invoke } from "./ipc.js";
 import { identityActive, identityLabel, type Identity } from "./people.js";
 
 type Scope = string[] | null;
@@ -118,7 +119,6 @@ function stamp(seconds: number | null) {
 }
 
 export function openAccess(workspace: string, label: string) {
-  const { invoke } = window.__TAURI__.core;
   function manage<T>(action: string, args: object = {}) {
     return invoke<T>("workspace_manage", {
       workspace,
