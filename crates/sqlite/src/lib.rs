@@ -1,4 +1,5 @@
 mod activity;
+mod auth;
 mod dql;
 mod identities;
 #[path = "storage/links.rs"]
@@ -10,6 +11,7 @@ mod tests;
 mod views;
 use anyhow::{ensure, Context, Result};
 use docketd_core::{model::*, *};
+use docketd_storage::auth::{Access,Forbidden};
 use docketd_storage::{
     ArchiveStore, IdentityRepository, Outcome, ProjectRepository, TicketRepository,
     TransactionalWriter, ViewRepository,
@@ -431,6 +433,12 @@ impl ProjectRepository for SqliteStore {
     }
 }
 impl IdentityRepository for SqliteStore {
+    fn visible_users(&self,access:&Access)->Result<Vec<Identity>>{
+        match &access.projects {
+            None=>self.identities(),
+            Some(scope)=>auth::visible_users(&*self.connection()?,scope,&access.actor.owner_id),
+        }
+    }
     fn identities(&self) -> Result<Vec<Identity>> {
         identities::list(&*self.connection()?)
     }
@@ -467,24 +475,37 @@ impl TicketRepository for SqliteStore {
     ) -> Result<Vec<Hit>> {
         search(&*self.connection()?, s, query, scope)
     }
-    fn labels(&self) -> Result<Vec<String>> {
-        all(
-            &*self.connection()?,
-            "SELECT DISTINCT value COLLATE NOCASE FROM tickets, json_each(labels) ORDER BY 1",
-            |r| r.get(0),
-        )
+    fn labels(&self,scope:Option<&[String]>) -> Result<Vec<String>> {
+        list_values(&*self.connection()?, "SELECT DISTINCT value COLLATE NOCASE FROM tickets, json_each(labels) WHERE (?1 IS NULL OR project IN (SELECT value FROM json_each(?1))) ORDER BY 1",scope)
     }
-    fn target_versions(&self) -> Result<Vec<String>> {
-        all(&*self.connection()?, "SELECT DISTINCT target_version FROM tickets WHERE target_version IS NOT NULL ORDER BY target_version COLLATE release_version", |r| r.get(0))
+    fn target_versions(&self,scope:Option<&[String]>) -> Result<Vec<String>> {
+        list_values(&*self.connection()?, "SELECT DISTINCT target_version FROM tickets WHERE target_version IS NOT NULL AND (?1 IS NULL OR project IN (SELECT value FROM json_each(?1))) ORDER BY target_version COLLATE release_version",scope)
     }
 }
+fn list_values(db:&Connection,sql:&str,scope:Option<&[String]>)->Result<Vec<String>>{
+    let mut statement=db.prepare(sql)?;
+    let rows=statement.query_map([scope.map(serde_json::to_string).transpose()?],|r|r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
 impl TransactionalWriter for SqliteStore {
-    fn write(&self, op: Operation, caller: &Actor) -> Result<Outcome> {
-        op.authorize(caller.origin)?;
+    fn write(&self, op: Operation, access:&Access) -> Result<Outcome> {
+        access.authorize(&op)?;
+        let caller=&access.actor;
         let request = op.request_key(caller)?;
         let mut db = self.connection()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         caller.check(&identities::require_active(&tx, &caller.id)?)?;
+        if access.credential_id.is_some() {auth::recheck(&tx,access)?;}
+        if access.projects.is_some() {
+            let view_id=match &op {
+                Operation::SaveView(v)=>v.id.as_deref(),
+                Operation::DeleteView(v)=>Some(v.id.as_str()),
+                _=>None,
+            };
+            if let Some(id)=view_id {
+                ensure!(views::list(&tx,&caller.owner_id)?.iter().any(|v|v.id==id && access.view_visible(v)),Forbidden);
+            }
+        }
         let payload = json!(op).to_string();
         if let Some(key) = &request {
             if let Some((prev, result)) = tx
@@ -500,6 +521,18 @@ impl TransactionalWriter for SqliteStore {
                     "Request ID already used for another operation"
                 );
                 return Ok(Outcome::Unchanged(serde_json::from_str(&result)?));
+            }
+        }
+        if access.credential_id.is_some() {
+            let assignment=match &op {
+                Operation::CreateTicket(a)=>a.assignee_id.as_deref().map(|id| (a.project.as_str(),id)),
+                Operation::UpdateTicket(a)=>a.assignee_id.as_deref().map(|id|(a.id.as_str(),id)),
+                Operation::AssignTicket(a)=>Some((a.id.as_str(),a.assignee_id.as_str())),
+                _=>None,
+            };
+            if let Some((project,id))=assignment.filter(|(_,id)|!id.is_empty()){
+                let prefix=project.split('-').next().unwrap().to_ascii_uppercase();
+                ensure!(auth::visible_users(&tx,&[prefix],&caller.owner_id)?.iter().any(|person|person.id==id),Forbidden);
             }
         }
         let result = write(&tx, op, caller)?;
@@ -553,6 +586,8 @@ impl ArchiveStore for SqliteStore {
             tx.query_row(
                 "SELECT NOT EXISTS(SELECT 1 FROM projects)
                     AND NOT EXISTS(SELECT 1 FROM requests)
+                    AND NOT EXISTS(SELECT 1 FROM auth_credentials)
+                    AND NOT EXISTS(SELECT 1 FROM auth_grants)
                     AND NOT EXISTS(SELECT 1 FROM saved_views)
                     AND NOT EXISTS(SELECT 1 FROM identities WHERE id <> ?)",
                 [Caller::DEFAULT_OWNER],

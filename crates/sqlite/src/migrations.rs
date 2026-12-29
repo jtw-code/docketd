@@ -29,6 +29,8 @@ const MIGRATIONS: &[fn(&Connection) -> Result<()>] = &[
     |db| Ok(db.execute_batch(include_str!("identities.sql"))?),
     |db| Ok(db.execute_batch(include_str!("activity.sql"))?),
     |db| Ok(db.execute_batch(include_str!("note_index.sql"))?),
+    |db| Ok(db.execute_batch(include_str!("auth.sql"))?),
+    |db| Ok(db.execute_batch(include_str!("scoped_index.sql"))?),
 ];
 
 fn schema_version(db: &Connection) -> Result<usize> {
@@ -187,7 +189,7 @@ mod tests {
     fn failure_in_final_step_rolls_back_all_steps_and_allows_retry() -> Result<()> {
         let mut db = legacy_db()?;
         // Fail after both the original FTS table and its triggers have been replaced.
-        db.execute("CREATE TABLE note_fragments(conflict INTEGER)", [])?;
+        db.execute("CREATE TABLE searchable_notes(conflict INTEGER)", [])?;
         assert!(migrate(&mut db).is_err());
         assert_eq!(schema_version(&db)?, 0);
         assert_eq!(
@@ -208,9 +210,72 @@ mod tests {
             ),
             0
         );
-        db.execute("DROP TABLE note_fragments", [])?;
+        db.execute("DROP TABLE searchable_notes", [])?;
         migrate(&mut db)?;
         assert_eq!(schema_version(&db)?, MIGRATIONS.len());
+        Ok(())
+    }
+
+    #[test]
+    fn old_link_history_stays_private_after_upgrade_rebuild_and_restart() -> Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        {
+            let db = Connection::open(&path)?;
+            for step in &MIGRATIONS[..9] {
+                step(&db)?;
+            }
+            db.pragma_update(None, "user_version", 9)?;
+            db.execute_batch("
+                INSERT INTO projects VALUES('LAB','Lab',1);
+                INSERT INTO tickets(id,project,title,description,status,priority,labels,created,updated,revision)
+                    VALUES('LAB-1','LAB','Fix','', 'Backlog','Normal','[]','2026-01-01','2026-01-01',3);
+                INSERT INTO notes(ticket,author,kind,body,urls,created) VALUES
+                    ('LAB-1','agent','work','Visible research','[]','2026-01-01'),
+                    ('LAB-1','agent','link','Linked · LAB-1 blocks GOLD-42','[]','2026-01-01'),
+                    ('LAB-1','agent','link','Unlinked · LAB-1 blocks GOLD-42','[]','2026-01-01');
+            ")?;
+            assert_eq!(
+                scalar(&db, "SELECT count(*) FROM ft WHERE ft MATCH 'gold'"),
+                1
+            );
+            assert_eq!(
+                scalar(
+                    &db,
+                    "SELECT count(*) FROM note_words WHERE note_words MATCH 'gold'"
+                ),
+                2
+            );
+        }
+        for restart in [false, true] {
+            let store = SqliteStore::open(&path)?;
+            let db = store.connection()?;
+            for (table, hidden, visible) in [
+                ("ft", "gold", "research"),
+                ("note_words", "gold", "research"),
+                ("fragments", "old", "esea"),
+                ("note_fragments", "old", "esea"),
+            ] {
+                let count = |term| {
+                    scalar(
+                        &db,
+                        &format!("SELECT count(*) FROM {table} WHERE {table} MATCH '{term}'"),
+                    )
+                };
+                assert_eq!(count(hidden), 0);
+                assert_eq!(count(visible), 1);
+                if !restart {
+                    db.execute_batch(&format!("INSERT INTO {table}({table}) VALUES('rebuild')"))?;
+                }
+            }
+            assert_eq!(
+                scalar(
+                    &db,
+                    "SELECT count(*) FROM notes WHERE body LIKE '%GOLD-42%'"
+                ),
+                2
+            );
+        }
+        std::fs::remove_file(path)?;
         Ok(())
     }
 

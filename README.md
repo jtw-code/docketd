@@ -27,7 +27,7 @@ See [workspace architecture and build commands](docs/architecture.md). Only laun
 
 For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` to create `src-tauri/target/release/bundle/macos/docketd.app`. Pass `--hidden` to the executable to start in the background. The first launch starts with no projects. Every ticket requires an explicit project. Select **+ New project** between **Settings** and **New ticket** or in the new ticket form. Each project has a permanent prefix and its own ticket counter.
 
-The [standalone server](docs/server.md) runs the same operations on a separate SQLite database. Use only on loopback or a private network of trusted clients while authentication is pending.
+The [standalone server](docs/server.md) runs the same operations on a separate SQLite database. For shared use, [enroll an administrator and issue individual credentials](docs/api.md) and [configure HTTPS](docs/tls.md).
 
 ## Appearance and search
 
@@ -107,6 +107,10 @@ Either direction is selectable. For example, if APP-1 needs API-2, call `link_ti
 ```
 
 Reading API-2 now shows `required_by` and APP-1 in `get_ticket.links`. Use the linked entry’s `id` as `target_id` when removing it. A change records activity and advances both revisions in one transaction. The response includes `changed`, `revision` and `target_revision`. With a current revision, repeating an existing link or removing an absent link returns `changed: false`. On a revision conflict, reread the original ticket before retrying.
+
+### Drafts
+
+The desktop preserves edits locally. Open **Drafts** to review saved work and compare stale edits before resubmitting. See [draft storage and limitations](docs/drafts.md).
 
 ### People and agents
 

@@ -1,0 +1,73 @@
+# HTTP API and named access
+
+The embedded desktop runs the local MCP endpoint. The standalone server offers MCP at `/mcp` and a JSON API at `/api/v1`. The two transports share operation handling, argument validation, revision checks, scope enforcement and receipts. A future incompatible HTTP contract will use another version prefix. Clients should tolerate additional response fields.
+
+## Enrollment
+
+Start with a private directory and the server stopped. This example creates a new human administrator and generates an initial bearer credential in a **new** file. Keep the file outside the database directory, backups, logs and version control.
+
+```sh
+umask 077
+docketd-server enroll --database /var/lib/docketd/tickets.sqlite3 \
+  --admin-name Alice --auth-token-file /run/secrets/docketd-initial
+docketd-server --database /var/lib/docketd/tickets.sqlite3 --auth required
+```
+
+Use a private writable directory for the enrollment file. The command refuses re-enrollment and refuses to overwrite existing files. A failed enrollment can leave an unused output file. The running server needs only the enrolled database. Record the secret in protected storage and remove the temporary handoff when ready. The initial credential has no expiration. Rotate or revoke it once another administrator has durable access. Retain a recovery path before the final expiring administrator credential expires. If all access is lost, [restore a portable backup to a fresh database](backup.md), enroll an administrator and reissue grants and credentials. There is no password reset or credential export.
+
+Authenticated use outside loopback requires [direct TLS or an explicitly trusted proxy](tls.md). The server refuses anonymous startup for an enrolled database. An explicitly unauthenticated test server gives anyone with network access full ticket access as Default User. The local desktop continues to run without client credentials. Use separate operating-system accounts and prevent access to the local data directory and listener when the other users of a machine are untrusted. For a shared installation use the authenticated server and separate credentials.
+
+## Requests
+
+Send one `Authorization: Bearer <secret>` header on **every** authenticated HTTP and MCP request. Omit the header on the local desktop. Do not send tokens in URLs. Use an independent token per device or agent instance. Each identity has a permanent ID. Providing the same secret to two Codex clients attributes both clients to the same identity.
+
+| Route | Request | Response |
+| --- | --- | --- |
+| `GET /api/v1/whoami` | No body | Actor ID, human owner, origin, role, effective project list, write and project-creation access, credential ID and expiration |
+| `POST /api/v1/operations` | JSON with `op` and optional `input` | A result object or an object with an `items` array |
+| `POST /api/v1/auth` | JSON with `action` and its arguments | Credential, grant, list or session response |
+
+Use `Content-Type: application/json`. Missing or invalid credentials return 401, denied operations 403, stale revisions 409 and invalid inputs 400. Failures contain `error`. Revision conflicts also include `current_revision`. Invalid DQL can include UTF-8 offsets `start` and `end`. Dates in ticket records are UTC. Credential timestamps are Unix seconds.
+
+The operations use the [MCP shapes](../README.md#tool-contract). Use `add_project` for MCP's `create_project`. Other shared operation names are `list_projects`, `get_ticket`, `search_tickets`, `validate_query`, `aggregate_tickets`, `create_ticket`, `update_ticket`, `assign_ticket`, `unassign_ticket`, `add_note`, `link_tickets`, `unlink_tickets`, `list_users`, `list_saved_views` and `run_saved_view`.
+
+```json
+{"op":"search_tickets","input":{"project":"APP","dql":"assignee IN (currentUser(), myAgents())","limit":20}}
+```
+
+Additional operations include `list_labels`, `list_target_versions`, `review` (human approval with ID, expected revision, text and optional commit), `save_identity`, `save_view` and `delete_view`. Create a view with `name`, `pinned` and `search`. Include `id` and `expected_revision` to replace a view or identity. Delete a view with those two fields. Scoped credentials can access personal views with an explicit permitted project. Ticket creation and note retries use the same request ID and unchanged payload across transports. Retry keys belong to a principal and survive device credential rotation.
+
+## Provisioning
+
+An unrestricted human administrator can manage people, grants and tokens. Use `save_identity` with `name` and `active` to create a human. Create each agent with an existing human's `owner_id` and an optional instance label. The server chooses the ID and prevents reassignment of ownership.
+
+```json
+{"op":"save_identity","input":{"name":"Codex","instance":"MacBook","owner_id":"HUMAN_ID","active":true}}
+```
+
+POST the following shapes to `/api/v1/auth`, replacing the IDs and setting an expiry in the next 365 days.
+
+```json
+{"action":"set_grant","user_id":"HUMAN_ID","role":"member","projects":["APP"],"create_projects":false}
+```
+
+```json
+{"action":"issue","principal_id":"AGENT_ID","name":"Codex on MacBook","projects":["APP"],"write":true,"expires_at":0}
+```
+
+The example's zero expiry deliberately requires replacement. Use `projects: null` for all projects and `[]` for none. A token's scope intersects its human owner's grants. Viewers and read-only tokens cannot write. Members can write with a writable credential. Project creation requires a human with a workspace-wide writable grant and the separate creation permission. Agents cannot administer the workspace. Deactivation revokes credentials, including those of an owner's agents. A profile retains its history. The server rejects changes that would remove the last currently usable administrator.
+
+| Action | Arguments and behavior |
+| --- | --- |
+| `whoami` | Returns current effective access. |
+| `list_grants`, `list_credentials` | Returns metadata including token names, public IDs, last use, scope, expiry and revocation. |
+| `issue`, `rotate` | The returned `secret` is shown once. Rotate by public `id`. Rotation creates a new ID and invalidates the previous token and its sessions. |
+| `revoke` | Supply the public `id`. Other device credentials continue working. |
+| `start_session` | Exchange a valid token for a session limited to one hour and capped by the parent expiry. |
+| `renew_session`, `sign_out` | Use the current session as the bearer credential. Renewal replaces the session. Sign-out invalidates it. |
+
+Authenticated MCP operates in stateless mode. A proxy must preserve each client's bearer credential or use a distinct upstream registration for each principal. A single shared upstream credential cannot distinguish owners. This build supports manually provisioned bearer credentials. Interactive OAuth discovery and SSO remain separate work. Servers behind proxies never derive the actor from forwarded identity headers. See the [MCP session guidance](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices) and [OWASP guidance on opaque session identifiers](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).
+
+## Verification
+
+Run `bash tests/access/run.sh` to compare HTTP and MCP results and exercise credential lifecycle and project restrictions in disposable Docker containers. Run `bash tests/tls/run.sh` to check direct HTTPS and the reverse proxy. Neither test needs access to a desktop installation.

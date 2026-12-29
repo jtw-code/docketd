@@ -383,6 +383,63 @@ mod tests {
     }
 
     #[test]
+    fn generated_link_bodies_are_excluded_from_text_filters_snippets_and_counts() -> Result<()> {
+        let store = store()?;
+        let db = store.connection()?;
+        db.execute_batch("
+            INSERT INTO projects VALUES('GOLD','Private',42);
+            INSERT INTO tickets(id,project,title,description,status,priority,labels,created,updated,revision)
+              VALUES('GOLD-42','GOLD','Private','', 'Backlog','Normal','[]','2026-01-01','2026-01-01',2);
+            INSERT INTO ticket_links VALUES('APP-2','blocks','GOLD-42');
+            INSERT INTO notes(ticket,author,kind,body,urls,created) VALUES
+              ('APP-2','human','link','Linked · APP-2 blocks GOLD-42','[]','2026-01-01'),
+              ('GOLD-42','human','link','Linked · GOLD-42 blocked_by APP-2','[]','2026-01-01');
+        ")?;
+        let projects = ["APP".to_string()];
+        let scope = Some(&projects[..]);
+        for filters in [
+            json!({"query":"GOLD"}),
+            json!({"query":"gold-42"}),
+            json!({"query":"old"}),
+            json!({"dql":"text ~ GOLD"}),
+            json!({"dql":"note.text ~ 'GOLD'"}),
+            json!({"dql":"note.text ~ 'old'"}),
+            json!({"dql":"note.text = 'Linked · APP-2 blocks GOLD-42'"}),
+            json!({"dql":"note.text IN ('Linked · APP-2 blocks GOLD-42','nothing')"}),
+            json!({"dql":"note.kind = link AND note.text IS NOT EMPTY"}),
+        ] {
+            let s: Search = serde_json::from_value(filters.clone())?;
+            let q = s.dql.as_deref().map(docketd_query::parse).transpose()?;
+            assert!(
+                search(&db, s.clone(), q.clone(), scope)?.is_empty(),
+                "{filters}"
+            );
+            assert_eq!(
+                aggregate(
+                    &db,
+                    Aggregate {
+                        search: s,
+                        group_by: None
+                    },
+                    q,
+                    scope
+                )?[0]
+                    .count,
+                0,
+                "{filters}"
+            );
+        }
+        let q: Search = serde_json::from_value(json!({"query":"backoff","note_kind":"link"}))?;
+        let hits = search(&db, q, None, scope)?;
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].excerpt.contains("backoff"));
+        assert!(!hits[0].excerpt.contains("GOLD"));
+        assert_eq!(ids(&db, "note.kind = link", json!({}))?.len(), 2);
+        assert!(ids(&db, "note.text ~ GOLD", json!({}))?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn note_indexes_rebuild_from_existing_history() -> Result<()> {
         let db = Connection::open_in_memory()?;
         db.execute_batch(include_str!("schema.sql"))?;

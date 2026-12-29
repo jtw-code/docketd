@@ -1,22 +1,25 @@
 //! Application operations and storage contracts shared by every transport.
+pub mod auth;
 use anyhow::{ensure, Context, Result};
+use auth::{Access, Forbidden};
 use docketd_core::{model::*, Caller, Conflict};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub trait ProjectRepository {
     fn projects(&self) -> Result<Vec<Project>>;
 }
 pub trait IdentityRepository {
     fn identities(&self) -> Result<Vec<Identity>>;
+    fn visible_users(&self, access: &Access) -> Result<Vec<Identity>>;
 }
 pub trait ViewRepository {
     fn saved_views(&self, owner: &str) -> Result<Vec<SavedView>>;
 }
 pub trait TicketRepository {
-    fn labels(&self) -> Result<Vec<String>>;
-    fn target_versions(&self) -> Result<Vec<String>>;
+    fn labels(&self, scope: Option<&[String]>) -> Result<Vec<String>>;
+    fn target_versions(&self, scope: Option<&[String]>) -> Result<Vec<String>>;
     fn reviews(&self) -> Result<i64>;
     fn detail(&self, lookup: Lookup) -> Result<Detail>;
     fn search(
@@ -36,7 +39,7 @@ pub trait TicketRepository {
 /// Persist the operation and any receipt in the same transaction. Never
 /// return Committed until all ticket revisions and history are durable.
 pub trait TransactionalWriter {
-    fn write(&self, operation: Operation, caller: &Actor) -> Result<Outcome>;
+    fn write(&self, operation: Operation, access: &Access) -> Result<Outcome>;
 }
 pub enum Outcome {
     Unchanged(Value),
@@ -100,7 +103,7 @@ pub fn fault(error: &anyhow::Error) -> Value {
 }
 
 pub struct Service {
-    provider: Box<dyn Provider>,
+    provider: Arc<dyn Provider>,
     // Serialize commits with publication, so a late event cannot undo a newer
     // review count. Observers must not issue writes synchronously.
     publish: Mutex<Box<dyn Fn(Change) + Send>>,
@@ -108,6 +111,9 @@ pub struct Service {
 
 impl Service {
     pub fn new(provider: Box<dyn Provider>, publish: impl Fn(Change) + Send + 'static) -> Self {
+        Self::shared(Arc::from(provider), publish)
+    }
+    pub fn shared(provider: Arc<dyn Provider>, publish: impl Fn(Change) + Send + 'static) -> Self {
         Self {
             provider,
             publish: Mutex::new(Box::new(publish)),
@@ -123,9 +129,24 @@ impl Service {
     /// Only callers verified by a transport may supply an actor. No incoming
     /// operation can choose an author, owner, editor or reviewer.
     pub fn run_as(&self, operation: Operation, actor: &Actor) -> Result<Value> {
+        self.run_with(operation, &Access::local(actor.clone()))
+    }
+
+    pub fn run_with(&self, operation: Operation, access: &Access) -> Result<Value> {
         use Operation::*;
+        let actor = &access.actor;
         let caller = actor.origin;
-        operation.authorize(caller)?;
+        access.authorize(&operation)?;
+        let scope = access.projects.as_deref();
+        let users = || self.provider.visible_users(access);
+        let views = || -> Result<Vec<SavedView>> {
+            Ok(self
+                .provider
+                .saved_views(&actor.owner_id)?
+                .into_iter()
+                .filter(|v| access.view_visible(v))
+                .collect())
+        };
         if actor.id != Caller::DEFAULT_OWNER || actor.owner_id != Caller::DEFAULT_OWNER {
             let people = self.provider.identities()?;
             let person = people
@@ -142,57 +163,66 @@ impl Service {
             );
         }
         match operation {
-            ListUsers => Ok(json!(self.provider.identities()?)),
-            ListSavedViews => Ok(json!(self.provider.saved_views(&actor.owner_id)?)),
+            ListUsers => Ok(json!(users()?)),
+            ListSavedViews => Ok(json!(views()?)),
             RunSavedView(input) => {
-                let view = self
-                    .provider
-                    .saved_views(&actor.owner_id)?
+                let view = views()?
                     .into_iter()
                     .find(|v| v.id == input.id)
                     .ok_or_else(|| anyhow::anyhow!("Saved view not found"))?;
                 let mut search = view.search;
                 search.offset = input.offset;
                 search.limit = input.limit;
-                self.run_as(SearchTickets(search), actor)
+                self.run_with(SearchTickets(search), access)
             }
-            ListProjects => Ok(json!(self.provider.projects()?)),
-            ListLabels => Ok(json!(self.provider.labels()?)),
-            ListTargetVersions => Ok(json!(self.provider.target_versions()?)),
-            GetTicket(a) => Ok(json!(self.provider.detail(a)?)),
+            ListProjects => Ok(json!(self
+                .provider
+                .projects()?
+                .into_iter()
+                .filter(|p| access.can_read(&p.prefix))
+                .collect::<Vec<_>>())),
+            ListLabels => Ok(json!(self.provider.labels(scope)?)),
+            ListTargetVersions => Ok(json!(self.provider.target_versions(scope)?)),
+            GetTicket(a) => {
+                let mut detail = self.provider.detail(a)?;
+                if scope.is_some() {
+                    ensure!(access.can_read(&detail.ticket.project), Forbidden);
+                    detail.links.retain(|link| access.ticket_visible(&link.id));
+                    for note in &mut detail.notes {
+                        if note.kind == "link"
+                            && !note
+                                .text
+                                .split_whitespace()
+                                .last()
+                                .is_some_and(|id| access.ticket_visible(id))
+                        {
+                            note.text = "Updated a restricted link".to_owned();
+                        }
+                    }
+                }
+                Ok(json!(detail))
+            }
             ValidateQuery(a) => Ok(
-                match docketd_query::parse_for(
-                    &a.dql,
-                    &actor.owner_id,
-                    &self.provider.identities()?,
-                ) {
+                match docketd_query::parse_for(&a.dql, &actor.owner_id, &users()?) {
                     Ok(_) => json!({"valid":true}),
                     Err(e) => json!({"valid":false,"error":e.message,"start":e.start,"end":e.end}),
                 },
             ),
             AggregateTickets(a) => {
                 let query = if let Some(dql) = &a.search.dql {
-                    Some(docketd_query::parse_for(
-                        dql,
-                        &actor.owner_id,
-                        &self.provider.identities()?,
-                    )?)
+                    Some(docketd_query::parse_for(dql, &actor.owner_id, &users()?)?)
                 } else {
                     None
                 };
-                Ok(json!(self.provider.aggregate(a, query, None)?))
+                Ok(json!(self.provider.aggregate(a, query, scope)?))
             }
             SearchTickets(s) => {
                 let query = if let Some(dql) = &s.dql {
-                    Some(docketd_query::parse_for(
-                        dql,
-                        &actor.owner_id,
-                        &self.provider.identities()?,
-                    )?)
+                    Some(docketd_query::parse_for(dql, &actor.owner_id, &users()?)?)
                 } else {
                     None
                 };
-                Ok(json!(self.provider.search(s, query, None)?))
+                Ok(json!(self.provider.search(s, query, scope)?))
             }
             mut mutation => {
                 let identities_changed = matches!(mutation, SaveIdentity(_));
@@ -203,15 +233,11 @@ impl Service {
                     input.search.limit = None;
                     input.search.offset = None;
                     if let Some(dql) = input.search.dql.as_deref() {
-                        docketd_query::parse_for(
-                            dql,
-                            &actor.owner_id,
-                            &self.provider.identities()?,
-                        )?;
+                        docketd_query::parse_for(dql, &actor.owner_id, &users()?)?;
                     }
                 }
                 let publish = self.publish.lock().unwrap_or_else(|e| e.into_inner());
-                match self.provider.write(mutation, actor)? {
+                match self.provider.write(mutation, access)? {
                     Outcome::Unchanged(value) => Ok(value),
                     Outcome::Committed { value, reviews } => {
                         let mut tickets = Vec::new();

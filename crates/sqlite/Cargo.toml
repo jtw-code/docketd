@@ -4,6 +4,8 @@ version.workspace = true
 edition = "2021"
 
 [dependencies]
+getrandom = "0.4"
+sha2 = "0.11"
 anyhow.workspace = true
 docketd-query.workspace = true
 docketd-core.workspace = true

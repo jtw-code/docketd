@@ -9,6 +9,7 @@ use std::{
 
 pub const USAGE: &str = "\
 docketd-server [--config PATH] [OPTIONS]
+docketd-server enroll --database FILE --auth-token-file NEW_FILE --admin-name NAME
 docketd-server backup ARCHIVE [--config PATH] [--database SOURCE]
 docketd-server verify ARCHIVE
 docketd-server restore ARCHIVE [--config PATH] [--database NEW_FILE]
@@ -18,7 +19,11 @@ docketd-server restore ARCHIVE [--config PATH] [--database NEW_FILE]
   --bind IP[:PORT]                Default 127.0.0.1:47831
   --port PORT                     Separate TCP port (1–65535)
   --allowed-host HOST:PORT        Additional HTTP Host, repeatable
-  --allow-unauthenticated         Permit non-loopback binding on an isolated network
+  --auth required                 Require enrolled credentials
+  --trusted-proxy IP              Accept requests only from this peer
+  --tls-cert-file PATH            TLS PEM certificate chain
+  --tls-key-file PATH             Matching private key
+  --allow-unauthenticated         Opt into an isolated unauthenticated instance
   --no-allow-unauthenticated      Restore the loopback restriction
   -h, --help                      Print this help
   -V, --version                   Print the server version
@@ -36,7 +41,8 @@ struct Layer {
     allowed_hosts: Option<Vec<String>>,
     allow_unauthenticated: Option<bool>,
     database_password_file: Option<PathBuf>,
-    auth_token_file: Option<PathBuf>,
+    auth: Option<String>,
+    trusted_proxy: Option<IpAddr>,
     tls_cert_file: Option<PathBuf>,
     tls_key_file: Option<PathBuf>,
 }
@@ -51,6 +57,10 @@ pub struct Settings {
     pub database: PathBuf,
     pub bind: SocketAddr,
     pub allowed_hosts: Vec<String>,
+    pub trusted_proxy: Option<IpAddr>,
+    pub tls: Option<(PathBuf, PathBuf)>,
+
+    pub allow_unauthenticated: bool,
 }
 
 impl Layer {
@@ -74,7 +84,11 @@ impl Layer {
             "bind" => self.bind = Some(value),
             "port" => self.port = Some(value.parse().context("Invalid port, expected 1–65535")?),
             "database_password_file" => self.database_password_file = Some(value.into()),
-            "auth_token_file" => self.auth_token_file = Some(value.into()),
+            "auth" => self.auth = Some(value),
+            "trusted_proxy" => {
+                self.trusted_proxy =
+                    Some(value.parse().context("Invalid trusted proxy IP address")?)
+            }
             "tls_cert_file" => self.tls_cert_file = Some(value.into()),
             "tls_key_file" => self.tls_key_file = Some(value.into()),
             _ => bail!("Unknown server setting {name}. See --help"),
@@ -145,15 +159,19 @@ impl Settings {
         let mut database = None;
         let mut allow_unauthenticated = false;
         let mut allowed_hosts = Vec::new();
+        let (mut cert, mut key, mut proxy) = (None, None, None);
+        let mut required = false;
         for layer in layers {
-            ensure!(
-                layer.auth_token_file.is_none(),
-                "Token authentication is unavailable in this build"
-            );
-            ensure!(
-                layer.tls_key_file.is_none() && layer.tls_cert_file.is_none(),
-                "TLS is unavailable in this build"
-            );
+            if let Some(auth) = layer.auth {
+                ensure!(
+                    auth == "required",
+                    "Unknown authentication mode. Use required or --allow-unauthenticated"
+                );
+                required = true;
+            }
+            cert = layer.tls_cert_file.or(cert);
+            key = layer.tls_key_file.or(key);
+            proxy = layer.trusted_proxy.or(proxy);
             ensure!(
                 layer.database_password_file.is_none(),
                 "Database credentials are unsupported by SQLite"
@@ -192,8 +210,18 @@ impl Settings {
             _ => bail!("Unsupported database provider. Choose sqlite"),
         };
         ensure!(bind.port() != 0, "Invalid port, expected 1–65535");
-        ensure!(bind.ip().is_loopback() || allow_unauthenticated,
-            "Non-loopback binding requires --allow-unauthenticated. Use only on an isolated network.");
+        let tls = match (cert, key) {
+            (Some(c), Some(k)) => Some((c, k)),
+            (None, None) => None,
+            _ => bail!("Provide both TLS certificate and key files"),
+        };
+        ensure!(
+            !required || !allow_unauthenticated,
+            "Choose one authentication mode"
+        );
+        ensure!(bind.ip().is_loopback() || allow_unauthenticated ||
+            (required && (tls.is_some() || proxy.is_some())),
+            "Remote credentials require TLS or a trusted proxy. Only use --allow-unauthenticated on an isolated network.");
         for host in &allowed_hosts {
             let authority = host
                 .parse::<Authority>()
@@ -217,6 +245,9 @@ impl Settings {
             database,
             bind,
             allowed_hosts,
+            trusted_proxy: proxy,
+            tls,
+            allow_unauthenticated,
         })
     }
 

@@ -1,15 +1,18 @@
+mod api;
 mod archive;
 mod config;
+mod enroll;
+mod tls;
 
 use anyhow::{Context, Result};
 use config::{DatabaseProvider, Settings};
-use docketd_storage::{Provider, Service};
+use docketd_storage::{auth::AuthStore, Service};
 use std::{env, future::IntoFuture, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-fn open_provider(settings: &Settings) -> Result<Box<dyn Provider>> {
+fn open_provider(settings: &Settings) -> Result<Arc<docketd_sqlite::SqliteStore>> {
     match settings.provider {
-        DatabaseProvider::Sqlite => Ok(Box::new(
+        DatabaseProvider::Sqlite => Ok(Arc::new(
             docketd_sqlite::SqliteStore::open(&settings.database).with_context(|| {
                 format!(
                     "Cannot open SQLite database {}",
@@ -53,6 +56,7 @@ async fn main() -> Result<()> {
         })
         .collect::<Result<Vec<_>>>()?;
     match args.first().map(String::as_str) {
+        Some("enroll") => return enroll::run(&args[1..]),
         Some(command @ ("backup" | "verify" | "restore")) => {
             return archive::run(command, &args[1..]);
         }
@@ -69,23 +73,38 @@ async fn main() -> Result<()> {
     let settings = Settings::load(args)?;
     let signal = shutdown_signal().context("Cannot register shutdown signal handler")?;
     let address = settings.bind;
+    let tls = match &settings.tls {
+        Some((cert, key)) => Some(tls::load(cert, key).await?),
+        None => None,
+    };
     let listener = tokio::net::TcpListener::bind(address)
         .await
         .with_context(|| format!("Cannot bind {address}"))?;
-    let store = Arc::new(Service::new(open_provider(&settings)?, |_| {}));
-    let sessions = CancellationToken::new();
-    let router = docketd_mcp::router_with_shutdown(
-        store,
-        address.port(),
-        settings.allowed_hosts,
-        sessions.clone(),
+    let provider = open_provider(&settings)?;
+    let enrolled = provider.enrolled()?;
+    anyhow::ensure!(
+        !enrolled || !settings.allow_unauthenticated,
+        "Cannot start an enrolled workspace without authentication"
     );
+    anyhow::ensure!(enrolled || settings.allow_unauthenticated,"Enroll the first administrator or explicitly choose --allow-unauthenticated for an isolated test workspace");
+    let store = Arc::new(Service::shared(provider.clone(), |_| {}));
+    let sessions = CancellationToken::new();
+    let router = api::router(&settings, store, provider, sessions.clone());
+    eprintln!(
+        "MCP and HTTP API listening on {address} (authentication {})",
+        if enrolled { "required" } else { "disabled" }
+    );
+    if let Some(config) = tls {
+        return tls::serve(listener, router, config, signal, sessions).await;
+    }
     let stop = CancellationToken::new();
-    let server = axum::serve(listener, router)
-        .with_graceful_shutdown(stop.clone().cancelled_owned())
-        .into_future();
+    let server = axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(stop.clone().cancelled_owned())
+    .into_future();
     tokio::pin!(server);
-    eprintln!("Unauthenticated MCP listening on {address}");
     tokio::select! {
         result = &mut server => return Ok(result?),
         _ = signal => {}

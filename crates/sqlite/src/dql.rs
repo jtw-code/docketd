@@ -148,7 +148,8 @@ impl Bindings {
                     Label | NoteUrl => "item.value COLLATE NOCASE",
                     NoteKind => "n.kind",
                     NoteAuthor => "n.author",
-                    NoteText => "n.body COLLATE NOCASE",
+                    // Equality and IN must use the same projection as FTS.
+                    NoteText => "CASE WHEN n.kind <> 'link' THEN n.body END COLLATE NOCASE",
                     NoteCreated => "strftime('%Y-%m-%dT%H:%M:%fZ',n.created)",
                     Text | Commit => bail!("Invalid DQL comparison"),
                 };

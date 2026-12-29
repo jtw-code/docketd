@@ -1,0 +1,97 @@
+# Combined with deploy/compose.yaml. Only the client trusts the test root.
+services:
+  certificates:
+    image: rust:1-slim
+    network_mode: none
+    tmpfs: [/tmp]
+    working_dir: /tmp
+    volumes:
+      - ../tests/tls/certificates.sh:/certificates.sh:ro
+      - roots:/roots
+      - direct:/direct
+      - edge:/edge
+      - enrollment:/enrollment
+    command: ["sh", "/certificates.sh"]
+
+  server:
+    image: ${COMPOSE_PROJECT_NAME}:${DOCKETD_VERSION}
+    restart: "no"
+    volumes:
+      - direct:/keys:ro
+    command:
+      - --bind
+      - 0.0.0.0:47831
+      - --allowed-host
+      - server:47831
+      - --allow-unauthenticated
+      - --database
+      - /var/lib/docketd/tickets.sqlite3
+      - --tls-cert-file
+      - /keys/chain.pem
+      - --tls-key-file
+      - /keys/server.pem
+
+  enroll:
+    image: ${COMPOSE_PROJECT_NAME}:${DOCKETD_VERSION}
+    network_mode: none
+    volumes:
+      - proxied:/var/lib/docketd
+      - enrollment:/enrollment
+    command:
+      - enroll
+      - --database
+      - /var/lib/docketd/proxied.sqlite3
+      - --auth-token-file
+      - /enrollment/token
+      - --admin-name
+      - Test operator
+
+  backend:
+    image: ${COMPOSE_PROJECT_NAME}:${DOCKETD_VERSION}
+    networks: [docketd]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - proxied:/var/lib/docketd
+    command:
+      - --bind
+      - 0.0.0.0:47831
+      - --allowed-host
+      - proxy:8443
+      - --auth
+      - required
+      - --trusted-proxy
+      - ${TEST_PROXY_IP:-192.0.2.1}
+      - --database
+      - /var/lib/docketd/proxied.sqlite3
+
+  proxy:
+    image: node:22-bookworm-slim
+    user: "10001:10001"
+    networks: [docketd]
+    read_only: true
+    volumes:
+      - ../tests/tls/proxy.mjs:/proxy.mjs:ro
+      - edge:/keys:ro
+    command: ["node", "/proxy.mjs"]
+
+  client:
+    image: node:22-bookworm-slim
+    networks: [docketd]
+    read_only: true
+    working_dir: /source
+    environment:
+      NODE_EXTRA_CA_CERTS: /roots/root.pem
+      DOCKETD_TLS_TEST: ${COMPOSE_PROJECT_NAME}
+    volumes:
+      - ../node_modules:/source/node_modules:ro
+      - ../tests:/source/tests:ro
+      - roots:/roots:ro
+      - enrollment:/enrollment:ro
+
+volumes:
+  roots:
+  direct:
+  edge:
+  enrollment:
+  proxied:

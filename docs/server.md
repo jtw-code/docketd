@@ -2,7 +2,7 @@
 
 The `docketd-server` binary serves Streamable HTTP MCP at `/mcp` using its own SQLite file. The default listener is `127.0.0.1:47831`. The server and desktop share a workspace version. Use a separate database and an unused port if running both.
 
-**This build has no authentication or TLS.** Anyone who can reach the listener and supply an accepted Host header can use the tools, including writes. Keep it on loopback or an isolated network of trusted clients. The Compose example uses a private network with no published host ports.
+For shared use, [enroll an administrator and issue individual credentials](api.md), then [configure transport security](tls.md). The example Compose deployment is explicitly unauthenticated on a private network with no host ports. It is intended for isolated tests. Any client on that network can read and change tickets.
 
 ## Run with Docker Compose
 
@@ -31,13 +31,14 @@ Use `deploy/compose.sh stop` for a graceful stop, `deploy/compose.sh start` to r
 
 ## Run the binary
 
-Build only the headless server with `cargo build --locked --release --package docketd-server`. The binary accepts `--help` and `--version`. For example, run it with a TOML file in the current directory.
+Build only the headless server with `cargo build --locked --release --package docketd-server`. The binary accepts `--help` and `--version`. For example, run an isolated test instance with a TOML file in the current directory.
 
 ```toml
 provider = "sqlite"
 database = "./server-tickets.sqlite3"
 bind = "127.0.0.1"
 port = 47832
+allow_unauthenticated = true
 ```
 
 ```sh
@@ -47,7 +48,7 @@ docketd-server --config server.toml
 The same settings can be supplied directly.
 
 ```sh
-docketd-server --provider sqlite --database ./server-tickets.sqlite3 --bind 127.0.0.1:47832
+docketd-server --provider sqlite --database ./server-tickets.sqlite3 --bind 127.0.0.1:47832 --allow-unauthenticated
 ```
 
 ## Configuration reference
@@ -61,15 +62,16 @@ Precedence from highest to lowest is **CLI flags, environment variables, TOML, d
 | `bind` | `DOCKETD_BIND` | `--bind` | IPv4 or IPv6 address, optionally with port. Defaults to `127.0.0.1`. Use brackets for an IPv6 address with a port, e.g. `[::1]:47832`. |
 | `port` | `DOCKETD_PORT` | `--port` | Integer TCP port from 1 to 65535. Default 47831. |
 | `allowed_hosts` | `DOCKETD_ALLOWED_HOSTS` | `--allowed-host` | Additional exact HTTP authorities such as `server:47831`. Use a TOML string array, a comma-separated environment value, or repeat the flag. Defaults to no additions. |
-| `allow_unauthenticated` | `DOCKETD_ALLOW_UNAUTHENTICATED` | `--allow-unauthenticated`, `--no-allow-unauthenticated` | Allow listening outside loopback on a trusted private network. Default `false`. Environment accepts `true` or `false`. |
+| `allow_unauthenticated` | `DOCKETD_ALLOW_UNAUTHENTICATED` | `--allow-unauthenticated`, `--no-allow-unauthenticated` | Explicit anonymous access to an unenrolled workspace. Default `false`. Environment accepts `true` or `false`. |
 | `database_password_file` | `DOCKETD_DATABASE_PASSWORD_FILE` | `--database-password-file` | Reserved database credential path. SQLite does not accept this setting. |
-| `auth_token_file` | `DOCKETD_AUTH_TOKEN_FILE` | `--auth-token-file` | Reserved token credential path. Unavailable in this build. |
-| `tls_cert_file` | `DOCKETD_TLS_CERT_FILE` | `--tls-cert-file` | Reserved TLS certificate path. Unavailable in this build. |
-| `tls_key_file` | `DOCKETD_TLS_KEY_FILE` | `--tls-key-file` | Reserved TLS private key path. Unavailable in this build. |
+| `auth` | `DOCKETD_AUTH` | `--auth` | Use `required` for an enrolled server. Required for authenticated non-loopback binding. |
+| `trusted_proxy` | `DOCKETD_TRUSTED_PROXY` | `--trusted-proxy` | Exact IP of the only allowed peer when using a reverse proxy. |
+| `tls_cert_file` | `DOCKETD_TLS_CERT_FILE` | `--tls-cert-file` | TLS certificate chain PEM file. |
+| `tls_key_file` | `DOCKETD_TLS_KEY_FILE` | `--tls-key-file` | Matching TLS key PEM file. |
 
 A bind address without a port preserves the previously selected port. A bind address with a port overrides both. Specifying a separate port and a combined address in the same layer is an error. The highest-priority host list replaces earlier lists. The MCP transport also allows loopback hostnames and validates browser origins independently.
 
-Use file references for credentials and avoid inline secrets in command arguments, environment values and tracked files. The presence of **any** reserved credential setting stops startup before opening a listener, even with `--allow-unauthenticated`. The server never silently falls back to plain HTTP when TLS is requested. Unknown TOML keys, unknown `DOCKETD_*` variables and malformed values also fail startup.
+Use file references for credentials and avoid inline secrets in command arguments, environment values and tracked files. The administrator credential file is an output of the offline enrollment command. It is never read from the runtime configuration. The server never silently falls back to plain HTTP when TLS is requested. Unknown TOML keys, unknown `DOCKETD_*` variables and malformed values also fail startup.
 
 ## Shutdown and testing
 

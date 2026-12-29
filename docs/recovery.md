@@ -21,7 +21,9 @@ Before upgrading, pause writers and use **Settings → Local backup → Export J
 
 ## Format compatibility
 
-SQLite schema versions 0 through 8 and JSON archive versions 1 through 8 are supported. They use independent version numbers. Current exports use archive version 8. Older releases may require an export made before the upgrade.
+SQLite schema versions 0 through 10 and JSON archive versions 1 through 8 are supported. They use independent version numbers. Current exports use archive version 8. Older releases may require an export made before the upgrade.
+
+SQLite schema 9 stores grants, credentials and sessions locally. A portable backup excludes them. Enroll an administrator and configure access again after a restore. Schema 10 removes generated link and unlink messages from text searches and snippets so those messages cannot reveal ticket IDs from another project. The original messages remain in history, and you can still filter by the link activity type.
 
 | JSON version | Restore behavior |
 | --- | --- |

@@ -34,7 +34,7 @@ Backup opens the current SQLite schema read-only and exports one consistent tran
    Restore loads an empty, private staging database, validates and commits the import, then closes SQLite before publishing the completed file. It refuses to overwrite even an empty existing file. An incompatible, malformed or incomplete import leaves the requested destination unused. Both backup and restore use private temporary files in the destination filesystem. After an abrupt process kill, check for abandoned temporary directories and protect them as private data.
 
 4. Point `database` at the new file, start the server and reconnect a trusted client. Check project prefixes, recent IDs and revisions, assignments, versions, a closing commit, a research note and its URLs, and a saved search. Check that retrying a known create with the original identity, request ID and payload returns the previous receipt.
-5. Confirm identity ownership and access before reconnecting other clients. The portable identities preserve attribution only. Re-provision any external proxy or SSO credentials from your secret store, re-enroll clients with the correct identity and revoke replaced credentials. This server build provides no built-in authentication or TLS. Keep it isolated as described in [server deployment](server.md).
+5. Confirm identity ownership and access before reconnecting other clients. The portable identities preserve attribution only. Re-provision any external proxy or SSO credentials from your secret store, re-enroll clients with the correct identity and revoke replaced credentials. [Enroll the restored server](api.md) before exposing it.
 
 ## Docker Compose example
 
