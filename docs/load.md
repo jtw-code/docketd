@@ -61,3 +61,24 @@ Schema 15 moves note matching to the existing per-note word and trigram indexes.
 The eligibility filters run before assembling note histories. Each candidate can have up to two million searchable note characters including separators. Searches also have a five-second limit, a shared work budget and a one-million-position limit per ranked field. Over-budget queries return an error. Search a smaller project, narrow the text, use note-level predicates or open the ticket directly by ID. See the [parity tests](../crates/sqlite/src/search/parity.rs) for comparisons with the original combined FTS index.
 
 The Docker gate adds a third client, coordinated with both writers at ten checkpoints. It searches for a term repeated throughout the deep ticket and runs a dashboard count at each checkpoint. After both writers exit, it times the first search against the complete history before doing any verification reads. The original append, timing, memory, durability and recovery gates remain in force.
+
+### Schema 15 results
+
+Linux ARM64 Docker run at `9f2b43f` with the two writers and third reader passed every 100 ms p95 gate. Exact history, visibility, retries, restart, backup and interrupted restore checks passed. A single first read gives one elapsed time, not a percentile.
+
+| Operation | Samples | p50 | p95 |
+| --- | ---: | ---: | ---: |
+| Left writer | 500 | 4.12 ms | 8.10 ms |
+| Right writer | 500 | 4.22 ms | 8.19 ms |
+| Left, first 50 | 50 | 4.24 ms | 7.62 ms |
+| Right, first 50 | 50 | 4.42 ms | 7.62 ms |
+| Left, last 50 | 50 | 6.15 ms | 16.92 ms |
+| Right, last 50 | 50 | 6.05 ms | 15.58 ms |
+| Deep search during writes | 10 | 12.29 ms | 24.89 ms |
+| Dashboard during writes | 10 | 6.29 ms | 8.84 ms |
+| First deep search after writes | 1 | 29.04 ms | — |
+| Text search | 40 | 9.11 ms | 10.44 ms |
+| DQL | 40 | 8.55 ms | 9.65 ms |
+| Dashboard counts | 40 | 4.08 ms | 13.84 ms |
+
+Late append p95 fell from 51.63 ms to at most 16.92 ms. Standalone reads were slower than the baseline, especially counts, which rose from 2.89 ms to 13.84 ms at p95. Keep tracking both costs as the number of candidates grows. The primary used 25,636 KiB peak RSS, 4.48 seconds of CPU and 7,176 KiB of allocated data. Host contention and the additional reader differ between runs.
