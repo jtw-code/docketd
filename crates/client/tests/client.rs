@@ -223,6 +223,21 @@ async fn duplicate_ticket_ids_across_three_independent_workspaces() {
         one.run(Operation::ListDashboards).await,
         Err(Error::Unsupported("dashboards"))
     ));
+    for op in [
+        operation(
+            "create_ticket",
+            json!({"project":"APP","title":"PR","pull_request_url":"https://github.com/team/app/pull/2"}),
+        ),
+        operation(
+            "update_ticket",
+            json!({"id":"APP-1","expected_revision":1,"target_branch":"main"}),
+        ),
+    ] {
+        assert!(matches!(
+            one.run(op).await,
+            Err(Error::Unsupported("pull requests"))
+        ));
+    }
     let reference = |name: &str| TicketRef {
         workspace: name.into(),
         id: "APP-1".into(),

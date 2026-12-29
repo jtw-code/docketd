@@ -37,6 +37,8 @@ The operations use the [MCP shapes](mcp.md#tool-contract). Use `add_project` for
 {"op":"search_tickets","input":{"project":"APP","dql":"assignee IN (currentUser(), myAgents())","limit":20}}
 ```
 
+Servers advertising `pull_requests` accept `pull_request_url` and `target_branch` on `create_ticket` and `update_ticket`. Read the optional fields on `get_ticket` under `ticket`. See the [MCP field rules](mcp.md#tool-contract).
+
 Additional operations include `list_labels`, `list_target_versions`, `review` (human approval with ID, expected revision, text and optional commit), `save_identity`, `save_view` and `delete_view`. Create a view with `name`, `pinned` and `search`. Include `id` and `expected_revision` to replace a view or identity. Delete a view with those two fields. Scoped credentials can access personal views with an explicit permitted project. Ticket creation and note retries use the same request ID and unchanged payload across transports. Retry keys belong to a principal and survive device credential rotation.
 
 ## Provisioning

@@ -237,6 +237,11 @@ try {
   const ticket = await toolsFor(client)("get_ticket", { id: "APP-1" });
   assert.equal(ticket.ticket.revision, written.revision);
   assert.equal(ticket.ticket.description, description);
+  assert.equal(
+    ticket.ticket.pull_request_url,
+    "https://github.com/team/app/pull/32",
+  );
+  assert.equal(ticket.ticket.target_branch, "release/next");
   console.log("Stale save, tray reopening and process restart passed");
   await stop();
   await collision();

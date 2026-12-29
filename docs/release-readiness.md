@@ -6,7 +6,7 @@ The working version is **0.1.2**. Local builds include development work for 1.0.
 
 - Create projects explicitly. Select target versions, search fragments or DQL, and use both directions of a ticket link. The desktop adds Markdown preview, themes, filters, saved views, dashboards and revision checks on save.
 - Local MCP stays on `http://127.0.0.1:47831/mcp` with no credentials. For remote work, configure an authenticated server and give each person and each owned agent separate credentials. A desktop can keep both local and remote workspaces. [Review the tool contract and client settings](mcp.md).
-- Before installing, export each local database and [back up each server](backup.md). Keep a stopped copy of the old data directory and the old installer. SQLite upgrades to schema 15, and new exports use JSON version 10. The previous binary may be unable to read either. Review [compatibility](compatibility.md) and [recovery](recovery.md). Local credentials need separate handling.
+- Before installing, export each local database and [back up each server](backup.md). Keep a stopped copy of the old data directory and the old installer. SQLite upgrades to schema 16, and new exports use JSON version 11. The previous binary may be unable to read either. Review [compatibility](compatibility.md) and [recovery](recovery.md). Local credentials need separate handling.
 
 ## Before making the repository public
 

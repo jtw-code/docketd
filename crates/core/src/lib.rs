@@ -56,6 +56,30 @@ pub fn validate(t: &Ticket) -> Result<()> {
     if let Some(v) = &t.target_version {
         ensure!(target_version(v)? == *v, "Noncanonical target version");
     }
+    if let Some(value) = &t.pull_request_url {
+        let url = url::Url::parse(value).ok();
+        ensure!(
+            value.len() <= 4096
+                && value.starts_with("https://")
+                && !value.contains(|c: char| c.is_whitespace() || c.is_control() || c == '\\')
+                && url.is_some_and(|u| u.scheme() == "https"
+                    && u.has_host()
+                    && u.username().is_empty()
+                    && u.password().is_none()
+                    && u.path() != "/"
+                    && u.query().is_none()
+                    && u.fragment().is_none()),
+            "Use a direct HTTPS pull request URL without credentials, query or fragment"
+        );
+    }
+    if let Some(branch) = &t.target_branch {
+        ensure!(
+            t.pull_request_url.is_some()
+                && required(branch, 255)
+                && !branch.contains(|c: char| c.is_control() || c.is_whitespace()),
+            "Provide a pull request URL and a target branch of up to 255 bytes without spaces"
+        );
+    }
     priority(&t.priority)?;
     status(&t.status)
 }

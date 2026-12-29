@@ -21,7 +21,7 @@ Before upgrading, pause writers and use **Settings → Local backup → Export J
 
 ## Format compatibility
 
-SQLite schema versions 0 through 15 and JSON archive versions 1 through 10 are supported. They use independent version numbers. Current exports use archive version 10. Older releases may require an export made before the upgrade. Schema 11 adds local security audit history, excluded from portable archives. Schema 12 stores saved view recipients. Schema 13 adds named dashboards and viewer permissions. Schema 14 stores installation-local [SSO bindings](oidc.md) and session policy. Portable restores require fresh account provisioning and agent pairing. Schema 15 moves searchable note text to the existing per-note indexes and computes ticket-length counters on migration. Back up before upgrading. Do not edit SQLite rows externally, since writes rely on registered tokenizer functions.
+SQLite schema versions 0 through 16 and JSON archive versions 1 through 11 are supported. They use independent version numbers. Current exports use archive version 11. Older releases may require an export made before the upgrade. Schema 11 adds local security audit history, excluded from portable archives. Schema 12 stores saved view recipients. Schema 13 adds named dashboards and viewer permissions. Schema 14 stores installation-local [SSO bindings](oidc.md) and session policy. Portable restores require fresh account provisioning and agent pairing. Schema 15 moves searchable note text to the existing per-note indexes and computes ticket-length counters on migration. Schema 16 adds an optional PR URL and target branch to tickets. Back up before upgrading. Do not edit SQLite rows externally, since writes rely on registered tokenizer functions.
 
 SQLite schema 9 stores grants, credentials and sessions locally. A portable backup excludes them. Enroll an administrator and configure access again after a restore. Schema 10 removes generated link and unlink messages from text searches and snippets so those messages cannot reveal ticket IDs from another project. The original messages remain in history, and you can still filter by the link activity type.
 
@@ -37,5 +37,6 @@ SQLite schema 9 stores grants, credentials and sessions locally. A portable back
 | 8 | Preserves ticket assignments, creator, editor, reviewer and closer references, note attribution and revision activity. Older notes retain their human or agent origin. Unknown identities stay unset. |
 | 9 | Preserves named recipients of shared views. Existing views in older archives restore as private. |
 | 10 | Preserves dashboard layouts, queries, saved view references and recipients. Older archives start with no dashboards. |
+| 11 | Preserves each ticket’s pull request URL and target branch. Both are absent on tickets restored from earlier archives. |
 
 Versions 1 through 4 derive project counters from the largest restored ticket IDs. All versions rebuild the word and substring indexes for tickets and individual notes.

@@ -64,6 +64,8 @@ interface Ticket extends Attribution {
   priority: string;
   labels: string[];
   target_version: string | null;
+  pull_request_url?: string;
+  target_branch?: string;
   revision: number;
   updated: string;
   created: string;
@@ -1124,6 +1126,37 @@ function commitFields(c: Commit) {
   );
   return fields;
 }
+function pullRequestFields(url: string, target?: string) {
+  const fields = node("dl", "", "commit-fields pull-request-fields");
+  fields.setAttribute("aria-label", "Pull request");
+  let href: string | undefined;
+  try {
+    const parsed = new URL(url);
+    if (
+      parsed.protocol === "https:" &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.search &&
+      !parsed.hash
+    )
+      href = parsed.href;
+  } catch {
+    // Leave an invalid reference from a remote server as plain text.
+  }
+  const match = href?.match(
+    /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/([1-9]\d*)\/?$/,
+  );
+  const repo = match ? githubRepository(match[1]) : undefined;
+  const label = match && repo ? match[1] + "#" + match[2] : url;
+  fields.append(
+    property("Pull request", reference(label, href)),
+    property(
+      "Target branch",
+      reference(target || "Not specified", githubBranch(repo, target)),
+    ),
+  );
+  return fields;
+}
 function ticketFields(t: Ticket) {
   const fields = node("dl", "", "ticket-fields");
   const version = t.target_version;
@@ -1270,6 +1303,8 @@ async function show() {
     );
   }
   if (d.closing_commit) root.append(commitFields(d.closing_commit));
+  if (t.pull_request_url)
+    root.append(pullRequestFields(t.pull_request_url, t.target_branch));
   root.append(dates);
   if (d.links.length) root.append(linkedTickets(d));
   root.append(
@@ -1399,6 +1434,9 @@ function edit(t?: Ticket) {
   populateAssignees(t?.assignee_id ?? "");
   field("labels").value = t?.labels.join(", ") ?? "";
   field("targetVersion").value = t?.target_version ?? "";
+  el("pullRequestFields").hidden = !supports("pull_requests");
+  field("pullRequestUrl").value = t?.pull_request_url ?? "";
+  field("targetBranch").value = t?.target_branch ?? "";
   for (const id of ["repo", "hash", "branch"]) field(id).value = "";
   commitVisibility();
   void run("list_target_versions")
@@ -1410,6 +1448,14 @@ function edit(t?: Ticket) {
     });
   editor.showModal();
 }
+field("pullRequestUrl").oninput = () => {
+  if (
+    editing?.pull_request_url &&
+    val("targetBranch") === editing.target_branch &&
+    val("pullRequestUrl").trim() !== editing.pull_request_url
+  )
+    field("targetBranch").value = "";
+};
 el("edit").oninput = () => {
   createRequest = undefined;
 };
@@ -1426,7 +1472,21 @@ el("edit").onsubmit = async (e) => {
     message("This identity is inactive. Choose another assignee.");
     return;
   }
+  const url = val("pullRequestUrl").trim();
+  const branch = val("targetBranch").trim();
+  if (!el("pullRequestFields").hidden && branch && !url) {
+    el("editError").textContent =
+      "Enter a pull request URL for this target branch.";
+    field("pullRequestUrl").focus();
+    return;
+  }
   const data = {
+    ...(!el("pullRequestFields").hidden && (url || editing?.pull_request_url)
+      ? {
+          pull_request_url: url,
+          target_branch: branch || (editing?.target_branch ? "" : undefined),
+        }
+      : {}),
     ...(unchanged ? {} : { assignee_id: assignee }),
     title: val("title"),
     description: val("description"),

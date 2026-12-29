@@ -64,6 +64,8 @@ fn ticket(r: &Row) -> rusqlite::Result<Ticket> {
         reviewed_by: activity::read(r, 13)?,
         closed_by: activity::read(r, 14)?,
         assignee_id: r.get(15)?,
+        pull_request_url: r.get(16)?,
+        target_branch: r.get(17)?,
     })
 }
 fn note(r: &Row) -> rusqlite::Result<Note> {
@@ -152,7 +154,7 @@ fn detail(db: &Connection, a: Lookup) -> Result<Detail> {
 fn insert(db: &Connection, t: &Ticket) -> Result<()> {
     validate(t)?;
     db.execute(
-        "INSERT INTO tickets(id,project,title,description,status,priority,labels,created,updated,revision,target_version,created_by,updated_by,reviewed_by,closed_by,assignee_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO tickets(id,project,title,description,status,priority,labels,created,updated,revision,target_version,created_by,updated_by,reviewed_by,closed_by,assignee_id,pull_request_url,target_branch) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         params![
             t.id,
             t.project,
@@ -165,7 +167,7 @@ fn insert(db: &Connection, t: &Ticket) -> Result<()> {
             t.updated,
             t.revision,
             t.target_version,
-            activity::encode(t.created_by.as_ref()),activity::encode(t.updated_by.as_ref()),activity::encode(t.reviewed_by.as_ref()),activity::encode(t.closed_by.as_ref()),t.assignee_id
+            activity::encode(t.created_by.as_ref()),activity::encode(t.updated_by.as_ref()),activity::encode(t.reviewed_by.as_ref()),activity::encode(t.closed_by.as_ref()),t.assignee_id,t.pull_request_url,t.target_branch
         ],
     )?;
     Ok(())
@@ -239,6 +241,8 @@ fn write(db: &Connection, op: Operation, actor: &Actor) -> Result<Value> {
                 id: format!("{project}-{seq}"),
                 project,
                 title: a.title.trim().into(),
+                pull_request_url: a.pull_request_url.clone(),
+                target_branch: a.target_branch.clone(),
                 target_version: a
                     .target_version
                     .as_deref()
@@ -314,6 +318,8 @@ fn write(db: &Connection, op: Operation, actor: &Actor) -> Result<Value> {
                 p.title.is_some()
                     || p.description.is_some()
                     || p.target_version.is_some()
+                    || p.pull_request_url.is_some()
+                    || p.target_branch.is_some()
                     || p.priority.is_some()
                     || p.status.is_some()
                     || p.assignee_id.is_some()
@@ -328,6 +334,17 @@ fn write(db: &Connection, op: Operation, actor: &Actor) -> Result<Value> {
             }
             if let Some(v) = p.description {
                 t.description = v
+            }
+            if let Some(url) = p.pull_request_url {
+                let next = (!url.is_empty()).then_some(url);
+                if next != t.pull_request_url {
+                    // A replacement PR can target a different branch or repository.
+                    t.target_branch = None;
+                }
+                t.pull_request_url = next;
+            }
+            if let Some(branch) = p.target_branch {
+                t.target_branch = (!branch.is_empty()).then_some(branch);
             }
             if let Some(v) = p.target_version {
                 t.target_version = if v.is_empty() {
@@ -389,8 +406,8 @@ fn write(db: &Connection, op: Operation, actor: &Actor) -> Result<Value> {
         .context("Ticket revision exhausted")?;
     validate(&t)?;
     db.execute(
- "UPDATE tickets SET title=?, description=?, status=?, priority=?, labels=?, updated=?, revision=?, target_version=?, assignee_id=?,updated_by=?,reviewed_by=?,closed_by=? WHERE id=?",
- params![t.title,t.description,t.status,t.priority,json!(t.labels).to_string(),time,t.revision,t.target_version,t.assignee_id,json!(actor).to_string(),activity::encode(t.reviewed_by.as_ref()),activity::encode(t.closed_by.as_ref()),t.id]
+ "UPDATE tickets SET title=?, description=?, status=?, priority=?, labels=?, updated=?, revision=?, target_version=?, assignee_id=?,updated_by=?,reviewed_by=?,closed_by=?,pull_request_url=?,target_branch=? WHERE id=?",
+ params![t.title,t.description,t.status,t.priority,json!(t.labels).to_string(),time,t.revision,t.target_version,t.assignee_id,json!(actor).to_string(),activity::encode(t.reviewed_by.as_ref()),activity::encode(t.closed_by.as_ref()),t.pull_request_url,t.target_branch,t.id]
  )?;
     activity::record(db, &t.id, t.revision, &time, actor, action)?;
     Ok(json!(Receipt {

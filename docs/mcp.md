@@ -128,7 +128,7 @@ Use `tools/list` for the current input schemas. Supply only the tool arguments, 
 | `aggregate_tickets` | `search` and optional `group_by` of `project`, `status`, `priority`, `creator`, `assignee`, `day`, `week` or `month`. Returns key/count buckets before paging. Time groups use UTC creation dates. |
 | `list_saved_views`, `run_saved_view` | List visible saved searches. Run one with `id`, optional `offset` and `limit`. Relative dates, identity functions and project restrictions use the current caller at run time. |
 | `get_ticket` | `id`, optional `before`. Returns `ticket`, `links`, `closing_commit`, latest 20 `notes` and `next_before`. Pass that cursor as `before` for older history. |
-| `create_ticket` | `project`, `title`. Optional `description`, `labels`, `status`, `priority`, `assignee_id`, `target_version`, `request_id`. Returns ID and revision. |
+| `create_ticket` | `project`, `title`. Optional `description`, `labels`, `status`, `priority`, `assignee_id`, `target_version`, `pull_request_url`, `target_branch`, `request_id`. Returns ID and revision. |
 | `update_ticket` | `id`, `expected_revision` and changed fields from creation, excluding `project` and `request_id`. Supplied body or labels replace the old values. An empty `target_version` or `assignee_id` clears it. Optional `commit` on closing. Returns ID and revision. |
 | `assign_ticket`, `unassign_ticket` | `id` and `expected_revision`. Assignment also requires an active `assignee_id`. Returns ID and revision. |
 | `link_tickets`, `unlink_tickets` | `id`, its `expected_revision`, `relation`, `target_id`. Returns `changed` and both IDs and revisions. A change updates both histories and preserves both statuses. |
@@ -151,6 +151,14 @@ Read the resulting revision before calling `update_ticket`. A transition to Done
 ```json
 {"id":"TEAM-1","expected_revision":2,"status":"Done","commit":{"repository":"example/team","hash":"abc1234","branch":"fix/retry"}}
 ```
+
+A ticket can track one pull request independently of its closing commit. Supply a direct HTTPS URL without credentials, query or fragment. The optional target branch is the destination in the PR repository. It is recorded manually and does not imply a merge. Both fields are readable under `get_ticket.ticket`. For example, to add a PR after closing the ticket use `update_ticket` with the latest revision.
+
+```json
+{"id":"TEAM-1","expected_revision":3,"pull_request_url":"https://github.com/example/team/pull/42","target_branch":"main"}
+```
+
+Omit both fields to leave the PR unchanged. Supply `target_branch` alone to retarget the current PR or use an empty string to clear that branch. Replacing the URL resets the target unless you provide it again. Set `pull_request_url` to an empty string to remove both fields.
 
 ## Renew sessions and handle failures
 

@@ -349,6 +349,21 @@
         /></label>
         <datalist id="versionChoices"></datalist>
         <label>Labels · comma separated<input id="labels" /></label>
+        <div id="pullRequestFields">
+          <label
+            >Pull request URL · optional<input
+              id="pullRequestUrl"
+              type="url"
+              placeholder="https://github.com/owner/repo/pull/123"
+              maxlength="4096"
+          /></label>
+          <label
+            >Target branch · optional<input
+              id="targetBranch"
+              placeholder="e.g. main"
+              maxlength="255"
+          /></label>
+        </div>
         <div id="commit" hidden>
           <h3>Closing commit · optional</h3>
           <label

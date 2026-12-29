@@ -111,6 +111,45 @@ async function checkAssignments(call) {
   console.log("MCP assignments, aggregation and identity-aware DQL passed");
 }
 
+async function checkPullRequests(call) {
+  const pull_request_url = "https://github.com/team/example/pull/37";
+  const { id } = await call("create_ticket", {
+    project: "EXP",
+    title: "Track a pull request",
+    pull_request_url,
+    target_branch: "main",
+  });
+  const commit = {
+    repository: "fork/example",
+    branch: "fix/123",
+    hash: "abcdef0",
+  };
+  await call("update_ticket", {
+    id,
+    expected_revision: 1,
+    status: "Done",
+    commit,
+  });
+  await call("update_ticket", {
+    id,
+    expected_revision: 2,
+    target_branch: "release/1",
+  });
+  const detail = await call("get_ticket", { id });
+  assert.equal(detail.ticket.pull_request_url, pull_request_url);
+  assert.equal(detail.ticket.target_branch, "release/1");
+  assert.deepEqual(detail.closing_commit, commit);
+  await call("update_ticket", {
+    id,
+    expected_revision: 3,
+    pull_request_url: "",
+  });
+  const cleared = await call("get_ticket", { id });
+  assert.equal(cleared.ticket.pull_request_url, undefined);
+  assert.equal(cleared.ticket.target_branch, undefined);
+  console.log("MCP pull request fields and independent closing commit passed");
+}
+
 let client;
 try {
   await waitForServer();
@@ -128,6 +167,7 @@ try {
     const { id, other } = await afterRestart(client, run);
     await checkLinks(toolsFor(client), id, other);
     await checkAssignments(toolsFor(client));
+    await checkPullRequests(toolsFor(client));
     console.log("Direct MCP workflow after server replacement passed for", run);
   }
 } finally {

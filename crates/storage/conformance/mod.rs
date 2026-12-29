@@ -431,7 +431,7 @@ fn target_versions_preserve_retries_sort_filter_clear_and_restore() {
     .unwrap();
     assert!(read().is_null());
     let archive = db.export().unwrap();
-    assert_eq!(archive.version, 10);
+    assert_eq!(archive.version, 11);
     let dest = empty();
     dest.restore(archive.clone()).unwrap();
     assert_eq!(json!(dest.export().unwrap()), json!(archive));
@@ -458,6 +458,63 @@ fn restore_pre_version_archive_and_replay_create() {
         .unwrap();
     assert_eq!(call(&dest, "create_ticket", input).unwrap(), first);
     assert!(dest.export().unwrap().tickets[0].target_version.is_none());
+}
+
+#[test]
+fn pull_request_survives_closure_and_restore_and_can_be_retargeted() -> anyhow::Result<()> {
+    let db = empty();
+    add_project(&db);
+    let url = "https://github.com/team/app/pull/42";
+    let create = json!({"project":"DKT", "title":"Export", "pull_request_url":url,
+        "target_branch":"main", "request_id":"export-retry"});
+    let receipt = call(&db, "create_ticket", create.clone())?;
+    let commit = json!({"repository":"person/fork","branch":"fix/retry","hash":"abc1234"});
+    call(
+        &db,
+        "update_ticket",
+        json!({"id":"DKT-1","expected_revision":1,"status":"Done","commit":commit}),
+    )?;
+    let archive = db.export()?;
+    let mut old = archive.clone();
+    old.version = 10;
+    assert!(empty().restore(old).is_err());
+    let dest = empty();
+    dest.restore(archive)?;
+    assert_eq!(call(&dest, "create_ticket", create)?, receipt);
+    let read = || call(&dest, "get_ticket", json!({"id":"DKT-1"})).unwrap();
+    let patch = |rev, mut input: Value| {
+        input["id"] = json!("DKT-1");
+        input["expected_revision"] = json!(rev);
+        call(&dest, "update_ticket", input)
+    };
+    assert_eq!(read()["ticket"]["pull_request_url"], url);
+    assert_eq!(read()["ticket"]["target_branch"], "main");
+    assert!(patch(1, json!({"target_branch":"stale"})).is_err());
+    patch(2, json!({"target_branch":"release/1.0"}))?;
+    assert_eq!(read()["ticket"]["target_branch"], "release/1.0");
+    patch(
+        3,
+        json!({"pull_request_url":"https://git.example/team/app/pulls/99"}),
+    )?;
+    assert!(read()["ticket"]["target_branch"].is_null());
+    patch(4, json!({"pull_request_url":url, "target_branch":"main"}))?;
+    patch(5, json!({"pull_request_url":""}))?;
+    assert!(read()["ticket"]["pull_request_url"].is_null());
+    assert!(read()["ticket"]["target_branch"].is_null());
+    assert_eq!(read()["closing_commit"], commit);
+    for value in [
+        "javascript:alert(1)",
+        "http://host/pr",
+        "https://name:pass@host/pr",
+        "https://host/pr?token=x",
+        "https://host/pr#section",
+        "https://host/pr 1",
+    ] {
+        assert!(patch(6, json!({"pull_request_url":value})).is_err());
+    }
+    assert!(patch(6, json!({"target_branch":"orphan"})).is_err());
+    assert_eq!(read()["ticket"]["revision"], 6);
+    Ok(())
 }
 
 #[test]
@@ -1096,7 +1153,7 @@ fn dashboards_keep_only_definitions_and_respect_recipient_permissions() -> anyho
         );
     }
     let mut archive = db.export()?;
-    assert_eq!(archive.version, 10);
+    assert_eq!(archive.version, 11);
     let dest = empty();
     let mut bad = archive.clone();
     bad.dashboards[0].shared_with = vec![agent["id"].as_str().unwrap().into()];

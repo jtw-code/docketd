@@ -145,6 +145,8 @@ Then close with `update_ticket` using the returned revision
 
 The repository and 7–64 hex digit hash go together. Branch is optional. Omit the entire commit when there is none. References are recorded as supplied without contacting Git. In the UI, **Edit → Done** exposes the same fields. For GitHub, use `owner/repo` or an HTTPS or SSH clone URL. The ticket links directly to the recorded commit and separately to the current branch. Other repositories display as text. Reopening preserves prior closures in history. For human approval, set In review. **Mark reviewed** records the human decision and moves the ticket to Done atomically.
 
+Use **Pull request URL** and **Target branch** to record one PR on a ticket at any status. For a PR from a fork, the commit branch might be `fix/retry` in the fork while the target is `main` in the upstream repository. GitHub PRs link to the PR and the upstream target branch. The destination is entered manually. Open the PR to check its merge status.
+
 ## Storage and recovery
 
 The pinned nookdb-core 1.1.0 source exposes transactions but lacks a ranked full-text search API. This implementation uses rusqlite 0.37.0 with bundled SQLite and FTS5. SQLite triggers maintain the index in the same transaction as writes. The database opens without any webview interaction.
@@ -155,7 +157,7 @@ The pinned nookdb-core 1.1.0 source exposes transactions but lacks a ranked full
 | Linux | `$XDG_DATA_HOME/dev.docketd.desktop` or `~/.local/share/dev.docketd.desktop` |
 | Windows | `%LOCALAPPDATA%\dev.docketd.desktop` |
 
-**Export JSON** writes a new file with version 10 (restore also accepts versions 1–9), assignment and actor history, people, owned agents, saved views, dashboards and their recipients, project counters, projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. See [migration and recovery instructions](docs/recovery.md). **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
+**Export JSON** writes a new file with version 11 (restore also accepts versions 1–10), assignment and actor history, people, owned agents, saved views, dashboards and their recipients, project counters, projects, tickets with target versions and pull requests, ticket relationships, notes, closure references and retry records. Treat backups as private. See [migration and recovery instructions](docs/recovery.md). **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
 
 ## Verification and release
 

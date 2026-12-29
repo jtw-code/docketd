@@ -87,6 +87,10 @@ test("workspace switching pins writes, resets UI and checks the opening revision
   let shared;
   let revision = 1;
   const edits = [];
+  let pr = {
+    pull_request_url: "https://github.com/upstream/app/pull/22",
+    target_branch: "release/next",
+  };
   const created = [];
   let paused;
   let writing;
@@ -131,6 +135,7 @@ test("workspace switching pins writes, resets UI and checks the opening revision
       project: "APP",
       id: "APP-1",
       title: workspace + " issue",
+      ...(workspace === "local" ? pr : {}),
       description: "Markdown",
       revision,
       created: time,
@@ -142,6 +147,11 @@ test("workspace switching pins writes, resets UI and checks the opening revision
     };
     switch (operation.op) {
       case "update_ticket":
+        if (workspace === "local") {
+          const { pull_request_url, target_branch } = operation.input;
+          pr = { pull_request_url, target_branch };
+          return { id: ticket.id, revision: ++revision };
+        }
         edits.push(operation.input);
         if (operation.input.expected_revision !== revision)
           throw "This ticket has changed since you opened it. Reopen the ticket and try again.";
@@ -221,6 +231,13 @@ test("workspace switching pins writes, resets UI and checks the opening revision
     "https://github.com/acme/app",
     "https://github.com/acme/app/tree/fix/bug%231%2B%C3%A9",
     "https://github.com/acme/app/commit/abcd123",
+  ]);
+  const pullRequest = () => document.querySelector(".pull-request-fields");
+  assert.match(pullRequest().textContent, /upstream\/app#22/);
+  for (const button of pullRequest().querySelectorAll("button")) button.click();
+  assert.deepEqual(opened.slice(-2), [
+    pr.pull_request_url,
+    "https://github.com/upstream/app/tree/release/next",
   ]);
   closing_commit = {
     repository: "https://example.com/acme/app",
@@ -307,6 +324,8 @@ test("workspace switching pins writes, resets UI and checks the opening revision
   assert.equal(el("title").value, "typing");
   el("edit").requestSubmit();
   await tick();
+  assert.equal(el("pullRequestFields").hidden, true);
+  assert.equal("pull_request_url" in edits[0], false);
   assert.equal(edits[0].expected_revision, 1);
   assert.match(el("editError").textContent, /Reopen the ticket/);
   assert.equal(el("editor").open, true);
@@ -335,6 +354,22 @@ test("workspace switching pins writes, resets UI and checks the opening revision
   assert.equal(el("access").hidden, true);
   assert.equal(el("comment").value, "");
   assert.doesNotMatch(el("detail").textContent, /east/);
+  el("detail").querySelector(".edit-ticket").click();
+  assert.equal(el("pullRequestFields").hidden, false);
+  assert.equal(el("pullRequestUrl").value, pr.pull_request_url);
+  assert.equal(el("targetBranch").value, "release/next");
+  type("targetBranch", "main");
+  el("edit").requestSubmit();
+  await tick();
+  assert.equal(pr.target_branch, "main");
+  assert.match(pullRequest().textContent, /main/);
+  el("detail").querySelector(".edit-ticket").click();
+  type("pullRequestUrl", "");
+  assert.equal(el("targetBranch").value, "");
+  el("edit").requestSubmit();
+  await tick();
+  assert.equal(pr.pull_request_url, "");
+  assert.equal(pullRequest(), null);
   await event({ kind: "change", reviews: 8 });
   assert.equal(el("inbox").textContent, "In review · 1");
   await change("east");

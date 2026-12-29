@@ -201,6 +201,8 @@
   await until(() => byId("project").value === "LAB");
   byId("new").click();
   byId("title").value = "Inline project";
+  byId("pullRequestUrl").value = "https://github.com/team/app/pull/32";
+  byId("targetBranch").value = "release/next";
   byId("description").value = "**Preview**";
   byId("togglePreview").click();
   if (byId("preview").querySelector("strong")?.textContent !== "Preview")

@@ -185,6 +185,14 @@ impl Remote {
         {
             return Err(Error::Unsupported("shared views"));
         }
+        let writes_pr = match &operation {
+            CreateTicket(t) => t.pull_request_url.is_some() || t.target_branch.is_some(),
+            UpdateTicket(t) => t.pull_request_url.is_some() || t.target_branch.is_some(),
+            _ => false,
+        };
+        if writes_pr && !self.capabilities.supports("pull_requests") {
+            return Err(Error::Unsupported("pull requests"));
+        }
         let list = matches!(
             operation,
             ListProjects

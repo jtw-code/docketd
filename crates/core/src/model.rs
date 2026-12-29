@@ -81,6 +81,10 @@ record!(Lookup {
 });
 record!(Create {
     #[serde(skip_serializing_if="Option::is_none")]
+    pull_request_url: Option<String>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    target_branch: Option<String>,
+    #[serde(skip_serializing_if="Option::is_none")]
     assignee_id:Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     target_version: Option<String>,
@@ -107,6 +111,10 @@ record!(Unassign {
     expected_revision: i64
 });
 record!(Patch {
+    #[serde(skip_serializing_if="Option::is_none")]
+    pull_request_url: Option<String>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    target_branch: Option<String>,
     assignee_id:Option<String>,
     target_version: Option<String>,
     commit: Option<Commit>,
@@ -157,6 +165,10 @@ record!(Activity {
     action: String
 });
 record!(Ticket {
+    #[serde(skip_serializing_if="Option::is_none")]
+    pull_request_url: Option<String>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    target_branch: Option<String>,
     created_by:Option<Actor>,
     updated_by:Option<Actor>,
     reviewed_by:Option<Actor>,

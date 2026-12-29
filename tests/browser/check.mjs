@@ -37,6 +37,8 @@ try {
       created_by: actor,
       updated_by: actor,
       title: "Ticket " + i + " " + "word".repeat(35),
+      pull_request_url: "https://github.com/team/example/pull/123",
+      target_branch: "release/2026",
       target_version: "1.0.0-" + "b".repeat(47),
       revision: 1,
     }));

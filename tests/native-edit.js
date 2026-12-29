@@ -27,6 +27,12 @@
             ?.textContent ===
             "Revision " + ticket.revision,
       );
+      const links = document.querySelectorAll(".pull-request-fields .link");
+      if (
+        links[0]?.title !== "https://github.com/team/app/pull/32" ||
+        links[1]?.title !== "https://github.com/team/app/tree/release/next"
+      )
+        throw Error("Missing PR or target branch link");
       document.querySelector(".edit-ticket").click();
       await wait(() => get("editor").open);
       get("description").value = text;

@@ -182,7 +182,7 @@ impl Tools {
         self.execute(parts, Operation::GetTicket(p)).await
     }
     #[tool(
-        description = "Create a ticket. description accepts plain text or Markdown. Supply an existing project prefix from list_projects. If none exist, call create_project first. Optional target_version is SemVer. Choose assignee_id from list_users. Defaults to Backlog, Normal. Supply unique request_id for retries."
+        description = "Create a ticket. description accepts plain text or Markdown. Supply an existing project prefix from list_projects. If none exist, call create_project first. Optional target_version is SemVer. Supply pull_request_url (direct HTTPS URL) with optional target_branch. Choose assignee_id from list_users. Defaults to Backlog, Normal. Supply unique request_id for retries."
     )]
     async fn create_ticket(
         &self,
@@ -192,7 +192,7 @@ impl Tools {
         self.execute(parts, Operation::CreateTicket(p)).await
     }
     #[tool(
-        description = "Patch fields at expected_revision. Set target_version to a SemVer string or clear it with an empty string. description replaces the body with plain text or Markdown. Status: Backlog, In progress, Blocked, In review, Done. Priority: Low, Normal, High, Urgent. On transition to Done optionally include commit {repository, hash, branch?}."
+        description = "Patch fields at expected_revision. Set target_version to a SemVer string or clear it with an empty string. description replaces the body with plain text or Markdown. Status: Backlog, In progress, Blocked, In review, Done. Priority: Low, Normal, High, Urgent. Set pull_request_url (direct HTTPS URL) and optional target_branch at any status. Changing the URL resets the target unless supplied. Empty strings clear them. On transition to Done optionally include commit {repository, hash, branch?}."
     )]
     async fn update_ticket(
         &self,

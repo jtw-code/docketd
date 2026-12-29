@@ -3,7 +3,7 @@ use anyhow::{ensure, Context, Result};
 use docketd_core::model::{Archive, Ticket};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
-pub(super) const ARCHIVE_VERSION: u32 = 10;
+pub(super) const ARCHIVE_VERSION: u32 = 11;
 
 // Entry n upgrades SQLite user_version n to n + 1. Version zero covers
 // both an empty database and the original unversioned desktop schema.
@@ -36,6 +36,12 @@ const MIGRATIONS: &[fn(&Connection) -> Result<()>] = &[
     |db| Ok(db.execute_batch(include_str!("dashboards.sql"))?),
     |db| Ok(db.execute_batch(include_str!("oidc.sql"))?),
     |db| Ok(db.execute_batch(include_str!("incremental.sql"))?),
+    |db| {
+        Ok(db.execute_batch(
+            "ALTER TABLE tickets ADD COLUMN pull_request_url TEXT;
+         ALTER TABLE tickets ADD COLUMN target_branch TEXT;",
+        )?)
+    },
 ];
 
 fn schema_version(db: &Connection) -> Result<usize> {
@@ -111,6 +117,13 @@ pub(super) fn validate_archive(a: &Archive) -> Result<()> {
         (1..=ARCHIVE_VERSION).contains(&a.version),
         "Unsupported archive version {} (supported 1–{ARCHIVE_VERSION}). Keep the original file and use a compatible docketd release or restore an earlier backup. See docs/recovery.md.",
         a.version
+    );
+    ensure!(
+        a.version >= 11
+            || a.tickets
+                .iter()
+                .all(|t| t.pull_request_url.is_none() && t.target_branch.is_none()),
+        "Pull requests require archive version 11 or later"
     );
     ensure!(
         a.version >= 10 || a.dashboards.is_empty(),

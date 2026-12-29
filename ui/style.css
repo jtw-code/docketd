@@ -518,7 +518,7 @@ nav button.active:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.commit-fields > div:last-child {
+.commit-fields:not(.pull-request-fields) > div:last-child {
   grid-column: 1 / -1;
 }
 .commit-fields {
