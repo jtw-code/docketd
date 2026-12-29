@@ -1,0 +1,20 @@
+# Overlay the isolated SSE fixture to use its restartable authenticated server.
+services:
+  events-client:
+    volumes:
+      - ./tests/mcpproxy:/source/tests/mcpproxy:ro
+      - proxy-config:/config
+      - fixture:/fixture
+  proxy:
+    image: ghcr.io/smart-mcp-proxy/mcpproxy-server:v0.79.1@sha256:638448564f4dc27b0e83dd16e33762e092d5a0ecaaa6e17a8b1e802c716419a0
+    pull_policy: never
+    network_mode: service:events-server
+    environment:
+      MCPPROXY_LISTEN: 127.0.0.1:8080
+    volumes:
+      - proxy-config:/root/.mcpproxy
+    logging:
+      driver: none
+volumes:
+  fixture:
+  proxy-config:
