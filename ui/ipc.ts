@@ -4,7 +4,6 @@ let writes = 0;
 let leaving = false;
 export const readOnly =
   /^(list_|get_|search_|aggregate_|validate_|run_saved_view)/;
-export const pendingChanges = () => writes !== 0;
 
 function mutates(cmd: string, args?: object) {
   const data = args as
@@ -40,7 +39,7 @@ export async function invoke<T>(cmd: string, args?: object): Promise<T> {
 // Acquire synchronously after confirmation, before handing control to native
 // code. A failed handoff must always allow the user to continue working.
 export async function leaveWhenReady(action: () => Promise<void>) {
-  if (leaving || pendingChanges()) return false;
+  if (leaving || writes !== 0) return false;
   leaving = true;
   try {
     await action();

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import markdownit from "markdown-it";
 
-test("workspace switching pins writes, resets UI and keeps drafts across disconnects", async (t) => {
+test("workspace switching pins writes, resets UI and checks the opening revision on save", async (t) => {
   const dom = new JSDOM(readFileSync("ui/index.html", "utf8"), {
     url: "https://desktop.invalid/",
     pretendToBeVisual: true,
@@ -80,6 +80,7 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   const time = "2026-01-01T00:00:00Z";
   let shared;
   let revision = 1;
+  const edits = [];
   const created = [];
   let paused;
   let writing;
@@ -91,7 +92,6 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
     if (cmd === "connection")
       return {
         reviews: 1,
-        smoke: false,
         version: "1",
         running: true,
         url: "test",
@@ -134,6 +134,11 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
       assignee_id: "abc",
     };
     switch (operation.op) {
+      case "update_ticket":
+        edits.push(operation.input);
+        if (operation.input.expected_revision !== revision)
+          throw "This ticket has changed since you opened it. Reopen the ticket and try again.";
+        return { id: ticket.id, revision: ++revision };
       case "list_projects":
         return [
           { prefix: "APP", name: workspace + " project" },
@@ -257,15 +262,10 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   await tick();
   assert.match(el("unifiedDialog").textContent, /East/);
   el("unifiedDialog").querySelector(".dismiss").click();
-  type("comment", "private east draft");
-  const cancel = change("local");
-  await tick();
-  document.querySelector("dialog.draft-dialog button.dismiss").click();
-  await cancel;
-  assert.equal(el("workspace").value, "east");
+  type("comment", "unsent comment");
   await event({ kind: "offline", message: "Offline" });
   assert.match(el("workspaceStatus").textContent, /stale/);
-  assert.equal(el("comment").value, "private east draft");
+  assert.equal(el("comment").value, "unsent comment");
   assert.equal(el("access").hidden, true);
   const { runInWorkspace, Superseded } = await import(
     "../../dist/workspaces.js"
@@ -274,23 +274,37 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   await event({ kind: "connected", access });
   await event({ kind: "resync", reviews: 3 });
   assert.equal(el("inbox").textContent, "In review · 3");
-  assert.equal(el("comment").value, "private east draft");
+  assert.equal(el("comment").value, "unsent comment");
   el("detail").querySelector(".edit-ticket").click();
   type("title", "typing");
   revision++;
   await event({ kind: "change", reviews: 2 });
-  assert.equal(el("conflict").hidden, false);
+  assert.equal(el("editError").textContent, "");
   assert.equal(el("title").value, "typing");
-  el("editor").close();
+  el("edit").requestSubmit();
+  await tick();
+  assert.equal(edits[0].expected_revision, 1);
+  assert.match(el("editError").textContent, /Reopen the ticket/);
+  assert.equal(el("editor").open, true);
+  assert.equal(el("title").value, "typing");
+  el("editor").querySelector(".dismiss").click();
+  assert.equal(document.querySelector("dialog[open]"), null);
+  el("detail").querySelector(".edit-ticket").click();
+  assert.equal(el("title").value, "east issue");
+  assert.equal(el("editError").textContent, "");
+  type("title", "new title");
+  el("edit").requestSubmit();
+  await tick();
+  assert.equal(edits[1].expected_revision, 2);
+  assert.equal(el("editor").open, false);
+  assert.equal(el("drafts"), null);
+  assert.doesNotMatch(JSON.stringify(localStorage), /unsent comment|typing/);
   let release;
   paused = new Promise((resolve) => {
     release = resolve;
   });
   const delayed = runInWorkspace("search_tickets", {});
-  const go = change("local");
-  await tick();
-  document.querySelector("dialog.draft-dialog .primary").click();
-  await go;
+  await change("local");
   release();
   await assert.rejects(delayed, Superseded);
   assert.equal(el("workspace").value, "local");
@@ -300,8 +314,8 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   await event({ kind: "change", reviews: 8 });
   assert.equal(el("inbox").textContent, "In review · 1");
   await change("east");
-  assert.equal(el("comment").value, "private east draft");
-  assert.equal(el("drafts").textContent, "Drafts · 2");
+  assert.equal(el("comment").value, "");
+  type("comment", "fresh note");
   writing = new Promise((resolve) => {
     release = resolve;
   });
@@ -309,7 +323,7 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   await tick();
   await listeners["request-quit"]();
   assert.match(el("message").textContent, /Wait for pending changes/);
-  assert.equal(document.querySelector(".draft-dialog[open]"), null);
+  assert.equal(document.querySelector(".confirm-dialog[open]"), null);
   release();
   await tick();
   assert.deepEqual(
@@ -317,7 +331,6 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
     [["east", "add_note"]],
   );
   assert.equal(el("comment").value, "");
-  assert.equal(el("drafts").textContent, "Drafts · 1");
   el("settings").click();
   await tick();
   el("addWorkspace").click();
@@ -343,7 +356,7 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   assert.ok(!JSON.stringify(localStorage).includes("de".repeat(32)));
   box.querySelector(".workspace-entry button").click();
   await tick();
-  document.querySelector("dialog.draft-dialog .primary").click();
+  document.querySelector("dialog.confirm-dialog .primary").click();
   await tick();
   assert.equal(box.querySelector(".workspace-entry"), null);
   assert.ok(!box.textContent.includes("ca".repeat(32)));

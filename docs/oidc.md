@@ -39,7 +39,7 @@ In **Settings → Add workspace**, enter the server's HTTPS origin and a workspa
 
 The workspace uses the [OpenID Connect library](https://docs.rs/openidconnect/) for discovery, code exchange and ID token verification. The server checks the browser cookie, state, PKCE, nonce, signature, issuer, audience, authorized party when supplied and token timing. The native client holds a separate random secret required to redeem the browser code. Attempts expire after five minutes or earlier if the ID token expires. A restart discards all pending attempts and requires a fresh sign-in. The server retains no provider access or refresh token.
 
-A docketd session lasts until the earlier of ID token expiry and `session_seconds` from token issuance, with a supported range of 10–3600 seconds. Sign in again to renew using the same workspace and account. No silent refresh takes place. **Sign out** ends that docketd session and removes its device credential. It leaves the provider's browser session, workspace definition, drafts and separate agent pairings in place. If the server is unavailable, forgetting locally leaves the remote session usable until expiry or revocation.
+A docketd session lasts until the earlier of ID token expiry and `session_seconds` from token issuance, with a supported range of 10–3600 seconds. Sign in again to renew using the same workspace and account. No silent refresh takes place. **Sign out** ends that docketd session and removes its device credential. It leaves the provider's browser session, workspace definition and separate agent pairings in place. If the server is unavailable, forgetting locally leaves the remote session usable until expiry or revocation.
 
 ## Revocation and recovery
 

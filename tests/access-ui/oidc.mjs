@@ -86,7 +86,6 @@ test("browser login, cancellation, timeout, identity failure, expiry and sign-ou
   const { mountWorkspaces } = await import("../../dist/workspaces.js");
   await mountWorkspaces({
     notify: assert.fail,
-    guard: async () => true,
     switch: async () => {},
     refresh: async () => {},
   });
@@ -171,7 +170,7 @@ test("browser login, cancellation, timeout, identity failure, expiry and sign-ou
   code.value = "a".repeat(32);
   await press("Finish sign-in");
   await press("Sign out");
-  await press("Sign out", $(".draft-dialog"));
+  await press("Sign out", $(".confirm-dialog"));
   assert.deepEqual(calls.at(-1), [
     "workspace_sign_out",
     { workspace: "east", slot: "one", forgetOnly: false },
@@ -184,9 +183,9 @@ test("browser login, cancellation, timeout, identity failure, expiry and sign-ou
   await press("Finish sign-in");
   offline = true;
   await press("Sign out");
-  await press("Sign out", $(".draft-dialog"));
-  assert.match($(".draft-dialog").textContent, /may still work/);
-  await press("Forget on device", $(".draft-dialog"));
+  await press("Sign out", $(".confirm-dialog"));
+  assert.match($(".confirm-dialog").textContent, /may still work/);
+  await press("Forget on device", $(".confirm-dialog"));
   assert.deepEqual(calls.at(-1), [
     "workspace_sign_out",
     { workspace: "east", slot: "one", forgetOnly: true },

@@ -21,6 +21,6 @@ Each successful widget shows its last refresh time. Times are displayed in your 
 
 On a remote workspace, a person with write access across all projects can select other people as read-only recipients. Clearing a recipient and saving removes the share. A dashboard shares its layout and custom filters, which may contain sensitive text. It grants no access to projects, tickets or referenced saved views. Share a referenced view separately if recipients need it. A change to that view affects every widget using it. Functions such as `currentUser()` are evaluated for the viewer.
 
-An unsaved edit stays in memory while its dialog is open. A disconnect hides results and the editor. Reconnect with the same account and permissions to resume. If another editor advances the revision, your draft becomes a private copy with a new name. Review the copy and save it or discard it to return to the latest dashboard. The app asks before discarding edits on close. Quitting the app loses unsaved dashboard edits.
+An unsaved edit stays in memory while its dialog is open. A disconnect hides results and the editor. Reconnect with the same account and permissions to resume. If someone changes the dashboard first, reopen it and try again. Closing discards your edits without a prompt.
 
 Run `tests/dashboard-ui/run.sh` for isolated Docker DOM tests with simulated workspaces and permission changes.

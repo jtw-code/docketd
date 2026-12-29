@@ -31,11 +31,18 @@ async fn ticket(
             );
         }
     }
+    let edit = matches!(&operation, model::Operation::UpdateTicket(_));
     state
         .client(&workspace)?
         .run(operation)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| match e {
+            docketd_client::Error::Conflict(_) if edit => {
+                "This ticket has changed since you opened it. Reopen the ticket and try again."
+                    .into()
+            }
+            _ => e.to_string(),
+        })
 }
 #[tauri::command]
 fn open_link(app: AppHandle, url: String) -> Result<(), String> {
@@ -100,7 +107,7 @@ struct Endpoint {
 }
 #[tauri::command]
 fn connection(endpoint: State<Endpoint>, store: State<Arc<Service>>) -> serde_json::Value {
-    serde_json::json!({"smoke":cfg!(debug_assertions) && std::env::var_os("DOCKETD_TEST_DIR").is_some(),"mac":cfg!(target_os="macos"),"version":env!("CARGO_PKG_VERSION"),"url":format!("http://{}/mcp",endpoint.address),"error":endpoint.error,"running":endpoint.task.as_ref().is_some_and(|t|!t.is_finished()),"reviews":store.reviews().ok()})
+    serde_json::json!({"mac":cfg!(target_os="macos"),"version":env!("CARGO_PKG_VERSION"),"url":format!("http://{}/mcp",endpoint.address),"error":endpoint.error,"running":endpoint.task.as_ref().is_some_and(|t|!t.is_finished()),"reviews":store.reviews().ok()})
 }
 #[tauri::command]
 fn set_appearance(app: AppHandle, mode: &str) {
@@ -224,9 +231,9 @@ fn main() {
                             }
                             continue;
                         }
-                        if let Ok(phase @ ("draft" | "reopen" | "recover")) = line.as_deref() {
+                        if let Ok(phase @ ("edit" | "stale-save")) = line.as_deref() {
                             show(&handle);
-                            let script = include_str!("../../tests/native-drafts.js")
+                            let script = include_str!("../../tests/native-edit.js")
                                 .replace("__PHASE__", phase);
                             handle
                                 .get_webview_window("main")

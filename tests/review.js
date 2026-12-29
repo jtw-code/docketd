@@ -29,7 +29,7 @@
   setTimeout(() => clearInterval(timer), 7000);
 })();
 
-// Exercise the visible project action and the inline flow while preserving a draft.
+// Exercise both project actions without resetting the open ticket form.
 (async () => {
   const until = async (predicate) => {
     for (let i = 0; i < 120; i++) {
@@ -200,18 +200,18 @@
   await create("newProject", "LAB");
   await until(() => byId("project").value === "LAB");
   byId("new").click();
-  byId("title").value = "Preserved draft";
-  byId("description").value = "**Draft**";
+  byId("title").value = "Inline project";
+  byId("description").value = "**Preview**";
   byId("togglePreview").click();
-  if (byId("preview").querySelector("strong")?.textContent !== "Draft")
+  if (byId("preview").querySelector("strong")?.textContent !== "Preview")
     throw Error("Markdown preview failed");
   byId("togglePreview").click();
-  if (byId("description").hidden || byId("description").value !== "**Draft**")
+  if (byId("description").hidden || byId("description").value !== "**Preview**")
     throw Error("Preview changed Markdown source");
   byId("newProjectInline").click();
   await dismiss("projectDialog");
-  if (!byId("editor").open || byId("title").value !== "Preserved draft")
-    throw Error("Closing the nested project dialog changed the ticket draft");
+  if (!byId("editor").open || byId("title").value !== "Inline project")
+    throw Error("Closing the nested project dialog changed the ticket form");
   await create("newProjectInline", "APP");
   await until(() => byId("prefix").value === "APP");
   byId("edit").requestSubmit();

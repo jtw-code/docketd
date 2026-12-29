@@ -32,7 +32,7 @@ The runner tears down its own containers, volumes and network on success, failur
 
 ## Native desktop checks
 
-For an automated Linux check run `tests/linux/run.sh` from a clean checkout after `npm ci`. It archives committed HEAD, fetches public dependencies, then disables networking for the build and test phases. It runs updater verification tests and launches a debug WebKitGTK desktop in Xvfb as an unprivileged user. The desktop uses temporary storage, its own D-Bus session, software rendering and a separate loopback listener. It records [desktop resource samples](release-readiness.md) and checks drafts across a concurrent write, hide, reopen and process restart. It cannot verify tray icon interaction with a real panel or native package installation.
+For an automated Linux check run `tests/linux/run.sh` from a clean checkout after `npm ci`. It archives committed HEAD, fetches public dependencies, then disables networking for the build and test phases. It runs updater verification tests and launches a debug WebKitGTK desktop in Xvfb as an unprivileged user. The desktop uses temporary storage, its own D-Bus session, software rendering and a separate loopback listener. It records [desktop resource samples](release-readiness.md) and checks rejection of a stale save after an MCP write while hidden, then verifies the stored ticket after restart. It cannot verify tray icon interaction with a real panel or native package installation.
 
 For other native checks, only run these commands in a disposable VM with a graphical session, no personal profile or active installation, and the native build prerequisites. A temporary home alone cannot isolate all OS integration, including single-instance behavior and startup registration. Set the acknowledgment flag only in the VM.
 
@@ -73,6 +73,6 @@ Run these scripts from the repository root. They create temporary Docker resourc
 | `tests/monitoring/run.sh` and `tests/grafana/run.sh` | Docker logs, probes, Prometheus and optional dashboard |
 | `tests/server/run.sh` | Release image, shutdown, backup and recovery |
 | `tests/load/run.sh` | Multi-container load, fault injection and persistence |
-| `tests/access-ui/run.sh` | Administration, switching, late replies, drafts, update decisions, cancellation and credential pairing |
+| `tests/access-ui/run.sh` | Administration, switching, late replies, revision conflicts, update decisions, cancellation and credential pairing |
 | `tests/unified/run.sh` and `tests/dashboard-ui/run.sh` | Multi-workspace paging, dashboard editing, permission loss and drill-down |
 | `tests/browser/run.sh` | Chromium keyboard review, modal and theme changes, automated accessibility and overflow checks |

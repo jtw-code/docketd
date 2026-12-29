@@ -156,16 +156,16 @@ async function stop() {
   child = null;
   client = null;
 }
-async function draftCheck(phase) {
+async function editCheck(phase) {
   const call = toolsFor(client);
   child.stdin.write(phase + "\n");
   for (let i = 0; i < 90; i++) {
     await sleep(100);
     const latest = (await call("get_ticket", { id: "EXP-1" })).notes[0].text;
     if (latest.startsWith("Test failed:")) assert.fail(latest);
-    if (latest === "Draft verified " + phase) return;
+    if (latest === "Verified " + phase) return;
   }
-  assert.fail("Draft check timed out at " + phase);
+  assert.fail("Edit check timed out at " + phase);
 }
 try {
   proxy.listen(0, "127.0.0.1");
@@ -203,9 +203,9 @@ try {
     await sleep(100);
   }
   assert.equal(results[0]?.id, "APP-1");
-  assert.equal(results[0].title, "Preserved draft");
-  const draft = await call("get_ticket", { id: results[0].id });
-  assert.equal(draft.ticket.description, "**Draft**");
+  assert.equal(results[0].title, "Inline project");
+  const created = await call("get_ticket", { id: results[0].id });
+  assert.equal(created.ticket.description, "**Preview**");
   console.log(
     "Markdown rendering, link safety, preview and source preservation passed",
   );
@@ -216,29 +216,28 @@ try {
     "Appearance, filtering, sorting, header and inline project creation passed",
   );
   await dockPolicy(0);
-  await checkLinks(call, draft.ticket.id, id);
+  await checkLinks(call, created.ticket.id, id);
   await testLogin();
-  await draftCheck("draft");
+  await editCheck("edit");
   child.stdin.write("close\n");
   await sleep(300);
   await dockPolicy(1);
   assert.equal((await call("get_ticket", { id })).ticket.status, "Done");
   console.log("Close-to-tray and continuing MCP service passed");
-  const written = await call("add_note", {
+  const before = await call("get_ticket", { id: "APP-1" });
+  const description = "Another writer changed the body via MCP";
+  const written = await call("update_ticket", {
     id: "APP-1",
-    kind: "research",
-    text: "New information from another writer",
+    expected_revision: before.ticket.revision,
+    description,
   });
-  await draftCheck("reopen");
+  await editCheck("stale-save");
   await stop();
   await start();
-  await draftCheck("recover");
   const ticket = await toolsFor(client)("get_ticket", { id: "APP-1" });
   assert.equal(ticket.ticket.revision, written.revision);
-  assert.equal(ticket.notes[0].text, "New information from another writer");
-  console.log(
-    "Unsent review, concurrent edit, tray reopening and process restart passed",
-  );
+  assert.equal(ticket.ticket.description, description);
+  console.log("Stale save, tray reopening and process restart passed");
   await stop();
   await collision();
   console.log(

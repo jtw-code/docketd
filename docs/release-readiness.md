@@ -4,9 +4,9 @@ The working version is **0.1.2**. Local builds include development work for 1.0.
 
 ## Draft notes for maintainers
 
-- Create projects explicitly. Select target versions, search fragments or DQL, and use both directions of a ticket link. The desktop adds Markdown preview, themes, filters, saved views, dashboards and local draft recovery.
+- Create projects explicitly. Select target versions, search fragments or DQL, and use both directions of a ticket link. The desktop adds Markdown preview, themes, filters, saved views, dashboards and revision checks on save.
 - Local MCP stays on `http://127.0.0.1:47831/mcp` with no credentials. For remote work, configure an authenticated server and give each person and each owned agent separate credentials. A desktop can keep both local and remote workspaces. [Review the tool contract and client settings](mcp.md).
-- Before installing, export each local database and [back up each server](backup.md). Keep a stopped copy of the old data directory and the old installer. SQLite upgrades to schema 15, and new exports use JSON version 10. The previous binary may be unable to read either. Review [compatibility](compatibility.md) and [recovery](recovery.md). Local drafts and credentials need separate handling.
+- Before installing, export each local database and [back up each server](backup.md). Keep a stopped copy of the old data directory and the old installer. SQLite upgrades to schema 15, and new exports use JSON version 10. The previous binary may be unable to read either. Review [compatibility](compatibility.md) and [recovery](recovery.md). Local credentials need separate handling.
 
 ## Before making the repository public
 
@@ -42,7 +42,7 @@ Use clean snapshots with synthetic data and no personal OS account or GitHub ses
 
 ## Exercise a bad update
 
-Start with **Later** and cancellation while downloading. Repeat with networking disabled, no target, a malformed manifest, mismatched keys, altered metadata, corrupted payload and a truncated download. The old app must remain usable with its version and data intact. With a valid update, hold a pending write, start a draft, cancel the warning and verify the draft. Confirm an install only after writes finish. Reconnect desktop and MCP clients after restart and inspect the saved data.
+Start with **Later** and cancellation while downloading. Repeat with networking disabled, no target, a malformed manifest, mismatched keys, altered metadata, corrupted payload and a truncated download. The old app must remain usable with its version and data intact. With a valid update, hold a pending write and verify that installation waits. Confirm an install only after writes finish. Reconnect desktop and MCP clients after restart and inspect the saved data.
 
 For a faulty release, withdraw its latest designation and stop advertising its assets. Check what the anonymous latest URL actually returns. Keep affected systems offline from the update channel if necessary. Preserve backups, logs and package hashes. Prepare a higher patch version from corrected source, sign and verify all platforms again, then promote it after approval. Never replace bytes under a used tag or force an application downgrade over migrated data.
 
@@ -50,7 +50,7 @@ For manual recovery, quit fully and preserve the whole data directory. Reinstall
 
 ## Development evidence
 
-The [Docker suites](testing.md) cover anonymous and shared access, named agents, proxy and OIDC routes, backup, restore and server replacement. [Load results](load.md) include search and dashboard timing during concurrent writes. Desktop tests with simulated responses check cancellation, unsaved work and failures. The Rust tests consume a signed fixture from the release assembler, with only disposable public keys retained. These checks leave the native installation, credential store, update and rollback tests above open.
+The [Docker suites](testing.md) cover anonymous and shared access, named agents, proxy and OIDC routes, backup, restore and server replacement. [Load results](load.md) include search and dashboard timing during concurrent writes. Desktop tests with simulated responses check cancellation, pending writes and failures. The Rust tests consume a signed fixture from the release assembler, with only disposable public keys retained. These checks leave the native installation, credential store, update and rollback tests above open.
 
 ### Apple Silicon packaging sample
 
@@ -67,4 +67,4 @@ A clean `tests/linux/run.sh` run at `238fed6` used Linux ARM64 in Docker with Xv
 
 Tree RSS sums the main process and its WebKit descendants and can count shared pages more than once. CPU uses one logical core as 100%. Treat short idle measurements as samples, including scheduler and sampling noise. Compare three or more runs on the same architecture, build profile and runtime with similar host load before attributing a change. The desktop requires zero local ticket-list refreshes while hidden and one catch-up read on reopen in the 50-event browser test. The server has separate [load budgets](load.md). Release package sizes and resource baselines still need native measurements for each supported target.
 
-The Linux webview passed the review, Markdown, search, filtering, reciprocal links, header and inline project creation, hidden startup, reconnect, tray hide and reopen, draft recovery and port collision checks. The harness has no desktop panel or accessibility bus. Its app-indicator and D-Bus warnings need comparison with real desktops. It cannot validate the Linux x64 packages, macOS Dock and login items or the Windows launcher.
+The Linux webview passed the review, Markdown, search, filtering, reciprocal links, header and inline project creation, hidden startup, reconnect, tray hide and reopen and port collision checks. The harness has no desktop panel or accessibility bus. Its app-indicator and D-Bus warnings need comparison with real desktops. It cannot validate the Linux x64 packages, macOS Dock and login items or the Windows launcher.

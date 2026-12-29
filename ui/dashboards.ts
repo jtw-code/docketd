@@ -1,5 +1,5 @@
 import { invoke } from "./ipc.js";
-import { confirmDraft } from "./draft-ui.js";
+import { confirmAction } from "./confirm.js";
 import { identityLabel, type Identity } from "./people.js";
 
 type Search = {
@@ -171,10 +171,6 @@ function chart(
   root.append(legend);
 }
 
-let currentDraft: (() => boolean) | undefined;
-export function hasDashboardDraft() {
-  return currentDraft?.() ?? false;
-}
 let notify: ((workspace: string, offline: boolean) => void) | undefined;
 export function dashboardChanged(workspace: string, offline = false) {
   notify?.(workspace, offline);
@@ -240,37 +236,26 @@ export function openDashboards(
   function current(version: number) {
     return box.open && version === generation;
   }
-  async function leave(close: boolean) {
+  function leave(close: boolean) {
     if (writing) return;
-    if (
-      draft &&
-      !(await confirmDraft(
-        "Discard dashboard changes?",
-        "This draft is only kept while the dashboard editor is open.",
-        "Discard",
-      ))
-    )
-      return;
     draft = undefined;
     if (close) box.close();
     else void refresh();
   }
   box.oncancel = (e) => {
     e.preventDefault();
-    void leave(true);
+    leave(true);
   };
   const event = (id: string, disconnected: boolean) => {
     if (id !== workspace || !box.open) return;
     offline = disconnected;
     if (!writing) void refresh();
   };
-  currentDraft = () => !!draft;
   notify = event;
   box.onclose = () => {
     generation++;
     if (notify === event) {
       notify = undefined;
-      currentDraft = undefined;
     }
     box.remove();
   };
@@ -350,17 +335,7 @@ export function openDashboards(
           return unavailable(
             "You no longer have permission to edit this dashboard.",
           );
-        if (draft.base && board?.revision !== draft.base.revision) {
-          status.textContent =
-            "This dashboard changed elsewhere. Keep editing and save a new private copy, or discard to reload.";
-          draft.base = undefined;
-          draft.name += " copy";
-          draft.recipients.clear();
-        } else if (
-          form &&
-          unchanged &&
-          form.dataset.sharing === String(share)
-        ) {
+        if (form && unchanged && form.dataset.sharing === String(share)) {
           return;
         }
         editor(draft);
@@ -761,7 +736,7 @@ export function openDashboards(
           "Delete",
           async () => {
             if (
-              await confirmDraft(
+              await confirmAction(
                 "Delete dashboard?",
                 "This removes the dashboard for everyone who can see it. Saved views and tickets stay intact.",
                 "Delete",
@@ -849,7 +824,7 @@ export function openDashboards(
     await refresh();
     if (draft && box.open && !error.textContent) {
       error.textContent =
-        "Could not confirm this change. Check the current revision, filters and workspace permissions before retrying.";
+        "Could not save the dashboard. Check permissions and filters. If the dashboard changed, reopen it and try again.";
       error.scrollIntoView();
     }
   }

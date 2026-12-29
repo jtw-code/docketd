@@ -1025,52 +1025,16 @@ nav button.active:hover {
   display: none;
 }
 
-#drafts {
-  color: var(--link);
-}
-#drafts[data-temporary="true"],
-#draftMessage,
-#conflictMessage {
+#editError {
   color: var(--error);
 }
-#draftMessage:empty {
+#editError:empty {
   display: none;
 }
-#conflict {
-  border: 1px solid var(--error);
-  border-radius: 8px;
-  background: var(--panel);
-  padding: 12px;
-}
-#conflict summary {
-  cursor: pointer;
-}
-#conflict pre {
-  max-height: 200px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: var(--code);
-  padding: 8px;
-}
-#conflict button {
-  margin-top: 10px;
-  white-space: normal;
-}
-.draft-item {
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
-}
-.draft-item button {
-  flex: none;
-}
-.draft-item span {
-  overflow-wrap: anywhere;
-}
-.draft-dialog footer {
+.confirm-dialog footer {
   padding: 12px 0 0;
 }
-.draft-dialog footer button {
+.confirm-dialog footer button {
   white-space: normal;
 }
 #workspaceBar select {

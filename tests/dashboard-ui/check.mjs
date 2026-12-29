@@ -317,7 +317,7 @@ test("create, reorder, share with people, edit and confirm deletion with revisio
   press("Edit");
   press("Delete");
   assert.equal(inputs("delete_dashboard").length, 0);
-  press("Delete", $(".draft-dialog"));
+  press("Delete", $(".confirm-dialog"));
   await tick();
   assert.deepEqual(inputs("delete_dashboard"), [
     { id: "new", expected_revision: 2 },
@@ -325,7 +325,7 @@ test("create, reorder, share with people, edit and confirm deletion with revisio
   assert.match(document.body.textContent, /No dashboards/);
 });
 
-test("local drafts survive events and disconnects without sending to a remote workspace", async (t) => {
+test("open local edits survive events and disconnects without sending to a remote workspace", async (t) => {
   const { calls, inputs } = await setup(t, { workspace: "local", boards: [] });
   press("New dashboard");
   set("Dashboard name", "Local draft");
@@ -341,9 +341,6 @@ test("local drafts survive events and disconnects without sending to a remote wo
   dashboardChanged("local");
   await tick();
   assert.equal(field("Title", widget(0)).value, "Fixture");
-  $(".dismiss").click();
-  press("Cancel", $(".draft-dialog"));
-  await tick();
   press("Save dashboard");
   await tick();
   assert.equal(inputs("save_dashboard")[0].shared_with, undefined);
@@ -387,7 +384,7 @@ test("shared read-only dashboard loses a saved view and stale responses stay hid
   assert.match($(".dash-error").textContent, /access/);
 });
 
-test("loss of access hides a draft, concurrent revisions cannot overwrite the board", async (t) => {
+test("loss of access hides an edit, concurrent revisions cannot overwrite the board", async (t) => {
   const { state, inputs } = await setup(t);
   press("Edit");
   set("Dashboard name", "Edited");
@@ -404,13 +401,17 @@ test("loss of access hides a draft, concurrent revisions cannot overwrite the bo
   press("Save dashboard");
   await tick();
   assert.equal(inputs("save_dashboard")[0].expected_revision, 3);
-  assert.equal(field("Dashboard name").value, "Edited copy");
+  assert.equal(field("Dashboard name").value, "Edited");
+  assert.match($(".dash-error").textContent, /reopen/i);
   assert.doesNotMatch(document.body.textContent, /secret-placeholder/);
-  assert.equal(find("Delete"), undefined);
   state.fail = false;
-  press("Save dashboard");
+  press("Cancel");
   await tick();
-  assert.equal(inputs("save_dashboard")[1].id, undefined);
+  press("Edit");
+  assert.notEqual(field("Dashboard name").value, "Edited");
+  assert.equal(inputs("save_dashboard").length, 1);
+  $(".dismiss").click();
+  assert.equal($("dialog[open]"), null);
 });
 
 test("empty results distinguish zero tickets from inaccessible data", async (t) => {

@@ -1,5 +1,5 @@
 import { invoke } from "./ipc.js";
-import { confirmDraft } from "./draft-ui.js";
+import { confirmAction } from "./confirm.js";
 
 function button(label: string, click: () => unknown) {
   const b = document.createElement("button");
@@ -106,7 +106,7 @@ export async function pairAgent(
         button("Disconnect", async () => {
           if (
             inFlight ||
-            !(await confirmDraft(
+            !(await confirmAction(
               "Disconnect this agent?",
               "The local pairing stops working. Revoke the agent’s server token separately if needed.",
               "Disconnect",

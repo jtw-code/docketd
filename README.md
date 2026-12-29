@@ -97,9 +97,9 @@ Either direction is selectable. For example, if APP-1 needs API-2, call `link_ti
 
 Reading API-2 now shows `required_by` and APP-1 in `get_ticket.links`. Use the linked entry’s `id` as `target_id` when removing it. A change records activity and advances both revisions in one transaction. The response includes `changed`, `revision` and `target_revision`. With a current revision, repeating an existing link or removing an absent link returns `changed: false`. On a revision conflict, reread the original ticket before retrying.
 
-### Drafts
+### Concurrent edits
 
-The desktop preserves edits locally. Open **Drafts** to review saved work and compare stale edits before resubmitting. See [draft storage and limitations](docs/drafts.md).
+Saving checks the revision you opened. If another person or agent changed the ticket, the server rejects your edit. Copy any text you want to keep, close the editor and reopen the ticket to try again. Closing the editor, leaving a ticket or quitting discards unsubmitted changes.
 
 ### People and agents
 

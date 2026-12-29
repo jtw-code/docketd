@@ -69,7 +69,6 @@ try {
           if (cmd === "connection")
             return {
               running: true,
-              smoke: false,
               reviews: 2,
               url: "http://127.0.0.1:47831/mcp",
               version: "test",
@@ -248,11 +247,10 @@ try {
   );
   await press("Enter");
   await page.locator("#detail").getByText("Done", { exact: true }).waitFor();
-  // A fresh renderer restores persisted drafts. Closing a tray window keeps
-  // the editor alive. A hidden burst must trigger a single catch-up read.
+  // A hidden burst triggers one catch-up read and preserves the open input.
   await page.reload();
   await page.waitForSelector("#comment");
-  await page.locator("#comment").fill("Draft review text");
+  await page.locator("#comment").fill("Unsent review text");
   await page.evaluate(async () => {
     await window.appEvent("window-visibility", false);
     window.searches = 0;
@@ -264,30 +262,21 @@ try {
   assert.equal(await page.evaluate(() => window.searches), 1);
   assert.equal(
     await page.locator("#comment").inputValue(),
-    "Draft review text",
+    "Unsent review text",
   );
-  await page.evaluate(() => {
-    void window.appEvent("request-quit");
-    void window.appEvent("request-quit");
-  });
-  await page.waitForSelector("dialog.draft-dialog[open]");
-  assert.equal(await page.locator("dialog.draft-dialog[open]").count(), 1);
-  await page.locator("dialog.draft-dialog .dismiss").click();
-  assert.equal(await page.evaluate(() => window.quitCount), 0);
   await page.reload();
   await page.waitForSelector("#comment");
-  assert.equal(
-    await page.locator("#comment").inputValue(),
-    "Draft review text",
-  );
+  assert.equal(await page.locator("#comment").inputValue(), "");
+  assert.equal(await page.locator("#drafts").count(), 0);
+  await page.locator("#comment").fill("Discard on quit");
   await page.evaluate(() => {
     void window.appEvent("request-quit");
+    void window.appEvent("request-quit");
   });
-  await page.locator("dialog.draft-dialog .primary").click();
   await page.waitForFunction(() => window.quitCount === 1);
   assert.deepEqual(errors, []);
   console.log(
-    "Chromium keyboard review, draft restoration, tray event simulation, WCAG A/AA scans and window layout checks passed.",
+    "Chromium keyboard review, discard on reload, tray event simulation, WCAG A/AA scans and window layout checks passed.",
   );
 } finally {
   await browser.close();

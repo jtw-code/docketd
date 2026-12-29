@@ -181,7 +181,7 @@ impl<V: Vault> Profiles<V> {
                 return Err("Workspace settings changed. Reload and try again.".into());
             }
             if old.actor_id != actor_id || old.endpoint != endpoint {
-                return Err("Create a new connection for a different server or identity. This keeps your drafts separate.".into());
+                return Err("Create a new connection for a different server or identity.".into());
             }
             list.retain(|p| p.id != old.id);
         }
@@ -228,7 +228,7 @@ impl<V: Vault> Profiles<V> {
         Ok(p)
     }
 
-    /// Forget a browser credential without orphaning drafts, changing the
+    /// Forget a browser credential without changing the
     /// pinned identity or unregistering independent agent connections.
     pub fn forget_session(&self, previous: &Profile) -> Result<Profile, String> {
         let mut list = self.list()?;
@@ -352,7 +352,7 @@ mod tests {
         }
     }
     #[test]
-    fn browser_sessions_keep_identity_and_drafts_pinned_after_sign_out() {
+    fn browser_sessions_keep_identity_pinned_after_sign_out() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("workspaces.json");
         let profiles = Profiles::new(file.clone(), Fake::default());

@@ -3,7 +3,7 @@ import { dashboardChanged, openDashboards } from "./dashboards.js";
 import { openUnified, unifiedConnectionChanged } from "./unified.js";
 import { pairAgent } from "./pairing.js";
 import { openAccess } from "./access.js";
-import { confirmDraft } from "./draft-ui.js";
+import { confirmAction } from "./confirm.js";
 import { browserLogin } from "./oidc.js";
 
 type Profile = {
@@ -62,10 +62,8 @@ let pendingWrites = 0;
 let navigating = false;
 let settingsBusy = false;
 let hooks: {
-  guard: () => Promise<boolean>;
   switch: () => Promise<void>;
   refresh: (reviews: number | undefined) => Promise<void>;
-  hasDrafts: (id: string) => boolean;
   notify: (message: string) => void;
   person: (id: string) => string;
   openTicket: (id: string) => Promise<void>;
@@ -78,9 +76,6 @@ export function supports(feature: string) {
   );
 }
 export const activeAccess = () => connections.get(active)?.access;
-export const workspaceKey = (id = active) =>
-  id === local ? local : id + "." + profiles.get(id)!.actor_id;
-
 export async function runInWorkspace<T>(
   op: string,
   input?: object,
@@ -319,9 +314,9 @@ async function configure(mode: "test" | "save") {
 async function signOut(p: Profile) {
   if (settingsBusy || navigating) return;
   if (
-    !(await confirmDraft(
+    !(await confirmAction(
       "Sign out of " + p.name + "?",
-      "End this browser session and forget its credential on this device. Workspace settings, drafts and separate agent pairings stay on this device.",
+      "End this browser session and forget its credential on this device. Workspace settings and separate agent pairings stay on this device.",
       "Sign out",
     ))
   )
@@ -340,7 +335,7 @@ async function signOut(p: Profile) {
       updated = await forget(false);
     } catch {
       if (
-        !(await confirmDraft(
+        !(await confirmAction(
           "Forget this session locally?",
           "The server could not confirm sign-out. This session may still work until it expires. Forget its credential on this device anyway?",
           "Forget on device",
@@ -368,14 +363,8 @@ async function remove(p: Profile) {
     );
     return;
   }
-  if (hooks.hasDrafts(workspaceKey(p.id))) {
-    hooks.notify(
-      "Resume or discard this workspace’s drafts before removing it.",
-    );
-    return;
-  }
   if (
-    !(await confirmDraft(
+    !(await confirmAction(
       "Remove " + p.name + "?",
       "This removes the connection and its stored credential from this device. Remote tickets and server credentials remain intact.",
       "Remove",
@@ -405,7 +394,6 @@ async function change(id: string, force = false) {
   navigating = true;
   select.disabled = true;
   try {
-    if (id !== active && !(await hooks.guard())) return false;
     if (
       id !== local &&
       (force || !connections.get(id)?.access || connections.get(id)?.offline)

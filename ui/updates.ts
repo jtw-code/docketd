@@ -1,4 +1,4 @@
-import { invoke, leaveWhenReady, pendingChanges } from "./ipc.js";
+import { invoke, leaveWhenReady } from "./ipc.js";
 
 type Available = { version: string; notes: string };
 type Progress = { received: number; total?: number; installing: boolean };
@@ -28,7 +28,6 @@ export async function showUpdates(
   root: HTMLElement,
   version: string,
   mac: boolean,
-  guard: () => Promise<boolean>,
 ) {
   const generation = ++serial;
   const heading = text("h3", "docketd " + version);
@@ -61,7 +60,6 @@ export async function showUpdates(
         await offer(
           result,
           version,
-          guard,
           () => generation === serial && !!root.closest("dialog")?.open,
         );
       }
@@ -89,7 +87,6 @@ export async function showUpdates(
 async function offer(
   release: Available,
   version: string,
-  guard: () => Promise<boolean>,
   active: () => boolean,
 ) {
   const dialog = text("dialog");
@@ -125,7 +122,6 @@ async function offer(
   );
   let installing = false;
   let cancelling = false;
-  let confirming = false;
   let unsubscribe: unknown;
   function progress({ payload: p }: { payload: Progress }) {
     if (!busy || !dialog.open) return;
@@ -154,7 +150,7 @@ async function offer(
     }
   }
   function dismiss() {
-    if (installing || confirming || cancelling) return;
+    if (installing || cancelling) return;
     if (!busy) {
       void invoke("update_cancel").catch(() => {});
       dialog.close();
@@ -172,18 +168,10 @@ async function offer(
     });
   }
   async function accept() {
-    if (confirming || busy || !dialog.open) return;
-    confirming = true;
+    if (busy || !dialog.open) return;
     try {
-      if (pendingChanges()) {
-        status.textContent =
-          "Wait for pending changes to finish, then try again.";
-        return;
-      }
-      if (!(await guard())) return;
       const started = await leaveWhenReady(async () => {
         busy = true;
-        confirming = false;
         install.disabled = true;
         later.textContent = "Cancel download";
         meter.hidden = false;
@@ -207,7 +195,7 @@ async function offer(
       later.disabled = close.disabled = false;
       later.textContent = "Close";
     } finally {
-      confirming = busy = false;
+      busy = false;
     }
   }
   dialog.oncancel = (e) => {

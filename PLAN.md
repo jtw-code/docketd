@@ -86,7 +86,7 @@ The current build uses manual DMG replacement. Ship one more manually installed 
 ### In-app behavior and acceptance tests
 
 - **Settings → Check for updates** performs a user-initiated check. Show current version, offered version, notes and explicit **Install and restart** and **Later** actions. Do not poll or contact GitHub while hidden. Keep archive export and manual installation available.
-- Before installing, protect unsaved edits, download and verify the update with Tauri, and display progress. On failure, keep the running app and MCP service usable. On success, finish pending writes, close the listener and storage, then relaunch. Retain the app identifier, data directory, login preference and `127.0.0.1:47831/mcp` address. Clients initialize a fresh session.
+- Before installing, wait for pending writes, download and verify the update with Tauri, and display progress. On failure, keep the running app and MCP service usable. On success, finish pending writes, close the listener and storage, then relaunch. Retain the app identifier, data directory, login preference and `127.0.0.1:47831/mcp` address. Clients initialize a fresh session.
 - Test from a machine without GitHub credentials. Cover current version, newer version, cancellation, offline and missing feeds, missing platform, malformed manifest, tampered package, wrong key and interrupted download. Exercise an actual upgrade with existing projects, comments, commit references and retry records. Confirm search, menu bar behavior, start at login and MCP reconnect after restart.
 
 ## Implementation order

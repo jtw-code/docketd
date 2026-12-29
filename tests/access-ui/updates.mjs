@@ -22,7 +22,7 @@ async function setup(t) {
     this.open = false;
     this.dispatchEvent(new window.Event("close"));
   };
-  const state = { calls: [], enabled: true, offer: release, approved: false };
+  const state = { calls: [], enabled: true, offer: release };
   window.__TAURI__ = {
     event: {
       listen: async (name, listener) => {
@@ -55,12 +55,7 @@ async function setup(t) {
     },
   };
   state.render = () =>
-    showUpdates(
-      document.querySelector("#updates"),
-      "1.0.0",
-      true,
-      async () => state.approved,
-    );
+    showUpdates(document.querySelector("#updates"), "1.0.0", true);
   await state.render();
   return state;
 }
@@ -99,9 +94,6 @@ test("manual builds, offline checks, current version and safe release notes", as
 test("approval, pending writes, cancellation, verification errors and safe retry", async (t) => {
   const s = await setup(t);
   await button("Check for updates").onclick();
-  await button("Install and restart").onclick();
-  assert(!s.calls.some((c) => c.cmd === "update_install"));
-  s.approved = true;
   const saving = invoke("ticket", { operation: { op: "add_note" } });
   await button("Install and restart").onclick();
   assert.match(document.body.textContent, /Wait for pending changes/);
