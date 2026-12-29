@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod workspaces;
 use anyhow::Context;
-use docketd_core::{evidence, model, Caller};
+use docketd_core::{evidence, model};
 use docketd_mcp as mcp;
 use docketd_sqlite::SqliteStore;
 use docketd_storage::Service;
@@ -15,8 +16,9 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 #[tauri::command]
-fn ticket(
-    store: State<Arc<Service>>,
+async fn ticket(
+    state: State<'_, workspaces::Registry>,
+    workspace: String,
     operation: model::Operation,
 ) -> Result<serde_json::Value, String> {
     #[cfg(debug_assertions)]
@@ -28,8 +30,10 @@ fn ticket(
             );
         }
     }
-    store
-        .run(operation, Caller::Human)
+    state
+        .client(&workspace)?
+        .run(operation)
+        .await
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -157,6 +161,10 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             ticket,
+            workspaces::workspace_list,
+            workspaces::workspace_open,
+            workspaces::workspace_remove,
+            workspaces::workspace_manage,
             archive,
             open_link,
             connection,
@@ -246,6 +254,10 @@ fn main() {
                 task,
                 error,
             });
+            app.manage(workspaces::Registry::new(
+                dir.join("workspaces.json"),
+                docketd_client::Client::embedded(store.clone()),
+            ));
             app.manage(store);
             let tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())

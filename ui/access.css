@@ -1,0 +1,105 @@
+#accessDialog {
+  width: min(760px, 96vw);
+  overflow-wrap: anywhere;
+}
+#accessDialog .dismiss {
+  flex-shrink: 0;
+}
+#accessDialog small {
+  display: block;
+  margin: 3px 0 6px;
+}
+#accessDialog .access-workspace {
+  margin: 0 0 12px;
+  font-weight: 600;
+}
+#accessDialog .access-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#accessDialog .access-actions + p {
+  margin-top: 12px;
+}
+#accessDialog button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--strong);
+  border-color: var(--accent);
+}
+#accessDialog button[aria-pressed] + button[aria-pressed] {
+  margin-right: auto;
+}
+#accessDialog ul {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+}
+#accessDialog li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 15px 0;
+  line-height: 1.5;
+}
+#accessDialog li > div:first-child {
+  flex: 1 1 22rem;
+  min-width: 0;
+}
+#accessDialog .badge {
+  font-size: 12px;
+  padding: 2px 6px;
+  margin-left: 8px;
+}
+#accessDialog .access-effective {
+  font-weight: 550;
+  color: var(--strong);
+}
+#accessDialog fieldset {
+  min-width: 0;
+  margin: 16px 0;
+  padding: 0 14px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+#accessDialog input[type="checkbox"] {
+  flex-shrink: 0;
+}
+#accessDialog .access-projects {
+  max-height: 190px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+}
+#accessDialog .access-projects label {
+  font-weight: 400;
+  color: var(--ink);
+}
+#accessDialog .access-preview {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--code);
+  color: var(--strong);
+  margin: 12px 0;
+}
+#accessDialog .access-error,
+#accessDialog .access-danger {
+  color: var(--error);
+}
+#accessDialog .access-error {
+  margin: 12px 0 0;
+}
+#accessDialog .access-error:empty {
+  display: none;
+}
+#accessDialog .access-secret {
+  user-select: all;
+  -webkit-user-select: all;
+  overflow-wrap: anywhere;
+}
+#accessDialog footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding: 14px 0 0;
+}

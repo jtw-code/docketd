@@ -54,13 +54,21 @@ function button(text: string, click: () => unknown, cls = "") {
   return btn;
 }
 
-export function setupPeople() {
-  const open = button("People and agents", openDirectory);
+export function setupPeople(
+  destination: () => { id: string; label: string },
+  changed: () => Promise<void>,
+) {
+  const open = button("People and agents", () =>
+    openDirectory(destination(), changed),
+  );
   open.id = "people";
   document.getElementById("updates")!.before(open);
 }
 
-function openDirectory() {
+function openDirectory(
+  { id: workspace, label }: { id: string; label: string },
+  changed: () => Promise<void>,
+) {
   const { invoke } = window.__TAURI__.core;
   const dialog = node("dialog");
   dialog.id = "peopleDialog";
@@ -75,7 +83,7 @@ function openDirectory() {
   const body = node("div");
   const error = node("p", "", "identity-error");
   error.setAttribute("role", "alert");
-  dialog.append(title, body, error);
+  dialog.append(title, node("small", "Workspace · " + label), body, error);
   document.body.append(dialog);
   dialog.onclose = () => dialog.remove();
   dialog.showModal();
@@ -127,6 +135,7 @@ function openDirectory() {
     body.replaceChildren(node("p", "Loading…"));
     try {
       people = await invoke<Identity[]>("ticket", {
+        workspace,
         operation: { op: "list_users" },
       });
     } catch (e) {
@@ -244,8 +253,10 @@ function openDirectory() {
       error.textContent = "";
       try {
         await invoke<Identity>("ticket", {
+          workspace,
           operation: { op: "save_identity", input },
         });
+        await changed();
         if (dialog.open) {
           search.value = "";
           await directory();

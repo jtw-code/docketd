@@ -223,6 +223,7 @@
     document.getElementById("message").textContent,
   ].join(" | ");
   await window.__TAURI__.core.invoke("ticket", {
+    workspace: "local",
     operation: {
       op: "add_note",
       input: { id: "EXP-1", text: "Test failed: " + detail },

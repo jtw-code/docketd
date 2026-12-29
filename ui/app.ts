@@ -1,4 +1,13 @@
 import {
+  mountWorkspaces,
+  workspace,
+  workspaceKey,
+  workspaceName,
+  runInWorkspace,
+  Superseded,
+  activeAccess,
+} from "./workspaces.js";
+import {
   Drafts,
   changesFrom,
   editFields,
@@ -124,6 +133,7 @@ interface Operations {
   list_labels: string[];
   list_target_versions: string[];
   search_tickets: Hit[];
+  aggregate_tickets: { count: number }[];
   validate_query: Validation;
   get_ticket: Detail;
   add_project: Project;
@@ -139,7 +149,7 @@ const {
   event: { listen },
 } = window.__TAURI__;
 function run<K extends keyof Operations>(op: K, input?: object) {
-  return invoke<Operations[K]>("ticket", { operation: { op, input } });
+  return runInWorkspace<Operations[K]>(op, input);
 }
 const el = (id: string) => document.getElementById(id)!;
 const field = (id: string) =>
@@ -180,7 +190,10 @@ function message(text: string) {
   clearTimeout(timer);
   timer = window.setTimeout(() => (box.textContent = ""), 6000);
 }
-window.onunhandledrejection = (e) => message(String(e.reason));
+window.onunhandledrejection = (e) => {
+  if (e.reason instanceof Superseded) e.preventDefault();
+  else message(String(e.reason));
+};
 const statuses = ["Backlog", "In progress", "Blocked", "In review", "Done"];
 options("status", statuses);
 el("status").prepend(new Option("All open", "open"));
@@ -710,9 +723,15 @@ async function projects() {
   projectNames = new Map(all.map((p) => [p.prefix, p.name]));
   for (const id of ["project", "prefix"]) {
     const previous = val(id);
-    el(id).replaceChildren(
-      ...all.map((p) => new Option(p.name + " · " + p.prefix, p.prefix)),
+    const options = all.map(
+      (p) => new Option(p.name + " · " + p.prefix, p.prefix),
     );
+    if (workspace() !== "local" && options.length) {
+      const group = node("optgroup");
+      group.label = workspaceName();
+      group.append(...options);
+      el(id).replaceChildren(group);
+    } else el(id).replaceChildren(...options);
     el(id).prepend(
       new Option(id === "project" ? "All projects" : "Choose a project", ""),
     );
@@ -728,13 +747,31 @@ const linkTrail: string[] = [];
 // The webview may initialize before we know whether this is a disposable
 // smoke session. Default to memory and never open persistent drafts for smoke.
 let drafts = new Drafts("local");
+const byWorkspace = new Map<string, Drafts>();
+let persistentDrafts = false;
+function workspaceDrafts(key: string) {
+  let store = byWorkspace.get(key);
+  if (!store) {
+    try {
+      store = new Drafts(
+        key,
+        persistentDrafts ? window.localStorage : undefined,
+      );
+    } catch {
+      store = new Drafts(key);
+    }
+    byWorkspace.set(key, store);
+  }
+  return store;
+}
 let draftsReady = false;
 function loadDrafts(smoke: boolean) {
   if (draftsReady) return;
   draftsReady = true;
   if (smoke === false) {
     try {
-      const stored = new Drafts("local", window.localStorage);
+      persistentDrafts = true;
+      const stored = workspaceDrafts("local");
       for (const d of drafts.all)
         stored.put(d.kind, d.id, d.revision, d.fields);
       drafts = stored;
@@ -742,6 +779,7 @@ function loadDrafts(smoke: boolean) {
       /* Restricted webviews keep a memory-only store. */
     }
   }
+  byWorkspace.set("local", drafts);
   draftStatus();
 }
 function draftStatus() {
@@ -761,6 +799,16 @@ function draftStatus() {
 }
 
 export function guardDraftsBeforeLeaving(reason: LeaveReason) {
+  if (reason !== "workspace") {
+    const others = [...byWorkspace.values()].filter(
+      (d) => d !== drafts && d.all.length,
+    );
+    if (others.length)
+      return confirmLeaving(
+        reason,
+        drafts.temporary || others.some((d) => d.temporary),
+      );
+  }
   return drafts.guard(reason, confirmLeaving);
 }
 
@@ -1184,7 +1232,9 @@ async function show() {
       root.replaceChildren(
         node("h2", "Create your first project"),
         node("p", "Choose a name and ticket prefix to get started."),
-        action("+ New project", newProject, "primary"),
+        activeAccess()?.create_projects === false
+          ? node("p", "Ask an administrator for project access.")
+          : action("+ New project", newProject, "primary"),
       );
       return;
     }
@@ -1204,6 +1254,7 @@ async function show() {
   const heading = node("div", "", "row ticket-heading");
   const project = node("div");
   project.append(
+    workspace() !== "local" ? workspaceName() + "  /  " : "",
     projectNames.get(t.project) ?? t.project,
     "  /  ",
     node("b", id),
@@ -1705,7 +1756,7 @@ async function connection() {
     reviews: number;
   }>("connection");
   loadDrafts(c.smoke);
-  reviewCount(c.reviews);
+  if (workspace() === "local") reviewCount(c.reviews);
   const info = el("updates");
   info.replaceChildren(node("h3", "docketd " + c.version));
   if (c.mac) {
@@ -1746,14 +1797,40 @@ async function connection() {
   );
 }
 dialog("preferences").onclose = () => el("connection").replaceChildren();
+let updates = 0;
+async function refreshWorkspace(reviews?: number) {
+  const id = ++updates;
+  const count =
+    reviews === undefined
+      ? run("aggregate_tickets", { search: { status: "In review" } }).then(
+          (rows) => rows[0].count,
+        )
+      : Promise.resolve(reviews);
+  const [total] = await Promise.all([
+    count,
+    projects(),
+    loadViews(),
+    loadPeople(),
+  ]);
+  if (id !== updates) return;
+  reviewCount(total);
+  await Promise.all([checkRevision(), refresh()]);
+}
 async function start() {
-  setupPeople();
+  setupPeople(
+    () => ({ id: workspace(), label: workspaceName() }),
+    async () => {
+      await loadPeople();
+      await refresh();
+    },
+  );
   await listen<{
     reviews: number;
     views_changed: boolean;
     identities_changed: boolean;
     restored: boolean;
   }>("ticket-changed", async (e) => {
+    if (workspace() !== "local") return;
     const { identities_changed, restored, views_changed } = e.payload;
     if (identities_changed || restored) await loadPeople();
     if (views_changed || restored) {
@@ -1769,8 +1846,64 @@ async function start() {
     await projects();
     await refresh();
   });
-  await listen("reviews", inbox);
+  await listen("reviews", () => {
+    if (workspace() === "local") return inbox();
+    message("Switch to Local to view the tray review queue.");
+  });
   await Promise.all([projects(), connection(), loadViews(), loadPeople()]);
   await refresh();
+  await mountWorkspaces({
+    notify: message,
+    guard: () => guardDraftsBeforeLeaving("workspace"),
+    hasDrafts: (key) => workspaceDrafts(key).all.length > 0,
+    switch: async () => {
+      generation++;
+      detailGeneration++;
+      userGeneration++;
+      loadingViews++;
+      linkDialogGeneration++;
+      clearTimeout(delay);
+      drafts = workspaceDrafts(workspaceKey());
+      draftStatus();
+      page = 0;
+      selected = "";
+      linkTrail.length = 0;
+      views = [];
+      people = [];
+      editing = undefined;
+      editingView = undefined;
+      latest = undefined;
+      viewSearch = {};
+      baseFields = {};
+      projectNames.clear();
+      identityNames.clear();
+      activeIds.clear();
+      for (const id of [
+        "hits",
+        "detail",
+        "project",
+        "prefix",
+        "assignee",
+        "versionChoices",
+        "labelChoices",
+        "pinnedViews",
+        "viewList",
+        "linkResults",
+        "preview",
+        "latestValues",
+      ])
+        el(id).replaceChildren();
+      delete el("detail").dataset.ticket;
+      for (const id of ["edit", "linkForm", "viewForm", "filterForm"])
+        (el(id) as HTMLFormElement).reset();
+      clearFilters();
+      field("sort").value = "relevance";
+      direction = "desc";
+      el("inbox").textContent = "In review";
+      el("detail").textContent = "Loading " + workspaceName() + "…";
+      await refreshWorkspace();
+    },
+    refresh: refreshWorkspace,
+  });
 }
 start();

@@ -1,0 +1,26 @@
+# Desktop workspaces
+
+The app starts in **Local**. It opens the embedded database and the local MCP listener without contacting any server or reading any remote credential. Remote workspaces connect on demand. A connected workspace can stay subscribed in the background when you select a different one.
+
+## Add a server
+
+1. Ask a workspace administrator for a personal credential. See [Manage access](administration.md) for issuance and [enrollment](api.md#enrollment) for a new server.
+2. In **Settings → Add workspace**, enter a unique name, the server origin such as `https://tickets.example.com` and the credential. Omit any path, username, password, query and fragment. Plain HTTP is limited to literal loopback IP addresses.
+3. Use **Test connection** to see the server version, effective role, project scope and actor ID. Check the identity before saving. **Save workspace** verifies the connection again and stores the credential in the operating system's credential store.
+4. Pick the workspace in the sidebar or choose **Switch** in Settings. Projects, searches, saved views, people and the review count belong to the selected workspace. Check the workspace label in the ticket heading and editor before writing. The same ticket ID can exist in multiple workspaces.
+
+Use **Edit** to change the local name or replace a rotated credential. Leaving the credential blank preserves the existing one. Create a separate connection for a different origin or identity to keep drafts separate. **Remove** deletes local connection metadata and the corresponding credential. It leaves the server, tickets and server-side token intact. Revoke that token separately if needed. Resolve local drafts for that workspace before removal.
+
+## Storage and failure behavior
+
+The app uses the [keyring crate](https://docs.rs/keyring/3.6.3/keyring/) with macOS Keychain, Windows Credential Manager or Linux Secret Service. Unlock the system store when prompted. Linux needs a running Secret Service provider and D-Bus. `workspaces.json` in the app data directory holds display names, origins, public IDs and credential slot references. A saved credential is also bound to the original origin and identity inside the system store. Do not put tokens in names or URLs.
+
+The embedded database and local JSON backups contain only local projects. Remote servers manage their own storage and backups. [Drafts](drafts.md) remain on this device. The desktop client sends requests directly, rejects redirects and checks API compatibility before accepting a connection. An incompatible server must support API v1 and advertise the required operations. Use a certificate trusted by the operating system and an allowed HTTP Host.
+
+A broken event connection marks results stale. The client reconnects after transient failures with delays from one to thirty seconds, rechecks identity and reloads current data. After a permission error, check your grant and use **Reconnect** or replace an expired credential in Settings. A write goes only to the selected workspace. There is no offline write queue or local fallback. After a lost response refresh the ticket and retry an unchanged draft with its original request ID. A revision conflict preserves the edited text for comparison.
+
+The tray review count and backup tools refer to the local installation. The anonymous local MCP listener never receives the desktop user's remote credentials. Use a dedicated agent credential with the remote server or [MCPProxy](mcpproxy.md).
+
+## Verification
+
+`bash tests/workspaces/run.sh` tests two isolated authenticated servers and a third embedded database, duplicate ticket IDs, concurrent edits, a process kill and resynchronization. `bash tests/access-ui/run.sh` exercises the settings and draft flows with simulated desktop calls. The Rust tests substitute an in-memory vault. Test actual keychain access and native window behavior only in disposable OS profiles.

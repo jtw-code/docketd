@@ -179,6 +179,8 @@ export function queryEditor(options: EditorOptions) {
   };
   function restore(source?: string) {
     window.clearTimeout(pending);
+    values = {};
+    request++;
     draft.restore(source);
     input.value = draft.source;
     render();

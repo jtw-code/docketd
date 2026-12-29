@@ -1073,3 +1073,55 @@ nav button.active:hover {
 .draft-dialog footer button {
   white-space: normal;
 }
+#workspaceBar select {
+  width: 100%;
+  font-weight: 600;
+}
+.workspace-meta,
+.workspace-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.workspace-meta {
+  margin-top: 5px;
+  line-height: 1.35;
+}
+.workspace-meta small,
+.workspace-entry small,
+.workspace-destination {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.stale .workspace-meta small {
+  color: var(--error);
+}
+.workspace-entry {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.workspace-entry > div {
+  min-width: 0;
+}
+.workspace-entry button {
+  margin-right: 6px;
+}
+.workspace-destination:not([hidden]) {
+  display: block;
+  margin: 0 0 12px;
+}
+#workspaceMessage {
+  overflow-wrap: anywhere;
+  color: var(--strong);
+}
+#workspaceList:not(:empty) {
+  margin-bottom: 12px;
+}
+aside > section {
+  max-height: 65%;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
