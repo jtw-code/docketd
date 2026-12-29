@@ -117,7 +117,7 @@ impl Client {
             Backend::Local(_) => json!({
                 "api_version": 1,
                 "version": env!("CARGO_PKG_VERSION"),
-                "capabilities": ["operations", "whoami"],
+                "capabilities": ["operations", "whoami","dashboards"],
             }),
             Backend::Remote(remote) => json!(remote.capabilities),
         })

@@ -52,6 +52,29 @@ pub(super) fn export(db: &Connection) -> Result<Vec<SavedView>> {
     load(db, None)
 }
 
+pub(super) fn validate_recipients(
+    db: &Connection,
+    owner: &str,
+    recipients: &[String],
+    keep_inactive: impl Fn(&str) -> Result<bool>,
+) -> Result<()> {
+    let mut seen = HashSet::new();
+    for id in recipients {
+        ensure!(
+            id != owner && id != docketd_core::Caller::DEFAULT_OWNER && seen.insert(id),
+            "Choose distinct people other than yourself and Default User"
+        );
+        let person = identities::get(db, id)?;
+        ensure!(person.owner_id.is_none(), "Only people can receive shares");
+        // Retain shares from before deactivation during edits and restore.
+        ensure!(
+            person.active || keep_inactive(id)?,
+            "Choose an active recipient"
+        );
+    }
+    Ok(())
+}
+
 fn persist(
     db: &Connection,
     view: &SavedView,
@@ -75,30 +98,14 @@ fn persist(
         "Invalid saved view ID"
     );
     ensure!(view.revision > 0, "Invalid saved view revision");
-    let mut recipients = HashSet::new();
-    for id in &view.shared_with {
-        ensure!(
-            id != &view.owner && id != docketd_core::Caller::DEFAULT_OWNER && recipients.insert(id),
-            "Choose distinct people other than yourself and Default User"
-        );
-        let person = identities::get(db, id)?;
-        ensure!(
-            person.owner_id.is_none(),
-            "Only people can receive shared views"
-        );
-        // A restored share may predate a deactivation. Preserve the record
-        // without giving a deactivated person access or creating new shares.
-        if !restoring && !person.active {
-            ensure!(
-                db.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM view_shares WHERE view_id=? AND viewer=?)",
-                    params![view.id, id],
-                    |r| r.get::<_, bool>(0)
-                )?,
-                "Choose an active recipient"
-            );
-        }
-    }
+    validate_recipients(db, &view.owner, &view.shared_with, |id| {
+        Ok(restoring
+            || db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM view_shares WHERE view_id=? AND viewer=?)",
+                params![view.id, id],
+                |r| r.get::<_, bool>(0),
+            )?)
+    })?;
     let search = serde_json::to_string(&view.search)?;
     let result = if let Some(previous) = expected {
         db.execute(

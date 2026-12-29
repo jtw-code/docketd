@@ -244,7 +244,7 @@ pub(crate) fn router(
             "/api/v1/capabilities",
             get(|| async {
                 Json(json!({"api_version":1, "version":env!("CARGO_PKG_VERSION"),
-                "capabilities":["operations","events","whoami","auth","audit"]}))
+                "capabilities":["operations","events","whoami","auth","audit","shared_views","dashboards"]}))
             }),
         )
         .route("/api/v1/operations", post(operation))

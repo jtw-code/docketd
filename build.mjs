@@ -5,6 +5,7 @@ for (const file of [
   "people.css",
   "access.css",
   "unified.css",
+  "dashboards.css",
 ])
   copyFileSync("ui/" + file, "dist/" + file);
 copyFileSync(

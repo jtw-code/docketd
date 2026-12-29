@@ -19,6 +19,7 @@ pub trait ViewRepository {
     /// All views owned by or explicitly shared with this human. Return
     /// complete recipient lists internally so the service can verify shares.
     fn saved_views(&self, owner: &str) -> Result<Vec<SavedView>>;
+    fn dashboards(&self, owner: &str) -> Result<Vec<Dashboard>>;
 }
 pub trait TicketRepository {
     fn labels(&self, scope: Option<&[String]>) -> Result<Vec<String>>;
@@ -92,6 +93,9 @@ pub struct Change {
     pub tickets: Vec<Revision>,
     pub restored: bool,
     pub views_changed: bool,
+    // Internal notification routing only. Never serialize recipient IDs into events.
+    #[serde(skip)]
+    pub view_audience: Vec<String>,
     pub identities_changed: bool,
 }
 
@@ -209,14 +213,27 @@ impl Service {
                     if !access.view_visible(&view, &visible) {
                         continue;
                     }
-                    let shared = !view.shared_with.is_empty();
-                    if view.owner != actor.owner_id {
-                        view.shared_with.clear();
-                    } else if scope.is_some() {
-                        view.shared_with
-                            .retain(|id| visible.iter().any(|p| &p.id == id));
-                    }
+                    let shared =
+                        access.redact_recipients(&view.owner, &mut view.shared_with, &visible);
                     let mut value = json!(view);
+                    value["shared"] = json!(shared);
+                    result.push(value);
+                }
+                Ok(Value::Array(result))
+            }
+            ListDashboards => {
+                let visible = directory()?;
+                let mut result = Vec::new();
+                for mut dashboard in self.provider.dashboards(&actor.owner_id)? {
+                    if !access.dashboard_visible(&dashboard, &visible) {
+                        continue;
+                    }
+                    let shared = access.redact_recipients(
+                        &dashboard.owner,
+                        &mut dashboard.shared_with,
+                        &visible,
+                    );
+                    let mut value = json!(dashboard);
                     value["shared"] = json!(shared);
                     result.push(value);
                 }
@@ -286,8 +303,27 @@ impl Service {
             }
             mut mutation => {
                 let identities_changed = matches!(mutation, SaveIdentity(_));
-                let views_changed = matches!(mutation, SaveView(_) | DeleteView(_));
-                let saving_view = matches!(mutation, SaveView(_));
+                let views_changed = matches!(
+                    mutation,
+                    SaveView(_) | DeleteView(_) | SaveDashboard(_) | DeleteDashboard(_)
+                );
+                let saving_view = matches!(mutation, SaveView(_) | SaveDashboard(_));
+                if let SaveDashboard(input) = &mutation {
+                    ensure!(
+                        (1..=24).contains(&input.widgets.len()),
+                        "Choose 1–24 widgets"
+                    );
+                    let directory = users()?;
+                    for search in input
+                        .widgets
+                        .iter()
+                        .filter_map(|widget| widget.search.as_ref())
+                    {
+                        if let Some(dql) = &search.dql {
+                            docketd_query::parse_for(dql, &actor.owner_id, &directory)?;
+                        }
+                    }
+                }
                 if let SaveView(input) = &mut mutation {
                     // A view starts with a fresh page. Keep the expression as
                     // written, so relative dates resolve anew on each run.
@@ -298,10 +334,44 @@ impl Service {
                     }
                 }
                 let publish = self.publish.lock().unwrap_or_else(|e| e.into_inner());
+                // Include previous recipients so that removing access also
+                // clears a connected viewer’s dashboard or saved search.
+                let mut view_audience = Vec::new();
+                if views_changed {
+                    view_audience.push(actor.owner_id.clone());
+                    let (board, id) = match &mutation {
+                        SaveView(v) => (false, v.id.as_ref()),
+                        DeleteView(v) => (false, Some(&v.id)),
+                        SaveDashboard(d) => (true, d.id.as_ref()),
+                        DeleteDashboard(d) => (true, Some(&d.id)),
+                        _ => unreachable!(),
+                    };
+                    if let Some(id) = id {
+                        let prior = if board {
+                            self.provider
+                                .dashboards(&actor.owner_id)?
+                                .into_iter()
+                                .find(|d| &d.id == id && d.owner == actor.owner_id)
+                                .map(|d| d.shared_with)
+                        } else {
+                            self.provider
+                                .saved_views(&actor.owner_id)?
+                                .into_iter()
+                                .find(|v| &v.id == id && v.owner == actor.owner_id)
+                                .map(|v| v.shared_with)
+                        };
+                        view_audience.extend(prior.unwrap_or_default());
+                    }
+                }
                 match self.provider.write(mutation, access)? {
                     Outcome::Unchanged(value) => Ok(value),
                     Outcome::Committed { mut value, reviews } => {
                         if saving_view {
+                            if let Some(ids) = value["shared_with"].as_array() {
+                                view_audience.extend(
+                                    ids.iter().filter_map(|id| id.as_str().map(str::to_owned)),
+                                );
+                            }
                             value["shared"] = json!(value["shared_with"]
                                 .as_array()
                                 .is_some_and(|ids| !ids.is_empty()));
@@ -328,6 +398,7 @@ impl Service {
                             tickets,
                             restored: false,
                             views_changed,
+                            view_audience,
                             identities_changed,
                         });
                         Ok(value)
@@ -350,6 +421,7 @@ impl Service {
             tickets: vec![],
             restored: true,
             views_changed: true,
+            view_audience: vec![],
             identities_changed: true,
         });
         Ok(())

@@ -6,7 +6,7 @@ Run these local operator commands with the `docketd-server` binary. They do not 
 
 Use a dedicated operator account with access to the source SQLite file and its journal directory. The official Compose example runs as UID and GID 10001. Give the account read access to the selected config and input archive, and read, write and traversal access to its private output directory. The output directory must already exist. Use a local filesystem that supports atomic publication without replacing an existing name.
 
-A portable JSON archive contains **all projects**, ticket bodies, target versions, assignments, note history, URLs, commit references, relationships, activity, identities and ownership, saved views and recipients, counters and retry receipts. Search indexes rebuild during restore. The archive excludes server settings and authentication material. Anyone with the archive can read its contents, including private text and any secrets pasted into tickets. Keep trusted copies in protected storage outside the live data directory. The JSON itself is unencrypted.
+A portable JSON archive contains **all projects**, ticket bodies, target versions, assignments, note history, URLs, commit references, relationships, activity, identities and ownership, saved views, dashboard definitions, recipients, counters and retry receipts. Search indexes rebuild during restore. The archive excludes server settings and authentication material. Anyone with the archive can read its contents, including private text and any secrets pasted into tickets. Keep trusted copies in protected storage outside the live data directory. The JSON itself is unencrypted.
 
 ## Export and verify
 

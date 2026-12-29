@@ -113,6 +113,14 @@ async function subscribe(secret, reviews, restricted = false) {
     "first frame must be a fresh scoped resync",
   );
   return {
+    async resync(count) {
+      const frame = await read();
+      check(
+        frame.event === "resync" &&
+          isDeepStrictEqual(JSON.parse(frame.data), { reviews: count }),
+        "expected scoped metadata invalidation without sharing details",
+      );
+    },
     async change(count, tickets, project = null) {
       const frame = await read();
       check(frame.event === "change", "expected a committed change");
@@ -205,6 +213,30 @@ async function run() {
   await create("GOLD", "hidden marker");
   const all = await subscribe(admin, 1);
   let blue = await subscribe(token.secret, 0, true);
+  stage = "sharing and revocation resync";
+  const board = {
+    name: "Test board",
+    columns: 1,
+    widgets: [
+      { kind: "count", title: "BLUE issues", search: { project: "BLUE" } },
+    ],
+  };
+  const shared = await op("save_dashboard", {
+    ...board,
+    shared_with: [viewer.id],
+  });
+  await all.resync(1);
+  await blue.resync(0);
+  await op("save_dashboard", {
+    ...board,
+    id: shared.id,
+    expected_revision: shared.revision,
+    shared_with: [],
+  });
+  await all.resync(1);
+  await blue.resync(0);
+  await op("delete_dashboard", { id: shared.id, expected_revision: 2 });
+  await all.resync(1);
   await op("add_project", { name: "Hidden marker", prefix: "GREEN" });
   await all.change(1, [], "GREEN");
   await create("GOLD", "hidden marker");

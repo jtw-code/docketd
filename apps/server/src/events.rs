@@ -31,6 +31,9 @@ struct Feed {
 }
 
 fn visible(change: Change, access: &Access) -> Option<Value> {
+    if change.views_changed && change.view_audience.contains(&access.actor.owner_id) {
+        return Some(json!({}));
+    }
     let project = change.project.filter(|p| access.can_read(p));
     let tickets = change
         .tickets

@@ -613,6 +613,102 @@ async function contracts() {
   equal(changed.shared_with, [], "owner could not revoke shares");
   await operation(reader, "run_saved_view", { id: shared.id }, 400);
 
+  stage = "dashboard layouts and scoped widget access";
+  const dashboard = {
+    name: "Team dashboard",
+    columns: 2,
+    shared_with: [member.id, viewer.id, hidden.id],
+    widgets: [
+      { title: "My work", kind: "count", search: share.search },
+      { title: "Saved search", kind: "table", view_id: shared.id },
+    ],
+  };
+  const layout = await seed("save_dashboard", dashboard);
+  for (const [index, search] of [
+    {},
+    { project: "GOLD" },
+    { project: "BLUE", dql: "project NOT IN (GOLD)" },
+    { project: "BLUE", creator_id: hidden.id },
+  ].entries()) {
+    await seed("save_dashboard", {
+      ...dashboard,
+      name: "Hidden layout " + index,
+      widgets: [
+        ...dashboard.widgets,
+        { title: "Private", kind: "count", search },
+      ],
+    });
+  }
+  const edits = {
+    ...dashboard,
+    id: layout.id,
+    expected_revision: 1,
+    shared_with: [],
+  };
+  for (const secret of [reader, writer, worker, limitedAdmin]) {
+    const { items } = await operation(secret, "list_dashboards");
+    equal(items.length, 1, "dashboard exposed an inaccessible embedded search");
+    equal(items[0].id, layout.id, "eligible dashboard missing");
+    check(
+      !JSON.stringify(items).includes(hidden.id),
+      "hidden dashboard recipient leaked",
+    );
+    if (secret !== limitedAdmin)
+      equal(items[0].shared_with, [], "co-recipients disclosed");
+    equal(
+      items[0].widgets[1],
+      dashboard.widgets[1],
+      "private view was expanded",
+    );
+    await operation(secret, "save_dashboard", edits, 403);
+    await operation(
+      secret,
+      "delete_dashboard",
+      { id: layout.id, expected_revision: 1 },
+      403,
+    );
+  }
+  await operation(writer, "save_dashboard", dashboard, 403);
+  await operation(
+    writer,
+    "save_dashboard",
+    { ...dashboard, shared_with: [] },
+    403,
+  );
+  const privateLayout = {
+    name: "Private",
+    columns: 1,
+    widgets: [dashboard.widgets[0]],
+  };
+  await operation(reader, "save_dashboard", privateLayout, 403);
+  await operation(
+    writer,
+    "save_dashboard",
+    {
+      ...privateLayout,
+      widgets: [
+        { title: "Denied", kind: "table", search: { project: "GOLD" } },
+      ],
+    },
+    403,
+  );
+  const personal = await operation(writer, "save_dashboard", privateLayout);
+  equal(personal.owner, member.id, "wrong private dashboard owner");
+  equal(personal.shared, false, "private dashboard shared");
+  await grant(viewer.id, "viewer", ["GOLD"]);
+  equal(
+    (await operation(reader, "list_dashboards")).items,
+    [],
+    "dashboard survived project scope change",
+  );
+  await grant(viewer.id, "viewer", ["BLUE"]);
+  await seed("save_dashboard", edits);
+  equal(
+    (await operation(reader, "list_dashboards")).items,
+    [],
+    "dashboard survived explicit revocation",
+  );
+  await seed("delete_dashboard", { id: layout.id, expected_revision: 2 });
   stage = "owner and agent deactivation";
   const workerSession = await auth(worker, "start_session");
   const disabled = await seed("save_identity", {

@@ -1152,3 +1152,35 @@ aside > section {
 #workspaceBar .row button {
   flex: 0 0 auto;
 }
+#hits button:focus-visible,
+#detail:focus-visible {
+  outline-offset: -3px;
+}
+#detail .ticket-heading {
+  flex-wrap: wrap;
+}
+#detail .ticket-heading > div {
+  flex: 1 1 135px;
+}
+#detail .ticket-heading > button {
+  flex: 0 0 auto;
+}
+#detail footer {
+  flex-wrap: wrap;
+  padding-inline: 0;
+}
+#detail footer select {
+  width: auto;
+  flex: 1 1 95px;
+}
+#hits button,
+.workspace-entry {
+  overflow-wrap: anywhere;
+}
+#message {
+  max-width: min(92vw, 500px);
+  overflow-wrap: anywhere;
+}
+.query-modes > #openBoards {
+  flex: 1.7;
+}

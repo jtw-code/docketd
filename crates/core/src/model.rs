@@ -276,7 +276,50 @@ record!(RunSavedView {
     limit: Option<u32>,
     offset: Option<u32>
 });
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetKind {
+    Count,
+    Table,
+    Bar,
+    Pie,
+}
+record!(Widget {
+    title: String,
+    kind: WidgetKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group_by: Option<GroupBy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    view_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    search: Option<Search>
+});
+record!(Dashboard {
+    id: String,
+    owner: String,
+    name: String,
+    #[serde(default)]
+    shared_with: Vec<String>,
+    revision: i64,
+    columns: u8,
+    widgets: Vec<Widget>
+});
+record!(SaveDashboard {
+    id: Option<String>,
+    expected_revision: Option<i64>,
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shared_with: Option<Vec<String>>,
+    columns: u8,
+    widgets: Vec<Widget>
+});
+record!(DeleteDashboard {
+    id: String,
+    expected_revision: i64
+});
 record!(Archive {
+    #[serde(default)]
+    dashboards: Vec<Dashboard>,
     #[serde(default)]
     activity:Vec<Activity>,
     #[serde(default)]
@@ -304,6 +347,9 @@ pub enum Operation {
     RunSavedView(RunSavedView),
     SaveView(SaveView),
     DeleteView(DeleteView),
+    ListDashboards,
+    SaveDashboard(SaveDashboard),
+    DeleteDashboard(DeleteDashboard),
     ListLabels,
     ListTargetVersions,
     AddProject(Project),

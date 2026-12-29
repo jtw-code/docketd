@@ -1,6 +1,7 @@
 mod activity;
 mod audit;
 mod auth;
+mod dashboards;
 mod dql;
 mod identities;
 #[path = "storage/links.rs"]
@@ -448,6 +449,9 @@ impl ViewRepository for SqliteStore {
     fn saved_views(&self, owner: &str) -> Result<Vec<SavedView>> {
         views::list(&*self.connection()?, owner)
     }
+    fn dashboards(&self, owner: &str) -> Result<Vec<Dashboard>> {
+        dashboards::list(&*self.connection()?, Some(owner))
+    }
 }
 impl TicketRepository for SqliteStore {
     fn reviews(&self) -> Result<i64> {
@@ -585,7 +589,12 @@ impl TransactionalWriter for SqliteStore {
                 );
             }
         }
-        let result = write(&tx, op, caller)?;
+        let result = match op {
+            Operation::SaveDashboard(_) | Operation::DeleteDashboard(_) => {
+                dashboards::write(&tx, op, access)?
+            }
+            _ => write(&tx, op, caller)?,
+        };
         audit::write(
             &tx,
             access,
@@ -623,6 +632,7 @@ impl ArchiveStore for SqliteStore {
             activity: activity::export(&db)?,
             identities: identities::list(&db)?,
             saved_views: views::export(&db)?,
+            dashboards: dashboards::list(&db, None)?,
             project_counters: all(&db, "SELECT prefix,seq FROM projects", |r| {
                 Ok((r.get(0)?, r.get(1)?))
             })?
@@ -653,6 +663,7 @@ impl ArchiveStore for SqliteStore {
                     AND NOT EXISTS(SELECT 1 FROM auth_credentials)
                     AND NOT EXISTS(SELECT 1 FROM auth_grants)
                     AND NOT EXISTS(SELECT 1 FROM saved_views)
+                    AND NOT EXISTS(SELECT 1 FROM dashboards)
                     AND NOT EXISTS(SELECT 1 FROM identities WHERE id <> ?)",
                 [Caller::DEFAULT_OWNER],
                 |r| r.get::<_, bool>(0)
@@ -697,6 +708,9 @@ impl ArchiveStore for SqliteStore {
                 view.shared_with.clear();
             }
             views::restore(&tx, &view)?;
+        }
+        for dashboard in a.dashboards {
+            dashboards::restore(&tx, &dashboard)?;
         }
         for entry in a.activity {
             activity::restore(&tx, entry)?;

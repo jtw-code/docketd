@@ -219,6 +219,10 @@ async fn duplicate_ticket_ids_across_three_independent_workspaces() {
             assert!(clients.run(id, op).await.unwrap().is_array());
         }
     }
+    assert!(matches!(
+        one.run(Operation::ListDashboards).await,
+        Err(Error::Unsupported("dashboards"))
+    ));
     let reference = |name: &str| TicketRef {
         workspace: name.into(),
         id: "APP-1".into(),

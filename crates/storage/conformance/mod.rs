@@ -431,7 +431,7 @@ fn target_versions_preserve_retries_sort_filter_clear_and_restore() {
     .unwrap();
     assert!(read().is_null());
     let archive = db.export().unwrap();
-    assert_eq!(archive.version, 9);
+    assert_eq!(archive.version, 10);
     let dest = empty();
     dest.restore(archive.clone()).unwrap();
     assert_eq!(json!(dest.export().unwrap()), json!(archive));
@@ -974,6 +974,164 @@ fn explicit_view_shares_run_as_recipient_survive_restore_and_revoke() {
     )
     .unwrap();
     assert!(run(&restored, &bob, "run_saved_view", lookup).is_err());
+}
+
+#[test]
+fn dashboards_keep_only_definitions_and_respect_recipient_permissions() -> anyhow::Result<()> {
+    use docketd_core::model::Actor;
+    let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let db = open(&path);
+    let run = |db: &Store, actor: &Actor, op: &str, input: Value| {
+        db.run_as(
+            serde_json::from_value(json!({"op":op,"input":input})).unwrap(),
+            actor,
+        )
+    };
+    let person = |name: &str| -> anyhow::Result<Actor> {
+        let value = run(
+            &db,
+            &Caller::Human.into(),
+            "save_identity",
+            json!({"name":name,"active":true}),
+        )?;
+        let id = value["id"].as_str().unwrap().to_string();
+        Ok(Actor {
+            owner_id: id.clone(),
+            id,
+            origin: Caller::Human,
+        })
+    };
+    let alice = person("Alice")?;
+    let bob = person("Bob")?;
+    let carol = person("Carol")?;
+    let agent = run(
+        &db,
+        &alice,
+        "save_identity",
+        json!({"name":"Agent","owner_id":alice.id,"active":true}),
+    )?;
+    let view = run(
+        &db,
+        &alice,
+        "save_view",
+        json!({"name":"Private search","pinned":false,"search":{"dql":"title ~ 'confidential'"}}),
+    )?;
+    let mut input = json!({
+        "name":" Overview ","columns":2,"shared_with":[bob.id,carol.id],
+        "widgets":[
+            {"title":"Mine","kind":"count","search":{"dql":"assignee = currentUser()"}},
+            {"title":"Work","kind":"table","view_id":view["id"]},
+            {"title":"Status","kind":"bar","group_by":"status","search":{"open_only":true}},
+            {"title":"Active","kind":"pie","group_by":"assignee","search":{"priority":"High"}}
+        ]
+    });
+    for malformed in [
+        json!({"columns":0}),
+        json!({"columns":3}),
+        json!({"name":" "}),
+        json!({"widgets":[]}),
+        json!({"widgets":vec![input["widgets"][0].clone();25]}),
+        json!({"widgets":[{"title":"Missing search","kind":"table"}]}),
+        json!({"widgets":[{"title":"Both","kind":"table","search":{},"view_id":view["id"]}]}),
+        json!({"widgets":[{"title":"Invalid","kind":"table","search":{"dql":"not a query"}}]}),
+        json!({"widgets":[{"title":"No grouping","kind":"pie","search":{}}]}),
+        json!({"widgets":[{"title":"Unsupported","kind":"bar","group_by":"week","search":{}}]}),
+        json!({"widgets":[{"title":"Missing","kind":"table","view_id":"0".repeat(32)}]}),
+        json!({"shared_with":[alice.id]}),
+        json!({"shared_with":[bob.id,bob.id]}),
+        json!({"shared_with":[agent["id"]]}),
+        json!({"shared_with":["unknown"]}),
+    ] {
+        let mut bad = input.clone();
+        bad.as_object_mut()
+            .unwrap()
+            .extend(malformed.as_object().unwrap().clone());
+        assert!(run(&db, &alice, "save_dashboard", bad).is_err());
+    }
+    let first = run(&db, &alice, "save_dashboard", input.clone())?;
+    assert_eq!(first["name"], "Overview");
+    assert_eq!(first["revision"], 1);
+    assert_eq!(first["shared"], true);
+    assert_eq!(first["owner"], alice.id);
+    assert_eq!(first["widgets"][1]["view_id"], view["id"]);
+    assert!(run(&db, &alice, "save_dashboard", input.clone()).is_err());
+    drop(db);
+    let db = open(&path);
+    assert_eq!(
+        db.run_as(Operation::ListDashboards, &alice)?,
+        json!([first])
+    );
+    let received = db.run_as(Operation::ListDashboards, &bob)?;
+    assert_eq!(received[0]["shared_with"], json!([]));
+    assert!(!received.to_string().contains(&carol.id));
+    assert!(!received.to_string().contains("confidential"));
+    assert_eq!(db.run_as(Operation::ListSavedViews, &bob)?, json!([]));
+    assert!(run(&db, &bob, "run_saved_view", json!({"id":view["id"]})).is_err());
+    assert_eq!(db.run(Operation::ListDashboards, Caller::Human)?, json!([]));
+    let delete = json!({"id":first["id"],"expected_revision":1});
+    input["id"] = first["id"].clone();
+    input["expected_revision"] = json!(1);
+    input.as_object_mut().unwrap().remove("shared_with");
+    assert!(run(&db, &bob, "save_dashboard", input.clone()).is_err());
+    assert!(run(&db, &bob, "delete_dashboard", delete.clone()).is_err());
+    run(
+        &db,
+        &alice,
+        "delete_view",
+        json!({"id":view["id"],"expected_revision":1}),
+    )?;
+    input["columns"] = json!(1);
+    input["widgets"].as_array_mut().unwrap().swap(0, 1);
+    let edited = run(&db, &alice, "save_dashboard", input.clone())?;
+    assert_eq!(edited["shared_with"], first["shared_with"]);
+    assert_eq!(edited["widgets"][0]["kind"], "table");
+    assert_eq!(edited["columns"], 1);
+    for stale in [
+        run(&db, &alice, "delete_dashboard", delete),
+        run(&db, &alice, "save_dashboard", input.clone()),
+    ] {
+        assert_eq!(
+            docketd_storage::fault(&stale.unwrap_err())["current_revision"],
+            2
+        );
+    }
+    let mut archive = db.export()?;
+    assert_eq!(archive.version, 10);
+    let dest = empty();
+    let mut bad = archive.clone();
+    bad.dashboards[0].shared_with = vec![agent["id"].as_str().unwrap().into()];
+    assert!(dest.restore(bad).is_err());
+    assert!(dest.export()?.dashboards.is_empty());
+    let mut bad = archive.clone();
+    bad.dashboards[0].widgets[0].view_id = Some("invalid".into());
+    assert!(dest.restore(bad).is_err());
+    // Missing views and obsolete DQL are recoverable definitions.
+    archive.dashboards[0].widgets[1]
+        .search
+        .as_mut()
+        .unwrap()
+        .dql = Some("retiredField = now".into());
+    dest.restore(serde_json::from_value(json!(archive))?)?;
+    assert_eq!(json!(dest.export()?), json!(archive));
+    assert_eq!(
+        dest.run_as(Operation::ListDashboards, &bob)?[0]["revision"],
+        2
+    );
+    input["expected_revision"] = json!(2);
+    input["shared_with"] = json!([]);
+    let private = run(&db, &alice, "save_dashboard", input)?;
+    assert_eq!(private["shared"], false);
+    assert_eq!(db.run_as(Operation::ListDashboards, &bob)?, json!([]));
+    run(
+        &db,
+        &alice,
+        "delete_dashboard",
+        json!({"id":first["id"],"expected_revision":3}),
+    )?;
+    assert!(db.export()?.dashboards.is_empty());
+    drop(db);
+    std::fs::remove_file(path)?;
+    Ok(())
 }
 
 #[test]

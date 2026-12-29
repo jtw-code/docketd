@@ -1,3 +1,4 @@
+import { dashboardChanged, openDashboards } from "./dashboards.js";
 import { openUnified, unifiedConnectionChanged } from "./unified.js";
 import { pairAgent } from "./pairing.js";
 import { openAccess } from "./access.js";
@@ -342,6 +343,12 @@ async function change(id: string, force = false) {
 export async function mountWorkspaces(callbacks: typeof hooks) {
   hooks = callbacks;
   byId("addWorkspace").onclick = () => editor();
+  byId("openBoards").onclick = () => {
+    openDashboards(active, workspaceName(), (id) =>
+      hooks.openTicket(id).catch((e) => hooks.notify(String(e))),
+    );
+    if (connections.get(active)?.offline) dashboardChanged(active, true);
+  };
   byId("unified").onclick = () => {
     const sources = [
       { id: local, name: "Local" },
@@ -394,6 +401,7 @@ export async function mountWorkspaces(callbacks: typeof hooks) {
       const { workspace: id, event: e, slot } = payload;
       const p = profiles.get(id);
       if (!p || p.slot !== slot) return;
+      dashboardChanged(id, e.kind === "offline");
       if (e.kind !== "change") unifiedConnectionChanged(id);
       const current = connections.get(id);
       if (e.kind === "offline") {

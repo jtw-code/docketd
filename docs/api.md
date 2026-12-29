@@ -83,3 +83,9 @@ Subsequent `change` events contain a nullable `project` prefix, a `tickets` arra
 ## Saved view sharing
 
 `save_view` accepts `shared_with`, an array of active human IDs on this server. An omitted or null field keeps an existing selection. An empty array makes a view private. Creating a shared view, editing it or changing its recipients requires the owner's unrestricted writable human credential. The server validates ownership and revision before saving. `list_saved_views` includes `owner`, a computed `shared` flag and `shared_with`. Recipients receive an empty recipient list. A caller with project restrictions sees only eligible project-specific views. `run_saved_view` rechecks visibility and resolves the query with the current viewer's permissions and identity.
+
+## Dashboards
+
+Clients check the `dashboards` capability first. `list_dashboards` returns visible layouts, ownership, revision and sharing metadata. `save_dashboard` accepts a name, one or two `columns`, 1–24 ordered `widgets`, and optional `shared_with` human IDs. Supply `id` and `expected_revision` for updates or to `delete_dashboard`. Names and widget titles use 1–100 trimmed UTF-8 bytes.
+
+A widget has a `title`, a `kind` of `count`, `table`, `bar` or `pie` and one of `search` or `view_id`. Charts require `group_by` set to `project`, `status`, `priority` or `assignee`. The viewer resolves each saved view and runs the queries under their own identity. A dashboard grants no additional view or project permissions. A change to a shared view or dashboard sends a metadata-free `resync` to the owner, previous recipients and current recipients so connected clients can reload the permitted definitions.

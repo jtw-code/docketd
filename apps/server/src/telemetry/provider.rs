@@ -35,6 +35,7 @@ observe!(IdentityRepository {
 });
 observe!(ViewRepository {
     saved_views(owner:&str)->Vec<SavedView>;
+    dashboards(owner:&str)->Vec<Dashboard>;
 });
 observe!(TicketRepository {
     labels(scope:Option<&[String]>)->Vec<String>;

@@ -3,7 +3,7 @@ use anyhow::{ensure, Context, Result};
 use docketd_core::model::{Archive, Ticket};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
-pub(super) const ARCHIVE_VERSION: u32 = 9;
+pub(super) const ARCHIVE_VERSION: u32 = 10;
 
 // Entry n upgrades SQLite user_version n to n + 1. Version zero covers
 // both an empty database and the original unversioned desktop schema.
@@ -33,6 +33,7 @@ const MIGRATIONS: &[fn(&Connection) -> Result<()>] = &[
     |db| Ok(db.execute_batch(include_str!("scoped_index.sql"))?),
     |db| Ok(db.execute_batch(include_str!("audit.sql"))?),
     |db| Ok(db.execute_batch(include_str!("view_shares.sql"))?),
+    |db| Ok(db.execute_batch(include_str!("dashboards.sql"))?),
 ];
 
 fn schema_version(db: &Connection) -> Result<usize> {
@@ -107,6 +108,10 @@ pub(super) fn validate_archive(a: &Archive) -> Result<()> {
         (1..=ARCHIVE_VERSION).contains(&a.version),
         "Unsupported archive version {} (supported 1–{ARCHIVE_VERSION}). Keep the original file and use a compatible docketd release or restore an earlier backup. See docs/recovery.md.",
         a.version
+    );
+    ensure!(
+        a.version >= 10 || a.dashboards.is_empty(),
+        "Dashboards require archive version 10 or later"
     );
     // Earlier exports only recorded ticket IDs, so restore derives the last
     // number used in each project from those IDs.
@@ -184,6 +189,35 @@ mod tests {
             migrate(&mut db)?;
             assert_eq!(changes, db.total_changes());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn dashboard_upgrade_is_atomic_and_preserves_existing_views() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        for step in &MIGRATIONS[..12] {
+            step(&db)?;
+        }
+        db.execute_batch(
+            "PRAGMA user_version=12;
+             INSERT INTO saved_views(id,owner,name,pinned,search,revision)
+                VALUES(lower(hex(randomblob(16))),'default','Inbox',1,'{}',3);
+             CREATE TABLE dashboard_shares(conflict INTEGER);",
+        )?;
+        assert!(migrate(&mut db).is_err());
+        assert_eq!(schema_version(&db)?, 12);
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT count(*) FROM sqlite_schema WHERE name='dashboards'"
+            ),
+            0
+        );
+        db.execute("DROP TABLE dashboard_shares", [])?;
+        migrate(&mut db)?;
+        assert_eq!(schema_version(&db)?, MIGRATIONS.len());
+        assert!(crate::dashboards::list(&db, None)?.is_empty());
+        assert_eq!(crate::views::list(&db, "default")?[0].revision, 3);
         Ok(())
     }
 

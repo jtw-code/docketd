@@ -1,7 +1,7 @@
 //! Only trusted boundaries construct access contexts. They cannot be deserialized
 //! from an operation submitted by a client.
 use anyhow::Result;
-use docketd_core::model::{Actor, Identity, SavedView, Search};
+use docketd_core::model::{Actor, Dashboard, Identity, SavedView, Search};
 use docketd_query::{Expr, Field, Value as Literal};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -130,9 +130,37 @@ impl Access {
             && self.actor.origin == docketd_core::Caller::Human
     }
     pub fn view_visible(&self, view: &SavedView, visible: &[Identity]) -> bool {
-        (view.owner == self.actor.owner_id || view.shared_with.contains(&self.actor.owner_id))
-            && (self.projects.is_none() || visible.iter().any(|p| p.id == view.owner))
+        self.shared_with_caller(&view.owner, &view.shared_with, visible)
             && self.view_search_visible(&view.search, visible)
+    }
+    pub fn dashboard_visible(&self, dashboard: &Dashboard, visible: &[Identity]) -> bool {
+        self.shared_with_caller(&dashboard.owner, &dashboard.shared_with, visible)
+            && dashboard.widgets.iter().all(|widget| {
+                widget
+                    .search
+                    .as_ref()
+                    .is_none_or(|s| self.view_search_visible(s, visible))
+            })
+    }
+    fn shared_with_caller(&self, owner: &str, recipients: &[String], visible: &[Identity]) -> bool {
+        (owner == self.actor.owner_id || recipients.contains(&self.actor.owner_id))
+            && (self.projects.is_none() || visible.iter().any(|p| p.id == owner))
+    }
+    /// A scoped owner can have hidden recipients. Derive the shared flag
+    /// before redaction so clients can still disable unsafe edits.
+    pub(crate) fn redact_recipients(
+        &self,
+        owner: &str,
+        recipients: &mut Vec<String>,
+        visible: &[Identity],
+    ) -> bool {
+        let shared = !recipients.is_empty();
+        if owner != self.actor.owner_id {
+            recipients.clear();
+        } else if self.projects.is_some() {
+            recipients.retain(|id| visible.iter().any(|p| &p.id == id));
+        }
+        shared
     }
     /// A hard search restriction protects results, but saved search metadata
     /// can itself name other projects, tickets and identities. Check nested
@@ -186,7 +214,8 @@ impl Access {
         use docketd_core::model::Operation::*;
         let allowed = match op {
             ListProjects | ListUsers | ListLabels | ListTargetVersions | SearchTickets(_)
-            | AggregateTickets(_) | ValidateQuery(_) | ListSavedViews | RunSavedView(_) => true,
+            | AggregateTickets(_) | ValidateQuery(_) | ListSavedViews | RunSavedView(_)
+            | ListDashboards => true,
             GetTicket(a) => self.ticket_visible(&a.id),
             _ if !self.can_write() => false,
             SaveIdentity(_) => self.admin(),
@@ -208,7 +237,10 @@ impl Access {
                             .as_deref()
                             .is_some_and(|p| self.can_read(p)))
             }
-            DeleteView(_) => true,
+            SaveDashboard(p) => {
+                self.can_share_views() || p.shared_with.as_ref().is_none_or(Vec::is_empty)
+            }
+            DeleteView(_) | DeleteDashboard(_) => true,
         };
         anyhow::ensure!(allowed, Forbidden);
         op.authorize(self.actor.origin)

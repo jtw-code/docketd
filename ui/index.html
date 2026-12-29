@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="people.css" />
     <link rel="stylesheet" href="access.css" />
     <link rel="stylesheet" href="unified.css" />
+    <link rel="stylesheet" href="dashboards.css" />
     <script src="markdown-it.min.js"></script>
     <script type="module" src="app.js"></script>
   </head>
@@ -57,8 +58,14 @@
               DQL
             </button>
             <button id="views" aria-haspopup="dialog">Views</button>
+            <button id="openBoards" aria-haspopup="dialog">Dashboards</button>
           </div>
-          <div id="pinnedViews" aria-label="Pinned views" hidden></div>
+          <div
+            id="pinnedViews"
+            role="group"
+            aria-label="Pinned views"
+            hidden
+          ></div>
           <div id="basicFields">
             <select id="project" aria-label="Project"></select>
             <div class="row">
@@ -117,13 +124,14 @@
             <span></span><button id="clearFilters">Clear all</button>
           </div>
         </section>
-        <nav id="hits"></nav>
+        <nav id="hits" aria-label="Ticket results"></nav>
         <footer>
-          <button id="prev">Previous</button><small id="page"></small
+          <button id="prev">Previous</button
+          ><small id="page" role="status"></small
           ><button id="next">Next</button>
         </footer>
       </aside>
-      <article id="detail"></article>
+      <article id="detail" tabindex="-1" aria-label="Ticket details"></article>
     </main>
     <dialog id="viewDialog" aria-labelledby="viewTitle">
       <div class="dialog-title">
@@ -403,6 +411,13 @@
       <button id="pairAgent" hidden>Pair MCP agent</button>
       <div id="updates"></div>
       <div id="connection"></div>
+      <h3>Keyboard shortcuts</h3>
+      <p>
+        Ctrl or ⌘ with K focuses search, N opens a new ticket, and Enter saves
+        the ticket editor. Use ↓ from search to focus results, ↑ and ↓ to move
+        and Enter to open. Press → on the selected result to read details and ←
+        from the details pane to return.
+      </p>
       <h3>Local backup</h3>
       <p>
         Export all projects and history to a new JSON file. Restore requires an

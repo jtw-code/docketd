@@ -21,7 +21,7 @@ Before upgrading, pause writers and use **Settings → Local backup → Export J
 
 ## Format compatibility
 
-SQLite schema versions 0 through 12 and JSON archive versions 1 through 9 are supported. They use independent version numbers. Current exports use archive version 9. Older releases may require an export made before the upgrade. Schema 11 adds local security audit history, excluded from portable archives. Schema 12 stores saved view recipients.
+SQLite schema versions 0 through 13 and JSON archive versions 1 through 10 are supported. They use independent version numbers. Current exports use archive version 10. Older releases may require an export made before the upgrade. Schema 11 adds local security audit history, excluded from portable archives. Schema 12 stores saved view recipients. Schema 13 adds named dashboards and viewer permissions.
 
 SQLite schema 9 stores grants, credentials and sessions locally. A portable backup excludes them. Enroll an administrator and configure access again after a restore. Schema 10 removes generated link and unlink messages from text searches and snippets so those messages cannot reveal ticket IDs from another project. The original messages remain in history, and you can still filter by the link activity type.
 
@@ -36,5 +36,6 @@ SQLite schema 9 stores grants, credentials and sessions locally. A portable back
 | 7 | Keeps people and agents, including stable IDs, agent ownership, instance labels and inactive entries. Older archives start with the reserved Default User. |
 | 8 | Preserves ticket assignments, creator, editor, reviewer and closer references, note attribution and revision activity. Older notes retain their human or agent origin. Unknown identities stay unset. |
 | 9 | Preserves named recipients of shared views. Existing views in older archives restore as private. |
+| 10 | Preserves dashboard layouts, queries, saved view references and recipients. Older archives start with no dashboards. |
 
 Versions 1 through 4 derive project counters from the largest restored ticket IDs. All versions rebuild the word and substring indexes for tickets and individual notes.

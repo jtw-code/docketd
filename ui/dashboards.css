@@ -1,0 +1,168 @@
+#dashboardDialog {
+  width: min(980px, 96vw);
+  overflow-wrap: anywhere;
+}
+#dashboardDialog .dismiss {
+  flex-shrink: 0;
+}
+#dashboardDialog .dash-status:not(:empty),
+#dashboardDialog .dash-error:not(:empty) {
+  margin: 10px 0;
+}
+#dashboardDialog .dash-error,
+#dashboardDialog .dash-delete {
+  color: var(--error);
+}
+#dashboardDialog .dash-delete {
+  margin-right: auto;
+}
+#dashboardDialog .dash-toolbar,
+#dashboardDialog .dash-settings,
+#dashboardDialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  align-items: center;
+}
+#dashboardDialog .dash-toolbar {
+  margin-bottom: 14px;
+}
+#dashboardDialog .dash-toolbar select {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+#dashboardDialog .dash-settings > * {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+#dashboardDialog .dash-settings > :first-child {
+  flex-grow: 2;
+}
+#dashboardDialog :is(label, legend) {
+  color: var(--muted);
+}
+#dashboardDialog label :is(input:not([type="checkbox"]), select) {
+  margin-top: 5px;
+}
+#dashboardDialog fieldset {
+  min-width: 0;
+  margin: 14px 0;
+  padding: 4px 16px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--side);
+}
+#dashboardDialog legend {
+  padding: 0 5px;
+  font-weight: 600;
+}
+#dashboardDialog fieldset .dash-toolbar {
+  margin: 14px 0 0;
+}
+#dashboardDialog fieldset small {
+  display: block;
+  margin: 12px 0 4px;
+}
+#dashboardDialog form footer {
+  position: sticky;
+  bottom: -24px;
+  padding: 14px 0;
+  justify-content: flex-end;
+  border-top: 1px solid var(--border);
+  background: var(--page);
+}
+#dashboardDialog .dash-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 730px) {
+  #dashboardDialog .dash-two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+#dashboardDialog .dash-card {
+  align-content: start;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#dashboardDialog .dash-count {
+  font-size: 1.55rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  background: var(--badge);
+  color: var(--strong);
+  padding: 10px 14px;
+  border-color: transparent;
+}
+#dashboardDialog .dash-count:hover {
+  border-color: var(--accent);
+}
+#dashboardDialog .dash-date {
+  display: block;
+  margin: 3px 2px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+#dashboardDialog .dash-legend {
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: 3px;
+}
+#dashboardDialog .dash-bucket {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 11px minmax(0, 1fr) auto;
+  text-align: left;
+  white-space: normal;
+  align-items: center;
+  gap: 6px 10px;
+  border: none;
+  padding: 9px 6px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+#dashboardDialog .dash-mark {
+  display: block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+#dashboardDialog .dash-bar {
+  grid-column: 2/4;
+  border-radius: 3px;
+  height: 7px;
+}
+#dashboardDialog .dash-pie {
+  width: min(100%, 150px);
+  aspect-ratio: 1;
+  margin: 10px auto 14px;
+  border-radius: 50%;
+}
+#dashboardDialog table {
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+  border-collapse: collapse;
+}
+#dashboardDialog :is(td, th) {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 4px;
+}
+#dashboardDialog th:last-child {
+  width: 30%;
+}
+#dashboardDialog td button {
+  text-align: left;
+  white-space: normal;
+  border: none;
+  color: var(--link);
+  padding: 5px 2px;
+}
+#dashboardDialog .dash-card footer {
+  margin-top: 12px;
+  justify-content: space-between;
+}

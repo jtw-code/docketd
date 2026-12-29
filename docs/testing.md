@@ -43,3 +43,24 @@ DOCKETD_DISPOSABLE_VM=1 npm run smoke:native
 The harness launches the checkout's debug executable in a temporary profile with a separate loopback port. It requires both listener and webview readiness markers from that process before sending MCP requests. It checks the native ticket workflow, review, rendering, filters, settings, tray and port collision behavior. Test hooks are excluded from release builds.
 
 Inside that VM, set `TEST_CODEX=1` to exercise registration and search with an ephemeral Codex home. For ten-second macOS idle samples before and after connection, compile `cc tests/idle.c -o /tmp/docket-idle` and set `IDLE_PROBE=/tmp/docket-idle`. Use clean VM snapshots for installer, upgrade and release checks.
+
+## Additional isolated checks
+
+Run these scripts from the repository root. They create temporary Docker resources and use synthetic data and credentials. The browser and DOM checks use simulated desktop commands. Native keychain, clipboard, tray and package behavior still require separate disposable OS environments.
+
+| Command | Coverage |
+| --- | --- |
+| `tests/access/run.sh` | HTTP and MCP permission parity, identities, sessions, views and dashboards |
+| `tests/events/run.sh` | Scoped resynchronization, changed permissions and server replacement |
+| `tests/tls/run.sh` | Direct TLS and reverse proxy |
+| `tests/clients/run.sh` | Real Codex app server, Inspector, SDK and MCPProxy |
+| `tests/mcpproxy/run.sh` | Dedicated and shared upstream credentials |
+| `tests/bridge/run.sh` | Desktop agent routes, swaps, revocation and matching ticket IDs |
+| `tests/workspaces/run.sh` | Reconnection and assignment changes with two servers and embedded storage |
+| `tests/audit/run.sh` | Restricted audit queries, paging, retention and redaction |
+| `tests/monitoring/run.sh` and `tests/grafana/run.sh` | Docker logs, probes, Prometheus and optional dashboard |
+| `tests/server/run.sh` | Release image, shutdown, backup and recovery |
+| `tests/load/run.sh` | Multi-container load, fault injection and persistence |
+| `tests/access-ui/run.sh` | Administration, switching, late replies, drafts and credential pairing |
+| `tests/unified/run.sh` and `tests/dashboard-ui/run.sh` | Multi-workspace paging, dashboard editing, permission loss and drill-down |
+| `tests/browser/run.sh` | Chromium keyboard review, modal and theme changes, automated accessibility and overflow checks |

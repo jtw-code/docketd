@@ -1,3 +1,5 @@
+import { dashboardChanged } from "./dashboards.js";
+import { installKeyboard } from "./keyboard.js";
 import {
   mountWorkspaces,
   workspace,
@@ -173,11 +175,19 @@ function action(text: string, callback: () => unknown, cls = "") {
   const btn = node("button", text, cls);
   btn.type = "button";
   btn.onclick = async () => {
+    const focused = document.activeElement === btn;
     btn.disabled = true;
     try {
       await callback();
     } finally {
       btn.disabled = false;
+      if (focused && document.activeElement === document.body) {
+        if (btn.isConnected) btn.focus({ preventScroll: true });
+        else if (btn.dataset.hit)
+          el("hits")
+            .querySelector<HTMLButtonElement>("button.active")
+            ?.focus({ preventScroll: true });
+      }
     }
   };
   return btn;
@@ -930,10 +940,13 @@ async function refresh(reset = false) {
   }
   if (!selected) linkTrail.length = 0;
   const opts = searchOptions();
+  el("hits").setAttribute("aria-busy", "true");
   const hits = await run("search_tickets", {
     ...opts,
     limit: 26,
     offset: 25 * page,
+  }).finally(() => {
+    if (gen === generation) el("hits").setAttribute("aria-busy", "false");
   });
   if (gen !== generation) return;
   if (!hits.length && page) {
@@ -955,6 +968,9 @@ async function refresh(reset = false) {
   el("next").toggleAttribute("disabled", hits.length <= 25);
   el("page").textContent = "Page " + (page + 1);
   const list = el("hits");
+  const focusedHit = list.contains(document.activeElement)
+    ? (document.activeElement as HTMLElement).dataset.hit
+    : undefined;
   list.replaceChildren();
   for (const hit of hits.slice(0, 25)) {
     const btn = action(
@@ -966,6 +982,8 @@ async function refresh(reset = false) {
       },
       hit.id === selected ? "active" : "",
     );
+    btn.dataset.hit = hit.id;
+    if (hit.id === selected) btn.setAttribute("aria-current", "true");
     const meta = node("span", "", "hit-meta");
     const target = node(
       "span",
@@ -1006,6 +1024,7 @@ async function refresh(reset = false) {
     stamp.title = when.toLocaleString();
     btn.append(stamp);
     list.append(btn);
+    if (focusedHit === hit.id) btn.focus({ preventScroll: true });
   }
   if (!hits.length) list.append(node("section", "No tickets match."));
   await show();
@@ -1370,16 +1389,19 @@ async function show() {
   const draft = drafts.get("note", id);
   const comment = node("textarea");
   comment.id = "comment";
+  comment.setAttribute("aria-label", "Activity note");
   comment.dataset.ticket = id;
   comment.placeholder = "Add a comment or research finding…";
   comment.value = draft?.fields.comment ?? "";
   comment.rows = 3;
   const sources = node("input");
   sources.id = "sources";
+  sources.setAttribute("aria-label", "Source URLs");
   sources.placeholder = "Source URLs · space separated (optional)";
   sources.value = draft?.fields.sources ?? "";
   const kind = node("select");
   kind.id = "kind";
+  kind.setAttribute("aria-label", "Note type");
   let noteRevision = draft?.revision ?? t.revision;
   function captureNote() {
     const fields = {
@@ -1878,6 +1900,7 @@ async function refreshWorkspace(reviews?: number) {
   await Promise.all([checkRevision(), refresh()]);
 }
 async function start() {
+  installKeyboard();
   setupPeople(
     () => ({ id: workspace(), label: workspaceName() }),
     async () => {
@@ -1892,6 +1915,7 @@ async function start() {
     restored: boolean;
   }>("ticket-changed", async (e) => {
     if (workspace() !== "local") return;
+    dashboardChanged("local");
     const { identities_changed, restored, views_changed } = e.payload;
     if (identities_changed || restored) await loadPeople();
     if (views_changed || restored) {
@@ -1916,8 +1940,6 @@ async function start() {
   await mountWorkspaces({
     person,
     openTicket: async (id) => {
-      if (selected && selected !== id && !(await leaveComment(selected)))
-        return;
       clearFilters();
       field("query").value = id;
       await refresh(true);

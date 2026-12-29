@@ -165,11 +165,24 @@ impl Remote {
 
     pub async fn run(&self, operation: Operation) -> Result<Value> {
         use Operation::*;
+        if matches!(
+            &operation,
+            ListDashboards | SaveDashboard(_) | DeleteDashboard(_)
+        ) && !self.capabilities.supports("dashboards")
+        {
+            return Err(Error::Unsupported("dashboards"));
+        }
+        if matches!(&operation, SaveView(input) if input.shared_with.is_some())
+            && !self.capabilities.supports("shared_views")
+        {
+            return Err(Error::Unsupported("shared views"));
+        }
         let list = matches!(
             operation,
             ListProjects
                 | ListUsers
                 | ListSavedViews
+                | ListDashboards
                 | RunSavedView(_)
                 | ListLabels
                 | ListTargetVersions
