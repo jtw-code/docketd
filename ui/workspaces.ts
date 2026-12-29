@@ -1,6 +1,7 @@
 import { invoke, readOnly } from "./ipc.js";
 import { dashboardChanged, openDashboards } from "./dashboards.js";
 import { openUnified, unifiedConnectionChanged } from "./unified.js";
+import { openAgents } from "./agents.js";
 import { pairAgent } from "./pairing.js";
 import { openAccess } from "./access.js";
 import { confirmAction } from "./confirm.js";
@@ -196,6 +197,8 @@ function render() {
   byId("openBoards").title = supports("dashboards")
     ? ""
     : "This server does not provide dashboards. Update the server to use them.";
+  byId("myAgents").hidden =
+    active === local || !supports("my_agents") || !!state?.offline;
   byId("pairAgent").hidden = active === local || !supports("auth");
   byId("access").hidden =
     active === local ||
@@ -466,6 +469,21 @@ export async function mountWorkspaces(callbacks: typeof hooks) {
       }
     });
   };
+  byId("myAgents").onclick = () => {
+    const profile = profiles.get(active);
+    if (profile)
+      openAgents(
+        active,
+        profile.name,
+        profile.endpoint,
+        async () => {
+          for (const p of await invoke<Profile[]>("workspace_list"))
+            profiles.set(p.id, p);
+          render();
+        },
+        (byId("project") as HTMLSelectElement)?.value,
+      );
+  };
   byId("pairAgent").onclick = () =>
     pairAgent(
       active,
@@ -478,7 +496,8 @@ export async function mountWorkspaces(callbacks: typeof hooks) {
         render();
       },
     );
-  byId("access").onclick = () => openAccess(active, workspaceName());
+  byId("access").onclick = () =>
+    openAccess(active, workspaceName(), supports("my_agents"));
   byId("testWorkspace").onclick = () => configure("test");
   form.onsubmit = (e) => {
     e.preventDefault();

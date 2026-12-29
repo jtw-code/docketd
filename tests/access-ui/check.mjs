@@ -389,3 +389,41 @@ test("hidden windows clear a visible secret and failed list requests omit respon
   document.dispatchEvent(new window.Event("visibilitychange"));
   assert.ok(!$("dialog") && secret.textContent === "");
 });
+
+test("My agents defaults to selected project, read only and conceals the one-time credential", async (t) => {
+  const { openAgents } = await import("../../dist/agents.js");
+  const { calls } = await fixture(t, (input) => {
+    if (input.action === "my_agents")
+      return {
+        enabled: true,
+        owner: { name: "Alex" },
+        access: { write: true, projects: ["RED"] },
+        policy: { agent_days: 90 },
+        agents: [{ name: "Codex", instance: "Mac", id: "bot", active: true }],
+        credentials: [],
+      };
+    if (input.action === "issue_agent")
+      return { id: "new", secret: "only-once" };
+  });
+  $("dialog").close();
+  openAgents(
+    "remote",
+    "Team",
+    "https://example.invalid",
+    async () => {},
+    "RED",
+  );
+  await tick();
+  press("Connect");
+  await tick();
+  press("Approve connection");
+  await tick();
+  const approval = calls.find((x) => x.action === "issue_agent");
+  assert.deepEqual(approval.projects, ["RED"]);
+  assert.equal(approval.write, false);
+  assert.equal(approval.principal_id, "bot");
+  assert.equal($(".access-secret").textContent, "only-once");
+  Object.defineProperty(document, "hidden", { value: true });
+  document.dispatchEvent(new window.Event("visibilitychange"));
+  assert.ok(!document.body.textContent.includes("only-once"));
+});

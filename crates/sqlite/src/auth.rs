@@ -17,7 +17,8 @@ use std::collections::BTreeSet;
 mod oidc;
 
 const SESSION_SECONDS: i64 = 3600;
-const MAX_TOKEN_SECONDS: i64 = 365 * 24 * 3600;
+#[path = "delegation.rs"]
+mod delegation;
 const INVALID: &str = "Invalid or expired credential";
 const COLUMNS:&str = "SELECT id,principal_id,name,projects,writable,issued_at,expires_at,last_used_at,revoked_at,parent_id,oidc FROM auth_credentials";
 
@@ -173,6 +174,7 @@ fn set_grant(db: &Connection, mut g: Grant) -> Result<Grant> {
     db.execute("INSERT INTO auth_grants(user_id,role,projects,create_projects) VALUES(?,?,?,?)
        ON CONFLICT(user_id) DO UPDATE SET role=excluded.role,projects=excluded.projects,create_projects=excluded.create_projects",
        params![g.user_id,role,g.projects.as_ref().map(serde_json::to_string).transpose()?,g.create_projects])?;
+    delegation::narrow(db, &g)?;
     Ok(g)
 }
 
@@ -373,6 +375,13 @@ fn session(db: &Connection, parent: &Credential) -> Result<Value> {
 
 fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) -> Result<Value> {
     match op {
+        Manage::MyAgents
+        | Manage::RegisterAgent { .. }
+        | Manage::IssueAgent { .. }
+        | Manage::RotateAgent { .. }
+        | Manage::RevokeAgent { .. }
+        | Manage::SetAccessPolicy { .. }
+        | Manage::SignOutEverywhere => return delegation::manage_owner(db, current, access, op),
         Manage::Whoami => return Ok(json!(access)),
         Manage::StartSession => return session(db, current),
         Manage::RenewSession => {
@@ -429,8 +438,8 @@ fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) ->
             oidc::issue_allowed(db, current, &principal_id)?;
             let time = now(db)?;
             ensure!(
-                expires_at > time && expires_at <= time + MAX_TOKEN_SECONDS,
-                "Choose an expiry in the next 365 days (Unix seconds)"
+                expires_at > time && expires_at <= delegation::deadline(db, &principal_id, time)?,
+                "Choose an expiry within workspace policy"
             );
             issue(
                 db,
@@ -450,6 +459,10 @@ fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) ->
             ensure!(original.kind == "token", "Rotate a token, not a session");
             oidc::issue_allowed(db, current, &original.principal_id)?;
             effective(db, &original)?;
+            ensure!(
+                !delegation::managed(db, &id)?,
+                "Use My agents to replace an owner-managed grant"
+            );
             // A new public ID also invalidates in-flight requests for the old ID.
             revoke(db, &id)?;
             issue(
@@ -620,6 +633,7 @@ mod tests {
     use std::path::Path;
 
     include!("oidc_tests.rs");
+    include!("delegation_tests.rs");
 
     const BOOTSTRAP: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

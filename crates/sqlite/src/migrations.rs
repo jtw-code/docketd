@@ -42,6 +42,7 @@ const MIGRATIONS: &[fn(&Connection) -> Result<()>] = &[
          ALTER TABLE tickets ADD COLUMN target_branch TEXT;",
         )?)
     },
+    |db| Ok(db.execute_batch(include_str!("delegation.sql"))?),
 ];
 
 fn schema_version(db: &Connection) -> Result<usize> {

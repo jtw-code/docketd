@@ -118,7 +118,11 @@ function stamp(seconds: number | null) {
   return seconds === null ? "Never" : new Date(seconds * 1000).toLocaleString();
 }
 
-export function openAccess(workspace: string, label: string) {
+export function openAccess(
+  workspace: string,
+  label: string,
+  policyAvailable = false,
+) {
   function manage<T>(action: string, args: object = {}) {
     return invoke<T>("workspace_manage", {
       workspace,
@@ -142,6 +146,12 @@ export function openAccess(workspace: string, label: string) {
   dialog.append(title, body, error);
   document.body.append(dialog);
 
+  let policy = {
+    human_days: 30,
+    agent_days: 30,
+    max_human_days: 365,
+    max_agent_days: 365,
+  };
   let people: Identity[] = [];
   let projects: Project[] = [];
   let grants: Grant[] = [];
@@ -205,6 +215,8 @@ export function openAccess(workspace: string, label: string) {
         manage<{ credential_id: string }>("whoami"),
       ]);
       if (!dialog.open) return;
+      if (policyAvailable)
+        policy = (await manage<{ policy: typeof policy }>("my_agents")).policy;
       people = users;
       projects = available;
       grants = rights.items;
@@ -500,16 +512,29 @@ export function openAccess(workspace: string, label: string) {
     const expires = node("input");
     expires.type = "datetime-local";
     expires.required = true;
-    const date = new Date(Date.now() + 30 * 86400000);
-    expires.value = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-      .toISOString()
-      .slice(0, 16);
+    const limit = () =>
+      find(principal.value)?.owner_id
+        ? policy.max_agent_days
+        : policy.max_human_days;
+    function resetExpiry() {
+      const days = find(principal.value)?.owner_id
+        ? policy.agent_days
+        : policy.human_days;
+      const date = new Date(Date.now() + days * 86400000);
+      expires.value = new Date(
+        date.getTime() - date.getTimezoneOffset() * 60000,
+      )
+        .toISOString()
+        .slice(0, 16);
+    }
+    principal.onchange = resetExpiry;
+    resetExpiry();
     const write = check("Allow writes");
     form.append(
       field("Identity", principal),
       node("small", "Only active identities with an owner grant appear here."),
       field("Token name", name),
-      field("Expires · local time, within 365 days", expires),
+      field("Expires · local time", expires),
     );
     const scope = projectScope(form, projects, []);
     const result = node("p", "", "access-preview");
@@ -540,9 +565,13 @@ export function openAccess(workspace: string, label: string) {
       if (
         !Number.isFinite(expires_at) ||
         expires_at <= now ||
-        expires_at > now + 365 * 86400
+        expires_at > now + limit() * 86400
       )
-        return problem("Set an expiration in the next 365 days.");
+        return problem(
+          "Set an expiration within the workspace maximum of " +
+            limit() +
+            " days.",
+        );
       await reveal("issue", {
         name: title,
         principal_id: principal.value,

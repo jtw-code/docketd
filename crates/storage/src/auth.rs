@@ -59,6 +59,28 @@ impl Access {
 #[serde(deny_unknown_fields, tag = "action", rename_all = "snake_case")]
 pub enum Manage {
     Whoami,
+    MyAgents,
+    RegisterAgent {
+        name: String,
+        instance: String,
+    },
+    IssueAgent {
+        principal_id: String,
+        name: String,
+        projects: Vec<String>,
+        write: bool,
+        expires_at: i64,
+    },
+    RotateAgent {
+        id: String,
+    },
+    RevokeAgent {
+        id: String,
+    },
+    SignOutEverywhere,
+    SetAccessPolicy {
+        policy: AccessPolicy,
+    },
     SearchAudit {
         #[serde(default)]
         filter: crate::audit::AuditFilter,
@@ -94,6 +116,18 @@ pub enum Manage {
     StartSession,
     RenewSession,
     SignOut,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccessPolicy {
+    pub self_service: bool,
+    pub human_days: i64,
+    pub agent_days: i64,
+    pub max_human_days: i64,
+    pub max_agent_days: i64,
+    pub access_seconds: i64,
+    pub idle_days: i64,
 }
 
 /// Verified claims from the server's OIDC callback only. Never deserialize
