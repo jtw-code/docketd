@@ -38,6 +38,7 @@ docker run "${base[@]}" "${seed[@]}" -e CARGO_HOME=/lab/cargo -e RUSTUP_HOME=/la
 isolated=("${base[@]}" --network none -v "$PWD/node_modules:/lab/source/node_modules:ro")
 docker run "${isolated[@]}" -e CARGO_HOME=/lab/cargo -e RUSTUP_HOME=/lab/rustup -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_BUILD_JOBS=3 "$image" sh -ec '
   node node_modules/typescript/bin/tsc && node build.mjs
+  cargo test --offline --locked -p docketd
   cargo build --offline --locked -p docketd
   uname -m
   stat -c "Debug executable %s bytes" src-tauri/target/debug/docketd'

@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod updater;
 mod workspaces;
 use anyhow::Context;
 use docketd_core::{evidence, model};
@@ -177,6 +178,10 @@ fn main() {
             workspaces::workspace_manage,
             workspaces::workspace_pair,
             workspaces::workspace_unpair,
+            updater::update_status,
+            updater::update_check,
+            updater::update_install,
+            updater::update_cancel,
             archive,
             open_link,
             connection,
@@ -185,6 +190,7 @@ fn main() {
             login_start
         ])
         .setup(move |app| {
+            updater::setup(app.handle());
             let dir = app.path().app_local_data_dir()?;
             #[cfg(debug_assertions)]
             let dir = if let Some(smoke) = std::env::var_os("DOCKETD_TEST_DIR") {

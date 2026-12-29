@@ -1,3 +1,4 @@
+import { showUpdates, updateActive } from "./updates.js";
 import { invoke, pendingChanges, leaveWhenReady } from "./ipc.js";
 import { dashboardChanged, hasDashboardDraft } from "./dashboards.js";
 import { installKeyboard } from "./keyboard.js";
@@ -1779,7 +1780,7 @@ el("settings").onclick = () => {
 };
 let checkingQuit = false;
 async function requestQuit() {
-  if (checkingQuit) return;
+  if (checkingQuit || updateActive()) return;
   checkingQuit = true;
   try {
     if (!(await guardDraftsBeforeLeaving("quit"))) return;
@@ -1859,16 +1860,10 @@ async function connection() {
   }>("connection");
   loadDrafts(c.smoke);
   if (workspace() === "local") reviewCount(c.reviews);
-  const info = el("updates");
-  info.replaceChildren(node("h3", "docketd " + c.version));
-  if (c.mac) {
-    info.append(
-      node(
-        "p",
-        "To update, quit docketd and drag the new app from a trusted DMG into Applications. Choose Replace. Your tickets stay on this Mac.",
-      ),
+  if (dialog("preferences").open)
+    void showUpdates(el("updates"), c.version, c.mac, () =>
+      guardDraftsBeforeLeaving("update"),
     );
-  }
   el("settings").textContent = c.running
     ? "Settings"
     : "MCP offline · Settings";

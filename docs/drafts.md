@@ -16,6 +16,6 @@ An exclamation mark beside **Drafts** indicates that at least one draft is only 
 
 ## Integration points
 
-Switching workspaces checks for drafts and preserves each workspace’s in-memory store. The desktop asks before leaving the current workspace and before quitting. The signed update installer still needs to call `guardDraftsBeforeLeaving("update")` before installation and honor cancellation.
+Switching workspaces checks for drafts and preserves each workspace’s in-memory store. The desktop asks before leaving the current workspace and before quitting. On updater-enabled builds, **Install and restart** checks for drafts across workspaces. Cancel to keep editing. The desktop blocks installation while a write is pending and prevents new desktop writes during the download and installation.
 
 The Docker frontend suite exercises storage isolation, simulated restart, stale edits, retry IDs, workspace and update decisions and unavailable storage. The Chromium test uses simulated tray events and a full page reload to check recovery and cancellation. For a native check, use [a disposable GUI VM](testing.md). Type a review, hide the window, reopen it and verify the text. In an isolated non-smoke test profile, repeat across a process restart. Send changes to the same ticket from the VM's second client and verify that a stale save needs explicit comparison. Keep real installations and live projects out of these checks.

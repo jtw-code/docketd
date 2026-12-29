@@ -1184,3 +1184,19 @@ aside > section {
 .query-modes > #openBoards {
   flex: 1.7;
 }
+
+.update-dialog .release-notes {
+  max-height: 32vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.update-dialog progress {
+  width: 100%;
+}
+.update-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

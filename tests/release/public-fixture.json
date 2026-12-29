@@ -1,0 +1,25 @@
+{
+  "key": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkgQTZFNzU2MEFBRDgyNTFEOQpSV1RaVVlLdENsYm5wcGFBVWtUSkM0YSsxMUQ3a2dXNk5UL2dqQ25YWHA3UXN3TWs0RW1GZFc5Uwo=",
+  "wrong": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkgOTY0MjFGQzlENzkzQzNBOApSV1NvdzVQWHlSOUNsbzVRY2IwSVY4NkR4YUptSm5iQm4vQ1Fjbk85MDFtZUZQcW93dkh1OElzTwo=",
+  "feed": {
+    "version": "1.2.3",
+    "notes": "Fixture release\nTwo lines of news.",
+    "pub_date": "2026-01-31T14:22:11Z",
+    "platforms": {
+      "darwin-aarch64": {
+        "url": "https://github.com/jtw-code/docketd/releases/download/v1.2.3/docketd-1.2.3-darwin-aarch64.app.tar.gz",
+        "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIG1pbmlzaWduIHNlY3JldCBrZXkKUlVUWlVZS3RDbGJucGpibXRpY1VVTnRLV0pPdmIrOGlCdTJaOHRkOTVLZTVGWUdtQkYyYXZZVnhvYS9qV0FWcDV3VXpoWEVFQjBzY2htTjE0WitiNjVUYVJnK2x2Y3ltTEFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTA5Mjc1CWZpbGU6ZG9ja2V0ZC0xLjIuMy1kYXJ3aW4tYWFyY2g2NC5hcHAudGFyLmd6CWhhc2hlZApFQ3kvQ0JRelh6amQyUC8wRUIxcHlHRHBDRXlseGdqeXVFeXhESUVZSVU1VUxTV0JqUkw3ZjZYKzdDN3F3TUtXbGtpZlRpY0tqMWgwSjFOclJNYktDUT09Cg=="
+      },
+      "windows-x86_64": {
+        "url": "https://github.com/jtw-code/docketd/releases/download/v1.2.3/docketd-1.2.3-windows-x86_64-setup.exe",
+        "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIG1pbmlzaWduIHNlY3JldCBrZXkKUlVUWlVZS3RDbGJucHU5ZjZ4ZXpJb3gvazNJK2szTlRFRHBmOWRKUUJveHNYQk1mdzBDK2VaTFpEMm9IdCtrQ1F6a2EydkZBRzFCaUtxN3Q1YXROQWROekIrNm9lejNQY0FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTA5Mjc1CWZpbGU6ZG9ja2V0ZC0xLjIuMy13aW5kb3dzLXg4Nl82NC1zZXR1cC5leGUJaGFzaGVkCm40c1hINXJONGNhZ2pBYmhuaDZjRkg4VnViWE44SjZmMGg3bFBjS1Bkcm9yVnVzZ3kzUllQeUFFdDNCcEFER3B2UnkvVGE4ajVCcjhVOWUyT3NoTURBPT0K"
+      },
+      "linux-x86_64": {
+        "url": "https://github.com/jtw-code/docketd/releases/download/v1.2.3/docketd-1.2.3-linux-x86_64.AppImage",
+        "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIG1pbmlzaWduIHNlY3JldCBrZXkKUlVUWlVZS3RDbGJucG8vVHk3SW5RT0lMSmx4VzFCWmF6TUI3dzk5ZG1YSEdyNUNJcDZPYUVkSFU2czVQcGFramRsYlZiaTFNUnBLYVNhMUpIVVBIdWt0ZDY4KzVPTG5TR2djPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTA5Mjc1CWZpbGU6ZG9ja2V0ZC0xLjIuMy1saW51eC14ODZfNjQuQXBwSW1hZ2UJaGFzaGVkCnpOK1RrRnc1RXp6cXl6OFl6UWx0V0RmWWw0K3V5bW5mb3JOVExzRmk1Z3NSUDFBRlh1eG4rVHcwUUE1bDdPTVFaZUpQem11SnRXMGtCdmVCbndhZEJnPT0K"
+      }
+    }
+  },
+  "report": "{\"tag\": \"v1.2.3\", \"commit\": \"10e84b5203bef8f3499283336fb330904e73a342\", \"pub_date\": \"2026-01-31T14:22:11Z\", \"notes\": \"Fixture release\\nTwo lines of news.\", \"platforms\": [{\"target\": \"darwin-aarch64\", \"version\": \"1.2.3\", \"commit\": \"10e84b5203bef8f3499283336fb330904e73a342\", \"server_version\": \"docketd-server 1.2.3\", \"verified\": true}, {\"target\": \"windows-x86_64\", \"version\": \"1.2.3\", \"commit\": \"10e84b5203bef8f3499283336fb330904e73a342\", \"server_version\": \"docketd-server 1.2.3\", \"verified\": true}, {\"target\": \"linux-x86_64\", \"version\": \"1.2.3\", \"commit\": \"10e84b5203bef8f3499283336fb330904e73a342\", \"server_version\": \"docketd-server 1.2.3\", \"verified\": true}], \"sha256\": {\"docketd-1.2.3-linux-x86_64.AppImage\": \"a5d51dd7e40b4fed8fbbf057274a8938b8ec60468c048020b00df1dcce9cd970\", \"docketd-1.2.3-linux-x86_64.AppImage.sig\": \"dd28f6194e669496f17e24af502e9e6635719f740b8b86a1860dee68ef16c7d7\", \"docketd-server-1.2.3-linux-x86_64\": \"b7fe538b127f9a5d887c1d705853721774158b4908348cdfa19afc048f9a693d\", \"docketd-1.2.3-darwin-aarch64.app.tar.gz\": \"85438833eba7e3837fe6332ce1ef1e590a2aec4589bc2e9e1c02d246b5340f23\", \"docketd-1.2.3-darwin-aarch64.dmg\": \"15244366c52c4aa0cdcfac9520b508b233a185a616b4bb289ef0b43e54663453\", \"docketd-1.2.3-windows-x86_64-setup.exe.sig\": \"de25d22491362d3fc9fcac1d944b2fbb6f5aac78a156274900689565934edc01\", \"docketd-server-1.2.3-darwin-aarch64\": \"a8ebae5770a134a30e8ca5e5105e19a8d17ee09a3ce315e453812f78668cf1a7\", \"docketd-1.2.3-linux-x86_64.deb\": \"e0e038fa991956be71c217d9b46be3e6ff31febaf704d9f33d752597d3252e9b\", \"docketd-server-1.2.3-windows-x86_64.exe\": \"3018e215f1a7d885029cda5d87bf7b289199f02491cf478b11d2190df73a3cf5\", \"docketd-1.2.3-windows-x86_64-setup.exe\": \"d2f9429452321cdafff1d5d2430df599e9c3004a0aaa784fbb3b947bcc3641c8\", \"docketd-1.2.3-darwin-aarch64.app.tar.gz.sig\": \"3679009b87ecf1dda431923aebe4b8293125a767f22e0ba393c448aa2c10cc42\"}, \"image\": \"registry.example/docketd-server:1.2.3@sha256:7f38894ac6a5f1107443e9e72eb9582a0e0ca27789de89c96c8672bc108deb12\"}",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIG1pbmlzaWduIHNlY3JldCBrZXkKUlVUWlVZS3RDbGJucHZONmJnTTRXdEgyWUgxNXp0Rm9nc2UzcG1ZTWEwU1hkOGVDUVFUQXNGVnp0WnEzODRCbERaYmR2aTFXS091dzhDamNVTG45cUNxbUMvY003dTRSS2dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTA5Mjc1CWZpbGU6cmVsZWFzZS5qc29uCWhhc2hlZApQTjlTWFRUZlIyOGlXazl4eXl1NEoxRk1FVTZ1NDh5Q2d0QXZlbnFGcXZPeWl3QjNxMHdaUXhobWw3eEFlbEUvS0hXKzFtQStJZDNaYlhXZzBhV0hDQT09Cg=="
+}
