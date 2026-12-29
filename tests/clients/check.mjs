@@ -1,16 +1,16 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { createInterface } from "node:readline";
+import { codex, withCodex, Failure } from "./codex.mjs";
 import { isDeepStrictEqual as equal } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const direct = "http://127.0.0.1:47831/mcp";
 const viaProxy = "http://127.0.0.1:8080/mcp/all";
-const codex = "/clients/node_modules/.bin/codex";
+
 const inspector = "/clients/node_modules/.bin/mcp-inspector";
 let stage = "Docker isolation";
-class Failure extends Error {}
+
 function check(ok, description) {
   if (!ok) throw new Failure(description);
 }
@@ -49,58 +49,22 @@ async function codexCalls(fixture) {
       options,
     );
   }
-  const child = spawn(codex, ["app-server"], options);
-  const done = new Promise((resolve) => child.once("exit", resolve));
-  const timeout = setTimeout(() => child.kill("SIGKILL"), 45000);
-  const lines = createInterface({ input: child.stdout })[
-    Symbol.asyncIterator
-  ]();
-  const send = (msg) => child.stdin.write(JSON.stringify(msg) + "\n");
-  let sequence = 0;
-  async function rpc(method, params) {
-    send({ method, params, id: ++sequence });
-    for (;;) {
-      const next = await lines.next();
-      check(!next.done, "Codex disconnected");
-      const message = JSON.parse(next.value);
-      if (message.method && message.id !== undefined)
-        throw new Failure("Unexpected app-server request");
-      if (message.id !== sequence) continue;
-      if (message.error)
-        throw new Failure(
-          "RPC " + method + " failed (" + message.error.code + ")",
-        );
-      return message.result;
-    }
-  }
-  try {
-    stage = "app-server handshake";
-    await rpc("initialize", {
-      clientInfo: { name: "docketd_contract", version: "1" },
-      capabilities: { experimentalApi: true },
-    });
-    send({ method: "initialized", params: {} });
-    stage = "ephemeral thread";
-    const { thread } = await rpc("thread/start", {
-      ephemeral: true,
-      cwd: home,
-    });
-    for (const server of ["direct", "proxied"]) {
-      stage = "Codex " + server;
-      const call = (name, args = {}) =>
-        rpc("mcpServer/tool/call", {
-          server,
-          threadId: thread.id,
-          tool: (server === "proxied" ? "docketd__" : "") + name,
-          arguments: args,
-        });
-      await exercise(fixture, server, call);
-    }
-  } finally {
-    child.stdin.end();
-    await done;
-    clearTimeout(timeout);
-  }
+  await withCodex(
+    options,
+    (v) => (stage = v),
+    async (invokeTool) => {
+      for (const server of ["direct", "proxied"]) {
+        stage = "Codex " + server;
+        const call = (name, args = {}) =>
+          invokeTool(
+            server,
+            (server === "proxied" ? "docketd__" : "") + name,
+            args,
+          );
+        await exercise(fixture, server, call);
+      }
+    },
+  );
 }
 
 async function inspectorCalls(fixture) {

@@ -35,7 +35,7 @@ if(source.match(match)?.length!==1 || !/^[0-9a-f]{64}$/.test(process.argv[2]))
   throw Error("Expected one disposable build volume");
 fs.writeFileSync(file,source.replace(match,"  build:\n    external: true\n    name: "+process.argv[2]));
 JS
-  for suite in core access events audit monitoring workspaces bridge mcpproxy clients oidc access-ui dashboard-ui unified server tls; do
+  for suite in core access events audit monitoring workspaces bridge mcpproxy clients delegation oidc access-ui dashboard-ui unified server tls; do
     echo "MATRIX START $suite"
     if [[ "$suite" == core ]]; then
       bash scripts/test-docker.sh

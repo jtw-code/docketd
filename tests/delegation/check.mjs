@@ -1,5 +1,7 @@
 import { randomBytes, createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { codex, withCodex, Failure } from "../clients/codex.mjs";
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -18,7 +20,7 @@ const s = ["trial", "restart"].includes(phase)
 const save = () => write(file, JSON.stringify(s));
 const clients = [];
 let stage = phase;
-class Failure extends Error {}
+
 function check(x, msg) {
   if (!x) throw new Failure(msg);
 }
@@ -94,7 +96,7 @@ const approval = (n) => ({
   projects: ["TEAM"],
   name: "Codex",
   write: true,
-  expires_at: now() + 1800,
+  expires_at: now() + 43200,
 });
 async function seed() {
   await poll(() => manage(admin(), "whoami"));
@@ -117,7 +119,7 @@ async function seed() {
         principal_id: owner,
         write: true,
         projects: ["TEAM"],
-        expires_at: now() + 3600,
+        expires_at: now() + 86400,
       })
     ).secret;
     const agent = (
@@ -137,6 +139,51 @@ async function seed() {
     });
   }
   await manage(s.alice.human, "issue_agent", approval("bob"), 403);
+  stage = "manual credential lifecycle";
+  const alice = s.alice.human;
+  const manual = await manage(alice, "issue_agent", {
+    ...approval("alice"),
+    write: false,
+  });
+  check(
+    !(await manage(s.bob.human, "my_agents")).credentials.some(
+      (c) => c.id === manual.id,
+    ),
+    "owner privacy",
+  );
+  await manage(s.bob.human, "rotate_agent", { id: manual.id }, 403);
+  const rotated = await manage(alice, "rotate_agent", { id: manual.id });
+  await http(resource, { headers: bearer(manual.secret) }, 401);
+  const typed = await connect(resource, rotated.secret);
+  const current = await typed("whoami");
+  check(
+    !current.write &&
+      current.actor.id === s.alice.agent &&
+      current.approval?.id === rotated.id,
+    "rotation changed identity or rights",
+  );
+  await typed("add_note", { id: "TEAM-1", text: "denied" }, true);
+  await manage(rotated.secret, "my_agents", {}, 403);
+  await manage(admin(), "set_access_policy", {
+    policy: { ...p, self_service: false },
+  });
+  await manage(alice, "issue_agent", approval("alice"), 403);
+  await manage(alice, "rotate_agent", { id: rotated.id }, 403);
+  await manage(alice, "revoke_agent", { id: rotated.id });
+  await http(resource, { headers: bearer(rotated.secret) }, 401);
+  await manage(admin(), "set_access_policy", {
+    policy: { ...p, self_service: true, access_seconds: 75 },
+  });
+  const brief = await manage(alice, "issue_agent", {
+    ...approval("alice"),
+    expires_at: now() + 3,
+  });
+  await manage(brief.secret, "whoami");
+  await sleep(3500);
+  await http(resource, { headers: bearer(brief.secret) }, 401);
+  console.log(
+    "Owner rotation, read-only, policy switch, revoke and expiry passed",
+  );
   save();
   config();
   write(
@@ -273,6 +320,113 @@ async function connect(url, key, prefix = "") {
     return r.structuredContent;
   };
 }
+async function realCodex() {
+  stage = "Codex OAuth discovery";
+  const home = mkdtempSync("/tmp/cli-");
+  const root = "/roots/root.pem";
+  const env = {
+    HOME: home,
+    CODEX_HOME: home,
+    PATH: "/usr/local/bin:/usr/bin:/bin",
+    SSL_CERT_FILE: root,
+    CODEX_CA_CERTIFICATE: root,
+    TEST_PROXY: s.alice.token,
+  };
+  write(
+    home + "/config.toml",
+    `mcp_oauth_credentials_store = "file"
+[mcp_servers.direct]
+url = "${resource}"
+scopes = ["mcp"]
+[mcp_servers.direct.oauth]
+client_id = "direct"
+callback_port = 54803
+callback_url = "${callback(2)}"
+[mcp_servers.proxied]
+url = "${proxy}/mcp/all"
+bearer_token_env_var = "TEST_PROXY"
+`,
+  );
+  const options = { cwd: home, env, stdio: ["pipe", "pipe", "ignore"] };
+  const child = spawn(codex, ["mcp", "login", "direct"], {
+    ...options,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const done = new Promise((resolve) => child.once("exit", resolve));
+  const timeout = setTimeout(() => child.kill("SIGKILL"), 30000);
+  let output = "";
+  for (const stream of [child.stdout, child.stderr])
+    stream.on("data", (chunk) => {
+      output += chunk;
+    });
+  let approval;
+  try {
+    const pattern = /https:\/\/server:47831\/oauth\/authorize\?[^\s]+/;
+    await poll(() => pattern.test(output) || child.exitCode !== null);
+    const target = output.match(pattern)?.[0];
+    if (!target) {
+      const hints = [
+        "certificate",
+        "scope",
+        "registration",
+        "discovery",
+        "resource",
+        "issuer",
+        "client_id",
+        "callback",
+        "toml",
+        "401",
+        "400",
+        "403",
+        "404",
+      ].filter((k) => output.toLowerCase().includes(k));
+      throw new Failure("No authorization URL. Categories " + hints.join(", "));
+    }
+    stage = "Codex OAuth callback";
+    const url = new URL(target);
+    check(
+      url.searchParams.get("redirect_uri") === callback(2),
+      "unexpected redirect",
+    );
+    check(url.searchParams.get("resource") === resource, "unexpected resource");
+    approval = await approve(target, "alice");
+    check(
+      approval.location.href.startsWith(callback(2) + "?"),
+      "incorrect Codex callback",
+    );
+    await http(approval.location.href);
+    check((await done) === 0, "Codex exchange failed");
+  } finally {
+    if (child.exitCode === null) child.kill();
+    clearTimeout(timeout);
+  }
+  await withCodex(
+    options,
+    (v) => (stage = v),
+    async (call) => {
+      for (const [name, prefix, grant] of [
+        ["direct", "", approval.grant],
+        ["proxied", "alice__", s.alice.grant],
+      ]) {
+        stage = "real Codex " + name;
+        const result = await call(name, prefix + "whoami");
+        const access = result.structuredContent;
+        check(
+          !result.isError &&
+            access?.actor.id === s.alice.agent &&
+            access.actor.owner_id === s.alice.owner &&
+            access.approval?.id === grant,
+          "route mismatch",
+        );
+        check(
+          (await call(name, prefix + "get_ticket", { id: "OTHER-1" })).isError,
+          "scope expanded",
+        );
+      }
+    },
+  );
+  console.log("Real Codex direct OAuth and dedicated proxy tool calls passed");
+}
 async function trial() {
   await poll(() => manage(admin(), "whoami"));
   const headers = { "X-API-Key": s.apiKey };
@@ -305,7 +459,7 @@ async function trial() {
             name: n,
             allowed_servers: [n],
             permissions: ["read", "write", "destructive"],
-            expires_in: "1h",
+            expires_in: "24h",
           },
           201,
         )
@@ -320,8 +474,32 @@ async function trial() {
     check(
       who.actor.id === s[n].agent &&
         who.actor.owner_id === s[n].owner &&
+        who.approval?.id === s[n].grant &&
         who.write,
       "proxy identity",
+    );
+    const proof = { id: s[n].grant, credential_id: who.credential_id };
+    const verified = await manage(s[n].human, "verify_connection", proof);
+    check(
+      verified.actor.id === s[n].agent &&
+        verified.write &&
+        JSON.stringify(verified.projects) === '["TEAM"]',
+      "route check",
+    );
+    await manage(
+      s[n === "alice" ? "bob" : "alice"].human,
+      "verify_connection",
+      proof,
+      403,
+    );
+    await manage(
+      s[n].human,
+      "verify_connection",
+      {
+        ...proof,
+        credential_id: (await manage(s[n].human, "whoami")).credential_id,
+      },
+      403,
     );
     await call("get_ticket", { id: "OTHER-1" }, true);
     if (phase === "trial") s[n].access = who.credential_id;
@@ -339,17 +517,38 @@ async function trial() {
   );
   if (phase === "trial") {
     save();
+    await realCodex();
     console.log("Two OAuth routes and four distinct authors passed");
     return;
   }
   stage = "unattended renewal";
-  await sleep(81000);
-  for (const n of names) {
-    const who = await calls[n]("whoami");
+  const cycles = Number(process.argv[3]);
+  check(
+    Number.isInteger(cycles) && cycles >= 1 && cycles <= 450,
+    "expected 1 to 450 renewal cycles",
+  );
+  for (let cycle = 1; cycle <= cycles; cycle++) {
+    await sleep(81000);
+    for (const n of names) {
+      const who = await calls[n]("whoami");
+      check(
+        who.credential_id !== s[n].access &&
+          who.actor.id === s[n].agent &&
+          who.approval?.id === s[n].grant,
+        "unattended renewal",
+      );
+      s[n].access = who.credential_id;
+      await calls[n]("add_note", {
+        id: "TEAM-1",
+        text: n + " agent",
+        request_id: "same",
+      });
+    }
     check(
-      who.credential_id !== s[n].access && who.actor.id === s[n].agent,
-      "unattended renewal",
+      (await calls.alice("get_ticket", { id: "TEAM-1" })).notes.length === 4,
+      "replay duplicated work",
     );
+    console.log("Renewal cycle", cycle, "passed");
   }
   console.log("Restart, retry and unattended OAuth renewal passed");
   await grant(s.alice.owner, []);

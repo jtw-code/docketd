@@ -19,6 +19,7 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
   )
 fi
 task prepare
+task tools
 task roots
 task realm
 task seed config
@@ -28,4 +29,4 @@ compose restart oidc-server
 compose up -d --no-deps proxy
 task probe trial
 compose restart oidc-server proxy
-task probe restart
+task probe restart "${DOCKETD_SOAK_CYCLES:-1}"

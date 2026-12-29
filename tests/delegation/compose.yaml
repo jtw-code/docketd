@@ -17,6 +17,15 @@ services:
       - proxy-config:/root/.mcpproxy
     logging:
       driver: none
+  tools:
+    image: node:22-bookworm-slim
+    networks: [prepare]
+    working_dir: /clients
+    volumes:
+      - ./tests/clients/package.json:/clients/package.json:ro
+      - ./tests/clients/package-lock.json:/clients/package-lock.json:ro
+      - cli:/clients/node_modules
+    command: [npm, ci, --ignore-scripts, --no-audit, --no-fund]
   seed:
     image: node:22-bookworm-slim
     networks: [test]
@@ -26,6 +35,8 @@ services:
       NODE_EXTRA_CA_CERTS: /roots/root.pem
       DOCKETD_LAB: ${COMPOSE_PROJECT_NAME}
     volumes: &files
+      - cli:/clients/node_modules:ro
+      - ./tests/clients/codex.mjs:/source/tests/clients/codex.mjs:ro
       - ./tests/delegation:/source/tests/delegation:ro
       - ./node_modules:/source/node_modules:ro
       - root-ca:/roots:ro
@@ -42,9 +53,11 @@ services:
     environment:
       NODE_EXTRA_CA_CERTS: /roots/root.pem
       DOCKETD_LAB: ${COMPOSE_PROJECT_NAME}
+    tmpfs: [/tmp]
     volumes: *files
     entrypoint: [node, tests/delegation/check.mjs]
 volumes:
   registrations:
   fixture:
+  cli:
   proxy-config:
