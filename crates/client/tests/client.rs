@@ -64,7 +64,12 @@ fn api(version: u64, authenticated: bool) -> Router {
         }))
         .route("/api/v1/whoami",get(move || async move {
             let mut access=Access::local(Caller::Human.into());
-            if authenticated {access.credential_id=Some("test-id".into());}
+            if authenticated {
+                access.credential_id=Some("test-id".into());
+                access.approval=Some(docketd_storage::auth::ApprovalInfo{
+                    id:"test-id".into(),expires_at:2000000000,renewable:true
+                });
+            }
             Json(access)
         }))
 }
@@ -180,6 +185,10 @@ async fn duplicate_ticket_ids_across_three_independent_workspaces() {
         Err(Error::DuplicateWorkspace)
     ));
     assert_eq!(one.whoami().await.unwrap()["credential_id"], "test-id");
+    assert_eq!(
+        one.whoami().await.unwrap()["approval"]["expires_at"],
+        2000000000
+    );
     assert_eq!(one.capabilities().await.unwrap()["api_version"], 1);
     assert_eq!(
         one.manage(json!({"action":"list_grants"})).await.unwrap(),

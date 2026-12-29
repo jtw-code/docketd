@@ -69,7 +69,15 @@ impl Capabilities {
 // Deserialize a client-side projection. The trusted Access type intentionally
 // cannot be constructed by deserializing arbitrary JSON.
 #[derive(Deserialize, Serialize)]
+struct Approval {
+    id: String,
+    expires_at: i64,
+    renewable: bool,
+}
+#[derive(Deserialize, Serialize)]
 struct CallerInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    approval: Option<Approval>,
     actor: Actor,
     role: Role,
     projects: Option<Vec<String>>,

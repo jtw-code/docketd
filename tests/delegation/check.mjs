@@ -322,7 +322,7 @@ async function connect(url, key, prefix = "") {
 }
 async function realCodex() {
   stage = "Codex OAuth discovery";
-  const home = mkdtempSync("/tmp/cli-");
+  const home = (s.codexHome ??= mkdtempSync("/fixture/cli-"));
   const root = "/roots/root.pem";
   const env = {
     HOME: home,
@@ -348,64 +348,72 @@ bearer_token_env_var = "TEST_PROXY"
 `,
   );
   const options = { cwd: home, env, stdio: ["pipe", "pipe", "ignore"] };
-  const child = spawn(codex, ["mcp", "login", "direct"], {
-    ...options,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const done = new Promise((resolve) => child.once("exit", resolve));
-  const timeout = setTimeout(() => child.kill("SIGKILL"), 30000);
-  let output = "";
-  for (const stream of [child.stdout, child.stderr])
-    stream.on("data", (chunk) => {
-      output += chunk;
+  if (!s.directGrant) {
+    const child = spawn(codex, ["mcp", "login", "direct"], {
+      ...options,
+      stdio: ["ignore", "pipe", "pipe"],
     });
-  let approval;
-  try {
-    const pattern = /https:\/\/server:47831\/oauth\/authorize\?[^\s]+/;
-    await poll(() => pattern.test(output) || child.exitCode !== null);
-    const target = output.match(pattern)?.[0];
-    if (!target) {
-      const hints = [
-        "certificate",
-        "scope",
-        "registration",
-        "discovery",
-        "resource",
-        "issuer",
-        "client_id",
-        "callback",
-        "toml",
-        "401",
-        "400",
-        "403",
-        "404",
-      ].filter((k) => output.toLowerCase().includes(k));
-      throw new Failure("No authorization URL. Categories " + hints.join(", "));
+    const done = new Promise((resolve) => child.once("exit", resolve));
+    const timeout = setTimeout(() => child.kill("SIGKILL"), 30000);
+    let output = "";
+    for (const stream of [child.stdout, child.stderr])
+      stream.on("data", (chunk) => {
+        output += chunk;
+      });
+    let approval;
+    try {
+      const pattern = /https:\/\/server:47831\/oauth\/authorize\?[^\s]+/;
+      await poll(() => pattern.test(output) || child.exitCode !== null);
+      const target = output.match(pattern)?.[0];
+      if (!target) {
+        const hints = [
+          "certificate",
+          "scope",
+          "registration",
+          "discovery",
+          "resource",
+          "issuer",
+          "client_id",
+          "callback",
+          "toml",
+          "401",
+          "400",
+          "403",
+          "404",
+        ].filter((k) => output.toLowerCase().includes(k));
+        throw new Failure(
+          "No authorization URL. Categories " + hints.join(", "),
+        );
+      }
+      stage = "Codex OAuth callback";
+      const url = new URL(target);
+      check(
+        url.searchParams.get("redirect_uri") === callback(2),
+        "unexpected redirect",
+      );
+      check(
+        url.searchParams.get("resource") === resource,
+        "unexpected resource",
+      );
+      approval = await approve(target, "alice");
+      check(
+        approval.location.href.startsWith(callback(2) + "?"),
+        "incorrect Codex callback",
+      );
+      await http(approval.location.href);
+      check((await done) === 0, "Codex exchange failed");
+    } finally {
+      if (child.exitCode === null) child.kill();
+      clearTimeout(timeout);
     }
-    stage = "Codex OAuth callback";
-    const url = new URL(target);
-    check(
-      url.searchParams.get("redirect_uri") === callback(2),
-      "unexpected redirect",
-    );
-    check(url.searchParams.get("resource") === resource, "unexpected resource");
-    approval = await approve(target, "alice");
-    check(
-      approval.location.href.startsWith(callback(2) + "?"),
-      "incorrect Codex callback",
-    );
-    await http(approval.location.href);
-    check((await done) === 0, "Codex exchange failed");
-  } finally {
-    if (child.exitCode === null) child.kill();
-    clearTimeout(timeout);
+    s.directGrant = approval.grant;
   }
   await withCodex(
     options,
     (v) => (stage = v),
     async (call) => {
       for (const [name, prefix, grant] of [
-        ["direct", "", approval.grant],
+        ["direct", "", s.directGrant],
         ["proxied", "alice__", s.alice.grant],
       ]) {
         stage = "real Codex " + name;
@@ -418,6 +426,13 @@ bearer_token_env_var = "TEST_PROXY"
             access.approval?.id === grant,
           "route mismatch",
         );
+        if (name === "direct") {
+          check(
+            access.credential_id !== s.codexAccess,
+            "Codex reused expired access",
+          );
+          s.codexAccess = access.credential_id;
+        }
         check(
           (await call(name, prefix + "get_ticket", { id: "OTHER-1" })).isError,
           "scope expanded",
@@ -516,8 +531,8 @@ async function trial() {
     "identity or receipt bleed",
   );
   if (phase === "trial") {
-    save();
     await realCodex();
+    save();
     console.log("Two OAuth routes and four distinct authors passed");
     return;
   }
@@ -548,6 +563,7 @@ async function trial() {
       (await calls.alice("get_ticket", { id: "TEAM-1" })).notes.length === 4,
       "replay duplicated work",
     );
+    await realCodex();
     console.log("Renewal cycle", cycle, "passed");
   }
   console.log("Restart, retry and unattended OAuth renewal passed");

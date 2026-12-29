@@ -103,7 +103,18 @@ fn oidc_demotion_and_denial_revoke_access_even_after_later_logins() -> Result<()
     let child = db.manage(secret(&worker), Manage::StartSession)?;
     let before = db.authenticate(secret(&worker))?;
     assert_eq!(before.expires_at, Some(t + 600));
-    assert_eq!(child["expires_at"], t + 600);
+    let issued = child["issued_at"].as_i64().unwrap();
+    let child_expiry = child["expires_at"].as_i64().unwrap();
+    assert!((issued + 299..=issued + 300).contains(&child_expiry));
+    assert!(child_expiry < t + 600);
+    // Increasing the child lifetime still cannot outlive the owner's lease.
+    let mut policy = delegation::policy(&*db.connection()?)?;
+    policy.access_seconds = 900;
+    db.manage(BOOTSTRAP, Manage::SetAccessPolicy { policy })?;
+    assert_eq!(
+        db.manage(secret(&worker), Manage::StartSession)?["expires_at"],
+        t + 600
+    );
     assert!(!before.admin() && before.can_write());
     set(&db, user, Role::Admin, projects(&["APP"]))?;
     assert!(db.revalidate(&before).is_err());
