@@ -68,6 +68,8 @@ pub(super) fn write(
 pub(super) fn management(op: &Manage) -> (&'static str, Option<String>) {
     use Manage::*;
     let (action, resource): (_, Option<&str>) = match op {
+        InspectConnection { .. } => ("inspect_connection", None),
+        ApproveConnection { principal_id, .. } => ("approve_connection", Some(principal_id)),
         MyAgents => ("my_agents", None),
         RegisterAgent { .. } => ("register_agent", None),
         IssueAgent { principal_id, .. } => ("issue_agent", Some(principal_id)),

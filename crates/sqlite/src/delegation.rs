@@ -152,6 +152,10 @@ pub(super) fn manage_owner(
             Ok(json!(p))
         }
         Manage::MyAgents => {
+            let oauth: bool =
+                db.query_row("SELECT EXISTS(SELECT 1 FROM oauth_clients)", [], |r| {
+                    r.get(0)
+                })?;
             let agents: Vec<_> = identities::list(db)?
                 .into_iter()
                 .filter(|u| u.owner_id.as_ref() == Some(owner))
@@ -177,7 +181,7 @@ pub(super) fn manage_owner(
                 items.push(info);
             }
             Ok(
-                json!({"owner":identities::get(db,owner)?,"agents":agents,"credentials":items,"policy":limits,
+                json!({"oauth":oauth,"owner":identities::get(db,owner)?,"agents":agents,"credentials":items,"policy":limits,
                 "enabled":a.can_write()&&(limits.self_service||a.admin()),"access":a,"authority_expires_at":if current.kind=="oidc"{None}else{current.expires_at}}),
             )
         }

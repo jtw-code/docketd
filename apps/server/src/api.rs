@@ -29,6 +29,7 @@ struct Api {
     trusted_proxy: Option<IpAddr>,
     hosts: Vec<String>,
     port: u16,
+    issuer: Option<String>,
 }
 fn error(code: StatusCode, message: &str) -> Response {
     (code, Json(json!({"error":message}))).into_response()
@@ -130,7 +131,19 @@ async fn gate(
             .await
         {
             Ok(Ok(access)) => access,
-            Ok(Err(_)) => return unauthorized(),
+            Ok(Err(_)) => {
+                let mut reply = unauthorized();
+                if let Some(issuer) = api
+                    .issuer
+                    .as_ref()
+                    .filter(|_| request.uri().path() == "/mcp")
+                {
+                    if let Ok(h)=format!("Bearer resource_metadata=\"{issuer}/.well-known/oauth-protected-resource/mcp\"").parse(){
+                        reply.headers_mut().insert(header::WWW_AUTHENTICATE,h);
+                    }
+                }
+                return reply;
+            }
             Err(_) => {
                 return error(
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -155,6 +168,9 @@ async fn gate(
         }
         access
     };
+    if access.mcp_only && request.uri().path() != "/mcp" {
+        return error(StatusCode::FORBIDDEN, "This credential is for MCP only");
+    }
     if request.uri().path() != "/api/v1/auth" {
         request.headers_mut().remove(header::AUTHORIZATION);
     }
@@ -225,6 +241,7 @@ pub(crate) fn router(
     shutdown: CancellationToken,
     changes: tokio::sync::broadcast::Sender<docketd_storage::Change>,
     oidc: Router,
+    issuer: Option<String>,
 ) -> Router {
     let events = crate::events::Events {
         service: service.clone(),
@@ -239,6 +256,7 @@ pub(crate) fn router(
         trusted_proxy: settings.trusted_proxy,
         hosts: settings.allowed_hosts.clone(),
         port: settings.bind.port(),
+        issuer,
     };
     let protected = Router::new()
         .route(

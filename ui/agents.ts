@@ -24,6 +24,7 @@ type Grant = {
   revoked_at: number | null;
 };
 type Directory = {
+  oauth?: boolean;
   policy: Policy;
   owner: Identity;
   agents: Identity[];
@@ -358,6 +359,14 @@ export function openAgents(
   }
   function connect(agent: Identity) {
     const route = el("select");
+    if (data.oauth)
+      route.append(new Option("Direct or MCPProxy · OAuth", "oauth"));
+    const request = el("input");
+    request.placeholder = "Request from your browser";
+    request.autocomplete = "off";
+    request.pattern = "[a-f0-9]{32}";
+    request.maxLength = 32;
+    const prompt = field("Connection request", request);
     route.append(
       new Option("Direct · manual token", "manual"),
       new Option("Via this desktop", "pair"),
@@ -389,10 +398,17 @@ export function openAgents(
       .filter(Boolean)
       .join(" / ");
     const refresh = () => {
+      request.required = route.value === "oauth";
+      prompt.hidden = !request.required;
+      prompt.style.display = prompt.hidden ? "none" : "";
       help.textContent =
-        route.value === "pair"
-          ? "Keep this desktop awake and running. The remote credential is stored on this device."
-          : "Use the dedicated agent credential only for this workspace. Replace it before expiry.";
+        route.value === "oauth"
+          ? "Start sign-in from your registered Codex or MCPProxy connection to " +
+            endpoint +
+            "/mcp. Use only the request from the page you opened. The client renews access until approval expires."
+          : route.value === "pair"
+            ? "Keep this desktop awake and running. The remote credential is stored on this device."
+            : "Use the dedicated agent credential only for this workspace. Replace it before expiry.";
     };
     route.onchange = refresh;
     refresh();
@@ -411,6 +427,52 @@ export function openAgents(
           expires_at: Math.floor(Date.parse(until.value) / 1000),
         };
         if (!args.projects.length) throw Error("Select at least one project.");
+        if (route.value === "oauth") {
+          const key = request.value.trim();
+          const client = await manage<{
+            client_id: string;
+            redirect_uri: string;
+            agent_id: string | null;
+          }>("inspect_connection", { request: key });
+          if (client.agent_id && client.agent_id !== agent.id)
+            throw Error("This managed connection belongs to another agent.");
+          if (
+            !box.open ||
+            !(await confirmAction(
+              "Approve " + client.client_id + "?",
+              caption +
+                " · " +
+                args.projects.join(", ") +
+                " · " +
+                (args.write ? "Read and write" : "Read only") +
+                " until " +
+                date(args.expires_at) +
+                ". Return to " +
+                client.redirect_uri +
+                ". Only approve a sign-in you started.",
+              "Approve",
+            ))
+          )
+            return;
+          await manage("approve_connection", { ...args, request: key });
+          screen(
+            "Connection approved",
+            el(
+              "p",
+              "Return to your browser. Run whoami through " +
+                client.client_id +
+                " before working. Check that the actor ID is " +
+                agent.id +
+                ", owner " +
+                data.owner.id +
+                " and projects " +
+                args.projects.join(", ") +
+                ". If a proxy tool is locked, ask the operator to review that tool.",
+            ),
+            button("Done", load),
+          );
+          return;
+        }
         let local: { running: boolean; url: string } | undefined;
         if (route.value === "pair") {
           local = await invoke("connection");
@@ -436,6 +498,7 @@ export function openAgents(
       el("p", caption),
       field("Connection", route),
       help,
+      prompt,
       scope,
       field("Allow writes", write),
       field("Approval expires", until),

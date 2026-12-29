@@ -20,6 +20,7 @@ docketd-server restore ARCHIVE [--config PATH] [--database NEW_FILE]
   --port PORT                     Separate TCP port (1–65535)
   --allowed-host HOST:PORT        Additional HTTP Host, repeatable
   --auth required                 Require enrolled credentials
+  --oauth-config PATH             Optional MCP client registrations TOML
   --oidc-config PATH              Optional OpenID Connect policy TOML
   --trusted-proxy IP              Accept requests only from this peer
   --management-bind IP:PORT       Optional private management listener
@@ -46,6 +47,7 @@ struct Layer {
     allow_unauthenticated: Option<bool>,
     database_password_file: Option<PathBuf>,
     auth: Option<String>,
+    oauth_config: Option<PathBuf>,
     oidc_config: Option<PathBuf>,
     trusted_proxy: Option<IpAddr>,
     management_bind: Option<SocketAddr>,
@@ -70,6 +72,7 @@ pub struct Settings {
     pub log_level: String,
     pub log_format: String,
     pub tls: Option<(PathBuf, PathBuf)>,
+    pub oauth_config: Option<PathBuf>,
     pub oidc_config: Option<PathBuf>,
 
     pub allow_unauthenticated: bool,
@@ -96,6 +99,7 @@ impl Layer {
             "bind" => self.bind = Some(value),
             "port" => self.port = Some(value.parse().context("Invalid port, expected 1–65535")?),
             "database_password_file" => self.database_password_file = Some(value.into()),
+            "oauth_config" => self.oauth_config = Some(value.into()),
             "oidc_config" => self.oidc_config = Some(value.into()),
             "auth" => self.auth = Some(value),
             "trusted_proxy" => {
@@ -186,6 +190,7 @@ impl Settings {
         let mut log_level = String::from("info");
         let mut log_format = String::from("text");
         let mut required = false;
+        let mut oauth_config = None;
         let mut oidc_config = None;
         for layer in layers {
             if let Some(auth) = layer.auth {
@@ -195,6 +200,7 @@ impl Settings {
                 );
                 required = true;
             }
+            oauth_config = layer.oauth_config.or(oauth_config);
             oidc_config = layer.oidc_config.or(oidc_config);
             management_bind = layer.management_bind.or(management_bind);
             log_level = layer.log_level.unwrap_or(log_level);
@@ -268,7 +274,8 @@ impl Settings {
             (required && (tls.is_some() || proxy.is_some())),
             "Remote credentials require TLS or a trusted proxy. Only use --allow-unauthenticated on an isolated network.");
         ensure!(
-            oidc_config.is_none() || (required && (tls.is_some() || proxy.is_some())),
+            (oidc_config.is_none() && oauth_config.is_none())
+                || (required && (tls.is_some() || proxy.is_some())),
             "OpenID Connect requires --auth required and TLS or a trusted proxy"
         );
         for host in &allowed_hosts {
@@ -308,6 +315,7 @@ impl Settings {
             log_format,
             trusted_proxy: proxy,
             tls,
+            oauth_config,
             oidc_config,
             allow_unauthenticated,
         })

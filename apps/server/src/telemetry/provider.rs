@@ -54,6 +54,7 @@ observe!(ArchiveStore {
     restore(archive:Archive)->i64;
 });
 observe!(AuthStore {
+    oauth(op:docketd_storage::auth::OAuth)->Value;
     configure_oidc(issuer:Option<&str>,enforced:bool)->();
     oidc_login(login:OidcLogin,request_id:Option<u128>)->Value;
     enrolled()->bool;

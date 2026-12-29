@@ -19,6 +19,8 @@ mod oidc;
 const SESSION_SECONDS: i64 = 3600;
 #[path = "delegation.rs"]
 mod delegation;
+#[path = "oauth.rs"]
+mod oauth;
 const INVALID: &str = "Invalid or expired credential";
 const COLUMNS:&str = "SELECT id,principal_id,name,projects,writable,issued_at,expires_at,last_used_at,revoked_at,parent_id,oidc FROM auth_credentials";
 
@@ -217,7 +219,17 @@ fn effective(db: &Connection, c: &Credential) -> Result<Access> {
     } else {
         Role::Member
     };
+    let mcp_only = if let Some(id) = &c.parent_id {
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM delegations WHERE grant_id=? AND client IS NOT NULL)",
+            [id],
+            |r| r.get(0),
+        )?
+    } else {
+        false
+    };
     Ok(Access {
+        mcp_only,
         request_id: None,
         actor: Actor {
             id: principal.id,
@@ -304,6 +316,9 @@ fn authenticate(db: &Connection, secret: &str) -> Result<(Credential, Access)> {
         WHERE id=? AND last_used_at IS NOT unixepoch()",
         [&c.id],
     )?;
+    if access.mcp_only {
+        db.execute("UPDATE auth_credentials SET last_used_at=unixepoch() WHERE id=? AND last_used_at IS NOT unixepoch()",[&c.parent_id])?;
+    }
     Ok((c, access))
 }
 
@@ -375,6 +390,9 @@ fn session(db: &Connection, parent: &Credential) -> Result<Value> {
 
 fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) -> Result<Value> {
     match op {
+        Manage::InspectConnection { .. } | Manage::ApproveConnection { .. } => {
+            return oauth::consent(db, current, access, op)
+        }
         Manage::MyAgents
         | Manage::RegisterAgent { .. }
         | Manage::IssueAgent { .. }
@@ -513,6 +531,9 @@ impl SqliteStore {
 }
 
 impl AuthStore for SqliteStore {
+    fn oauth(&self, op: docketd_storage::auth::OAuth) -> Result<Value> {
+        self.auth_transaction(|db| oauth::run(db, op))
+    }
     fn configure_oidc(&self, issuer: Option<&str>, enforced: bool) -> Result<()> {
         self.auth_transaction(|db| oidc::configure(db, issuer, enforced))
     }

@@ -43,6 +43,7 @@ const MIGRATIONS: &[fn(&Connection) -> Result<()>] = &[
         )?)
     },
     |db| Ok(db.execute_batch(include_str!("delegation.sql"))?),
+    |db| Ok(db.execute_batch(include_str!("oauth.sql"))?),
 ];
 
 fn schema_version(db: &Connection) -> Result<usize> {

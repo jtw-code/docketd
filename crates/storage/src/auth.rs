@@ -17,6 +17,8 @@ pub enum Role {
 #[derive(Clone, Debug, Serialize)]
 pub struct Access {
     #[serde(skip)]
+    pub mcp_only: bool,
+    #[serde(skip)]
     pub request_id: Option<u128>,
     pub actor: Actor,
     pub role: Role,
@@ -29,6 +31,7 @@ pub struct Access {
 impl Access {
     pub fn local(actor: Actor) -> Self {
         Self {
+            mcp_only: false,
             request_id: None,
             actor,
             role: Role::Admin,
@@ -60,6 +63,17 @@ impl Access {
 pub enum Manage {
     Whoami,
     MyAgents,
+    InspectConnection {
+        request: String,
+    },
+    ApproveConnection {
+        request: String,
+        principal_id: String,
+        name: String,
+        projects: Vec<String>,
+        write: bool,
+        expires_at: i64,
+    },
     RegisterAgent {
         name: String,
         instance: String,
@@ -142,7 +156,47 @@ pub struct OidcLogin {
     pub issued_at: i64,
 }
 
+/// These operations only enter via the server's OAuth protocol handlers.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Registration {
+    pub client_id: String,
+    pub redirect_uri: String,
+    pub owner_id: Option<String>,
+    pub agent_id: Option<String>,
+}
+pub enum OAuth {
+    Configure {
+        issuer: String,
+        clients: Vec<Registration>,
+    },
+    Begin {
+        client: Registration,
+        state: String,
+        challenge: String,
+    },
+    Poll {
+        request: String,
+        cookie: String,
+    },
+    Exchange {
+        client: String,
+        redirect: String,
+        challenge: String,
+        code: String,
+    },
+    Refresh {
+        client: String,
+        token: String,
+    },
+    Revoke {
+        client: String,
+        token: String,
+    },
+}
+
 pub trait AuthStore: Send + Sync {
+    fn oauth(&self, op: OAuth) -> Result<Value>;
     fn configure_oidc(&self, issuer: Option<&str>, enforced: bool) -> Result<()>;
     fn oidc_login(&self, login: OidcLogin, request_id: Option<u128>) -> Result<Value>;
     fn revalidate(&self, access: &Access) -> Result<()>;
