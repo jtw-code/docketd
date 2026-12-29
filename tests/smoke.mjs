@@ -114,6 +114,7 @@ async function collision() {
   }
 }
 async function start(endpoint = url) {
+  const launched = performance.now();
   await launch();
   for (let i = 0; i < 150; i++) {
     await sleep(100);
@@ -128,6 +129,11 @@ async function start(endpoint = url) {
     if (ownsMarker("ready") && ownsMarker("listening")) break;
     if (i === 149) assert.fail("Webview or test MCP listener did not start");
   }
+  console.log(
+    "Webview and MCP ready in " +
+      (performance.now() - launched).toFixed(1) +
+      " ms (100 ms sampling)",
+  );
   assert.equal(existsSync(join(dir, "token")), false);
   if (endpoint !== url) await measure("No client");
   assert.equal(
