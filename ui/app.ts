@@ -1795,7 +1795,9 @@ async function requestQuit() {
   }
 }
 el("quit").onclick = requestQuit;
+let projectDialogGeneration = 0;
 function newProject() {
+  projectDialogGeneration++;
   (el("addProject") as HTMLFormElement).reset();
   el("projectError").textContent = "";
   el("example").textContent = "Example ticket ID · MOB-1";
@@ -1811,6 +1813,8 @@ el("addProject").onsubmit = async (e) => {
   e.preventDefault();
   const prefix = val("code").trim().toUpperCase();
   const save = el("saveProject") as HTMLButtonElement;
+  if (save.disabled) return;
+  const form = projectDialogGeneration;
   save.disabled = true;
   try {
     if (
@@ -1824,19 +1828,25 @@ el("addProject").onsubmit = async (e) => {
     }
     await run("add_project", { name: val("name").trim(), prefix });
     await projects();
-    dialog("projectDialog").close();
-    if (dialog("editor").open) {
-      field("prefix").value = prefix;
-      captureEdit();
-    } else {
-      clearFilters();
-      field("project").value = prefix;
-      await refresh(true);
-    }
   } catch (error) {
-    el("projectError").textContent = String(error);
+    if (form === projectDialogGeneration && dialog("projectDialog").open)
+      el("projectError").textContent = String(error);
+    else if (!(error instanceof Superseded)) message(String(error));
+    return;
   } finally {
+    // The same button is reused for inline creation. A background ticket
+    // search must not keep the next form disabled.
     save.disabled = false;
+  }
+  if (form !== projectDialogGeneration || !dialog("projectDialog").open) return;
+  dialog("projectDialog").close();
+  if (dialog("editor").open) {
+    field("prefix").value = prefix;
+    captureEdit();
+  } else {
+    clearFilters();
+    field("project").value = prefix;
+    await refresh(true);
   }
 };
 for (const id of ["export", "restore"])

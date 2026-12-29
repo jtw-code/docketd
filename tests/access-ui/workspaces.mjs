@@ -80,6 +80,7 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   const time = "2026-01-01T00:00:00Z";
   let shared;
   let revision = 1;
+  const created = [];
   let paused;
   let writing;
   let failed = false;
@@ -134,7 +135,13 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
     };
     switch (operation.op) {
       case "list_projects":
-        return [{ prefix: "APP", name: workspace + " project" }];
+        return [
+          { prefix: "APP", name: workspace + " project" },
+          ...(workspace === "local" ? created : []),
+        ];
+      case "add_project":
+        created.push(operation.input);
+        return operation.input;
       case "save_view":
         shared = operation.input.shared_with;
         return { id: "saved" };
@@ -195,6 +202,35 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   };
   assert.equal(el("workspace").value, "local");
   assert.match(el("detail").textContent, /local issue/);
+  // Hold the first project's ticket search open while immediately
+  // creating a second project from the ticket editor.
+  let releaseSearch;
+  paused = new Promise((resolve) => {
+    releaseSearch = resolve;
+  });
+  const addProject = async (entry, prefix) => {
+    el(entry).click();
+    type("name", prefix + " project");
+    type("code", prefix);
+    assert.equal(el("saveProject").disabled, false);
+    el("saveProject").click();
+    await tick();
+    assert.equal(el("projectDialog").open, false);
+  };
+  await addProject("newProject", "LAB");
+  assert.equal(el("hits").getAttribute("aria-busy"), "true");
+  el("new").click();
+  await addProject("newProjectInline", "MINI");
+  assert.equal(el("prefix").value, "MINI");
+  releaseSearch();
+  await tick();
+  assert.equal(el("prefix").value, "MINI");
+  el("prefix").value = "LAB";
+  el("editor").querySelector(".dismiss").click();
+  await tick();
+  assert.equal(el("editor").open, false);
+  el("clearFilters").click();
+  await tick();
   failed = true;
   await change("east");
   assert.equal(el("workspace").value, "local");
