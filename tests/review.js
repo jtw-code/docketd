@@ -6,10 +6,19 @@
     if (
       review &&
       document.querySelector('#project option[value="EXP"]') &&
-      document.querySelector("article .link")?.textContent ===
+      document.querySelector("article .note > .link")?.textContent ===
         "https://example.org/source"
     ) {
       clearInterval(timer);
+      const commit = document.querySelectorAll(
+        "article .note .commit-fields .link",
+      );
+      if (
+        commit[0]?.title !== "https://github.com/team/export" ||
+        commit[1]?.title !== "https://github.com/team/export/tree/fix/retry" ||
+        commit[2]?.title !== "https://github.com/team/export/commit/abcdef1"
+      )
+        throw Error("Historical commit links were lost on reopening");
       const body = document.querySelector("article .markdown");
       if (
         body?.querySelector("h2")?.textContent !== "Revised" ||
