@@ -48,7 +48,7 @@ export function browserLogin(form: HTMLFormElement, message: HTMLElement) {
     test.hidden = browser;
     help.hidden = !browser;
     help.textContent = handle
-      ? "Finish signing in to this workspace in your browser. Paste the 32-character code here within five minutes. Never share it."
+      ? "Finish in your browser. If you don’t return automatically, paste the 32-character code here within five minutes. Never share it."
       : "Check the HTTPS server address before continuing. Your default browser will open to sign you in and save this workspace.";
     codeLabel.hidden = cancel.hidden = !handle;
     codeLabel.style.display = handle ? "" : "none";
@@ -95,6 +95,12 @@ export function browserLogin(form: HTMLFormElement, message: HTMLElement) {
     render,
     browser: () => method.value === "browser",
     waiting: () => !!handle,
+    receive(target: string, value: string) {
+      if (!handle || target !== handle || !/^[a-f0-9]{32}$/.test(value))
+        return false;
+      code.value = value;
+      return true;
+    },
     async start(workspace?: string) {
       message.textContent = "Opening the system browser…";
       const version = ++generation;

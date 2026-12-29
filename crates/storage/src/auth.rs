@@ -15,7 +15,16 @@ pub enum Role {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct ApprovalInfo {
+    pub id: String,
+    pub expires_at: i64,
+    pub renewable: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct Access {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval: Option<ApprovalInfo>,
     #[serde(skip)]
     pub mcp_only: bool,
     #[serde(skip)]
@@ -31,6 +40,7 @@ pub struct Access {
 impl Access {
     pub fn local(actor: Actor) -> Self {
         Self {
+            approval: None,
             mcp_only: false,
             request_id: None,
             actor,
@@ -63,6 +73,10 @@ impl Access {
 pub enum Manage {
     Whoami,
     MyAgents,
+    VerifyConnection {
+        id: String,
+        credential_id: String,
+    },
     InspectConnection {
         request: String,
     },
@@ -195,8 +209,40 @@ pub enum OAuth {
     },
 }
 
+pub enum SyncAction {
+    Configure {
+        issuer: String,
+        enforced: bool,
+        profile: String,
+        freshness: i64,
+    },
+    Attach {
+        credential: String,
+        sealed: Vec<u8>,
+    },
+    Renew {
+        credential: String,
+        sealed: Vec<u8>,
+        claims: OidcLogin,
+    },
+    Reconcile {
+        subject: String,
+        checked: i64,
+        role: Option<Role>,
+    },
+    End {
+        credential: String,
+    },
+}
+pub struct SyncJob {
+    pub subject: String,
+    pub device: Option<(String, Vec<u8>)>,
+}
+
 pub trait AuthStore: Send + Sync {
     fn oauth(&self, op: OAuth) -> Result<Value>;
+    fn oidc_sync(&self, op: SyncAction) -> Result<()>;
+    fn oidc_jobs(&self, devices: bool) -> Result<Vec<SyncJob>>;
     fn configure_oidc(&self, issuer: Option<&str>, enforced: bool) -> Result<()>;
     fn oidc_login(&self, login: OidcLogin, request_id: Option<u128>) -> Result<Value>;
     fn revalidate(&self, access: &Access) -> Result<()>;
@@ -211,6 +257,17 @@ pub trait AuthStore: Send + Sync {
         self.manage_request(secret, op, None)
     }
 }
+
+/// A valid credential is suspended until its owner can be checked again.
+/// Clients should retry later without discarding the refresh credential.
+#[derive(Debug)]
+pub struct MembershipUnavailable;
+impl std::fmt::Display for MembershipUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Waiting for a directory check")
+    }
+}
+impl std::error::Error for MembershipUnavailable {}
 
 #[derive(Debug)]
 pub struct Forbidden;

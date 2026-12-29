@@ -127,17 +127,25 @@ export async function setGroup(username, group) {
   );
   check(grant.ok, "test administrator unavailable");
   const token = (await grant.json()).access_token;
-  async function manage(path, method = "GET") {
+  async function manage(path, method = "GET", body) {
     const response = await request(provider + "/admin/realms/fixture/" + path, {
       method,
-      headers: { Authorization: "Bearer " + token },
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: body && JSON.stringify(body),
     });
     check(response.ok, "provider " + method + " returned " + response.status);
     if (method === "GET") return response.json();
   }
   const users = await manage("users?exact=true&username=" + username);
   check(users.length === 1, "fixture user missing");
-  const path = "users/" + users[0].id + "/groups";
+  const user = "users/" + users[0].id;
+  if (group === "delete") return manage(user, "DELETE");
+  if (group === "enable" || group === "disable")
+    return manage(user, "PUT", { enabled: group === "enable" });
+  const path = user + "/groups";
   const groups = await manage("groups");
   const desired = groups.find((g) => g.name === group);
   check(desired, "fixture group missing");

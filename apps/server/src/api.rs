@@ -131,6 +131,12 @@ async fn gate(
             .await
         {
             Ok(Ok(access)) => access,
+            Ok(Err(e)) if e.is::<docketd_storage::auth::MembershipUnavailable>() => {
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Waiting for a directory check",
+                );
+            }
             Ok(Err(_)) => {
                 let mut reply = unauthorized();
                 if let Some(issuer) = api

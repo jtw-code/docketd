@@ -17,6 +17,7 @@ compose() {
 cleanup() {
   local status=$?
   trap - EXIT
+  compose unpause identity >/dev/null 2>&1 || true
   compose down --volumes --remove-orphans || status=1
   exit "$status"
 }
@@ -57,3 +58,11 @@ compose up -d --no-deps oidc-server
 browser enforced
 compose -f tests/oidc/recovery.yaml up -d --no-deps --force-recreate oidc-server
 browser recovery
+compose -f tests/oidc/managed.yaml up -d --no-deps --force-recreate oidc-server
+browser managed-seed
+compose restart oidc-server
+browser managed-restart
+compose pause identity
+browser managed-outage
+compose unpause identity
+browser managed-recover

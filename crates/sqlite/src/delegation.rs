@@ -127,6 +127,7 @@ pub(super) fn manage_owner(
     ensure!(a.actor.origin == Caller::Human, Forbidden);
     let owner = &a.actor.id;
     let limits = policy(db)?;
+    let can_end_sessions = current.kind == "oidc" || (a.can_write() && current.projects.is_none());
     match op {
         Manage::SetAccessPolicy { policy: p } => {
             ensure!(a.admin(), Forbidden);
@@ -150,6 +151,22 @@ pub(super) fn manage_owner(
                 [serde_json::to_string(&p)?],
             )?;
             Ok(json!(p))
+        }
+        Manage::VerifyConnection { id, credential_id } => {
+            let c = credential(db, &credential_id).map_err(|_| Forbidden)?;
+            owned(db, a, &c.principal_id)?;
+            ensure!(
+                c.last_used_at.is_some()
+                    && can_manage(a, &c)
+                    && c.parent_id.as_ref().unwrap_or(&c.id) == &id
+                    && managed(db, &id)?,
+                Forbidden
+            );
+            let access = effective(db, &c).map_err(|_| Forbidden)?;
+            // OAuth grants are never the presented credential. Their live
+            // child is the one reported by whoami through the chosen route.
+            ensure!(!access.mcp_only || c.parent_id.is_some(), Forbidden);
+            Ok(json!(access))
         }
         Manage::MyAgents => {
             let oauth: bool =
@@ -181,12 +198,12 @@ pub(super) fn manage_owner(
                 items.push(info);
             }
             Ok(
-                json!({"oauth":oauth,"owner":identities::get(db,owner)?,"agents":agents,"credentials":items,"policy":limits,
+                json!({"can_end_sessions":can_end_sessions,"oauth":oauth,"owner":identities::get(db,owner)?,"agents":agents,"credentials":items,"policy":limits,
                 "enabled":a.can_write()&&(limits.self_service||a.admin()),"access":a,"authority_expires_at":if current.kind=="oidc"{None}else{current.expires_at}}),
             )
         }
         Manage::SignOutEverywhere => {
-            ensure!(a.can_write() && a.projects.is_none(), Forbidden);
+            ensure!(can_end_sessions, Forbidden);
             // Preserve local recovery credentials. Sign out all browser/child
             // sessions and revoke all agent grants, including older ones.
             db.execute(

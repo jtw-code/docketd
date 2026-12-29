@@ -25,6 +25,7 @@ type Grant = {
 };
 type Directory = {
   oauth?: boolean;
+  can_end_sessions?: boolean;
   policy: Policy;
   owner: Identity;
   agents: Identity[];
@@ -202,6 +203,8 @@ export function openAgents(
           el("small", c.id),
         );
         item.append(details);
+        if (active && c.managed)
+          item.append(button("Verify route", () => verify(agent, c.id)));
         if (active && data.access.write) {
           if (c.managed && !c.client && data.enabled)
             item.append(
@@ -249,7 +252,7 @@ export function openAgents(
         : "Registration requires write access and administrator approval for self-service.",
     );
     screen("My agents · " + data.owner.name, note, bar, rows);
-    if (data.access.write && data.access.projects === null)
+    if (data.can_end_sessions)
       body.append(
         button(
           "End sessions and revoke agents",
@@ -274,6 +277,85 @@ export function openAgents(
           "access-danger",
         ),
       );
+  }
+  function verify(agent: Identity, id: string) {
+    const current = el("input");
+    current.autocomplete = "off";
+    current.spellcheck = false;
+    current.required = true;
+    current.pattern = "[a-f0-9]{32}";
+    const jobEnd = el("input");
+    jobEnd.type = "datetime-local";
+    form(
+      "Check " + agent.name + " · " + agent.instance,
+      "Check route",
+      async () => {
+        type Verified = {
+          actor: { origin: string; id: string; owner_id: string };
+          approval: { id: string; expires_at: number; renewable: boolean };
+          projects: string[];
+          write: boolean;
+        };
+        let info: Verified;
+        try {
+          info = await manage<Verified>("verify_connection", {
+            id,
+            credential_id: current.value.trim(),
+          });
+        } catch {
+          throw Error(
+            "Could not match a live connection. Run whoami again through the intended route and check its owner, workspace and permissions.",
+          );
+        }
+        if (
+          info.actor.origin !== "agent" ||
+          info.actor.id !== agent.id ||
+          info.actor.owner_id !== data.owner.id ||
+          info.approval?.id !== id
+        )
+          throw Error(
+            "Unexpected identity. Stop and check the selected connection.",
+          );
+        const ends = info.approval.expires_at;
+        const fits = !jobEnd.value || Date.parse(jobEnd.value) < ends * 1000;
+        const available = info.projects.length > 0;
+        screen(
+          !available
+            ? "Project access removed"
+            : !fits
+              ? "Approval ends before the job finishes"
+              : "Route verified",
+          el("p", [data.owner.name, agent.name, agent.instance].join(" / ")),
+          el(
+            "p",
+            (info.projects.join(", ") || "No projects") +
+              " · " +
+              (info.write ? "Read and write" : "Read only"),
+          ),
+          el(
+            "p",
+            (info.approval.renewable
+              ? "Automatic renewal until "
+              : "Expires ") +
+              date(ends) +
+              ". Membership and workspace permissions still apply.",
+          ),
+          el(
+            "p",
+            !available || !fits
+              ? "Get a new approval before continuing."
+              : "For MCPProxy, check your downstream token separately. Its expiry is unknown to docketd.",
+          ),
+          button("Done", load),
+        );
+      },
+      el(
+        "p",
+        "Run whoami through the connection you plan to use. Enter the public credential_id from the result. Never paste a token. If a proxy tool is locked, ask its operator to review that tool.",
+      ),
+      field("Public credential ID", current),
+      field("Planned job end (optional)", jobEnd),
+    );
   }
   function policy() {
     const p = { ...data.policy },
@@ -360,7 +442,11 @@ export function openAgents(
   function connect(agent: Identity) {
     const route = el("select");
     if (data.oauth)
-      route.append(new Option("Direct or MCPProxy · OAuth", "oauth"));
+      route.append(
+        new Option("Direct · OAuth", "oauth"),
+        new Option("Personal MCPProxy · OAuth", "proxy"),
+        new Option("Managed MCPProxy · OAuth", "managed"),
+      );
     const request = el("input");
     request.placeholder = "Request from your browser";
     request.autocomplete = "off";
@@ -398,17 +484,21 @@ export function openAgents(
       .filter(Boolean)
       .join(" / ");
     const refresh = () => {
-      request.required = route.value === "oauth";
+      request.required = ["oauth", "proxy", "managed"].includes(route.value);
       prompt.hidden = !request.required;
       prompt.style.display = prompt.hidden ? "none" : "";
-      help.textContent =
-        route.value === "oauth"
-          ? "Start sign-in from your registered Codex or MCPProxy connection to " +
-            endpoint +
-            "/mcp. Use only the request from the page you opened. The client renews access until approval expires."
-          : route.value === "pair"
-            ? "Keep this desktop awake and running. The remote credential is stored on this device."
-            : "Use the dedicated agent credential only for this workspace. Replace it before expiry.";
+      help.textContent = request.required
+        ? (route.value === "oauth"
+            ? "Start sign-in from your registered client. The desktop can close after setup. "
+            : route.value === "proxy"
+              ? "Start login on your dedicated proxy registration. Keep the proxy running. "
+              : "Use the dedicated registration your operator assigned to this agent. Trust the operator with this access. ") +
+          "Check the destination " +
+          endpoint +
+          "/mcp. Only approve a request you started."
+        : route.value === "pair"
+          ? "Keep this desktop awake and running. The remote credential is stored on this device."
+          : "Use the dedicated agent credential only for this workspace. Replace it before expiry.";
     };
     route.onchange = refresh;
     refresh();
@@ -427,13 +517,39 @@ export function openAgents(
           expires_at: Math.floor(Date.parse(until.value) / 1000),
         };
         if (!args.projects.length) throw Error("Select at least one project.");
-        if (route.value === "oauth") {
+        if (
+          args.expires_at <= Date.now() / 1000 ||
+          args.expires_at >
+            Math.min(
+              data.authority_expires_at ?? Infinity,
+              Date.now() / 1000 + data.policy.max_agent_days * 86400,
+            )
+        )
+          throw Error(
+            "Choose a future date within the workspace limit and your signing credential’s lifetime.",
+          );
+        if (request.required) {
           const key = request.value.trim();
           const client = await manage<{
             client_id: string;
             redirect_uri: string;
             agent_id: string | null;
+            owner_id: string | null;
           }>("inspect_connection", { request: key });
+          if (
+            route.value === "managed" &&
+            (!client.agent_id || client.owner_id !== data.owner.id)
+          )
+            throw Error(
+              "Choose a managed registration assigned to you and this agent.",
+            );
+          if (
+            route.value !== "managed" &&
+            client.redirect_uri.startsWith("https://")
+          )
+            throw Error(
+              "Choose Managed MCPProxy to review this operator-controlled callback.",
+            );
           if (client.agent_id && client.agent_id !== agent.id)
             throw Error("This managed connection belongs to another agent.");
           if (
@@ -454,7 +570,10 @@ export function openAgents(
             ))
           )
             return;
-          await manage("approve_connection", { ...args, request: key });
+          const approved = await manage<{ id: string }>("approve_connection", {
+            ...args,
+            request: key,
+          });
           screen(
             "Connection approved",
             el(
@@ -469,6 +588,7 @@ export function openAgents(
                 args.projects.join(", ") +
                 ". If a proxy tool is locked, ask the operator to review that tool.",
             ),
+            button("Verify route", () => verify(agent, approved.id)),
             button("Done", load),
           );
           return;
@@ -490,7 +610,15 @@ export function openAgents(
           });
           reveal(result.secret, local.url + "/" + workspace);
         } catch (e) {
-          await manage("revoke_agent", { id: r.id });
+          try {
+            await manage("revoke_agent", { id: r.id });
+          } catch {
+            throw Error(
+              "Pairing failed and remote revocation could not be confirmed. Reconnect and revoke approval " +
+                r.id +
+                " in My agents.",
+            );
+          }
           throw e;
         }
         await changed();

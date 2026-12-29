@@ -19,6 +19,7 @@ type Profile = {
 };
 type Access = {
   expires_at?: number | null;
+  approval?: { renewable: boolean; expires_at: number };
   actor: { id: string; origin: string };
   role: string;
   write: boolean;
@@ -159,10 +160,14 @@ function render() {
       "User " +
       p.actor_id +
       (s?.access ? " · " + accessLabel(s.access) : "") +
-      (p.browser && s?.access?.expires_at
-        ? " · Session expires " +
-          new Date(s.access.expires_at * 1000).toLocaleString()
-        : "");
+      (p.browser && s?.access?.approval?.renewable
+        ? " · Automatic renewal until " +
+          new Date(s.access.approval.expires_at * 1000).toLocaleString() +
+          " at the latest. Your provider may require earlier sign-in."
+        : p.browser && s?.access?.expires_at
+          ? " · Session expires " +
+            new Date(s.access.expires_at * 1000).toLocaleString()
+          : "");
     info.append(name, text, identity);
     const actions = document.createElement("div");
     if (!p.signed_out)
@@ -230,6 +235,7 @@ function needsSignIn() {
   return (
     profiles.get(active)?.browser &&
     state?.offline &&
+    !/temporarily unavailable/.test(state.status) &&
     ((expiry && expiry * 1000 <= Date.now()) ||
       /expired|credential/i.test(state.status))
   );
@@ -319,7 +325,7 @@ async function signOut(p: Profile) {
   if (
     !(await confirmAction(
       "Sign out of " + p.name + "?",
-      "End this browser session and forget its credential on this device. Workspace settings and separate agent pairings stay on this device.",
+      "End this browser session and forget its credential on this device. Independent agents can keep working. Use My agents to revoke their access. Pairings stay on this device.",
       "Sign out",
     ))
   )
@@ -514,6 +520,17 @@ export async function mountWorkspaces(callbacks: typeof hooks) {
   select.onchange = () => change(select.value);
   byId("retryWorkspace").onclick = () =>
     needsSignIn() ? editor(profiles.get(active)) : change(active, true);
+  await listen<{ handle: string; code: string }>(
+    "workspace-login-return",
+    ({ payload }) => {
+      if (
+        dialog.open &&
+        !settingsBusy &&
+        login.receive(payload.handle, payload.code)
+      )
+        void configure("save");
+    },
+  );
   await listen<{ workspace: string; slot: string; event: Event }>(
     "workspace-event",
     async ({ payload }) => {

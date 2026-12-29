@@ -55,6 +55,8 @@ observe!(ArchiveStore {
 });
 observe!(AuthStore {
     oauth(op:docketd_storage::auth::OAuth)->Value;
+    oidc_sync(op:docketd_storage::auth::SyncAction)->();
+    oidc_jobs(devices:bool)->Vec<docketd_storage::auth::SyncJob>;
     configure_oidc(issuer:Option<&str>,enforced:bool)->();
     oidc_login(login:OidcLogin,request_id:Option<u128>)->Value;
     enrolled()->bool;

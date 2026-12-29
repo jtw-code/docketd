@@ -1,7 +1,10 @@
 //! The only component that contacts the identity provider. Inputs, upstream
 //! errors, identity claims and authorization URLs must never reach tracing.
+#[path = "lifecycle.rs"]
+mod lifecycle;
 use anyhow::{anyhow, ensure, Context, Result};
 use docketd_storage::auth::{OidcLogin, Role};
+pub(super) use lifecycle::DeviceToken;
 use openidconnect::{
     core::*, AccessTokenHash, AdditionalClaims, AuthorizationCode, AuthorizationCodeHash, Client,
     ClientId, ClientSecret, CsrfToken, EmptyExtraTokenFields, EndpointMaybeSet, EndpointNotSet,
@@ -65,6 +68,8 @@ pub(super) struct Policy {
     roles: BTreeMap<String, Role>,
     provision: bool,
     session_seconds: i64,
+    refresh_key_file: Option<PathBuf>,
+    directory: Option<lifecycle::Directory>,
     #[serde(default)]
     scopes: Vec<String>,
 }
@@ -106,8 +111,8 @@ impl Policy {
             "Invalid client ID, group claim or role mapping"
         );
         ensure!(
-            (10..=3600).contains(&self.session_seconds),
-            "Expected session_seconds from 10 to 3600"
+            self.session_seconds >= 10,
+            "Expected session_seconds of at least 10"
         );
         ensure!(
             self.scopes.iter().all(|s| valid_name(s)
@@ -141,6 +146,8 @@ impl Policy {
 
 pub(super) struct Provider {
     pub(super) policy: Policy,
+    encryption: Option<ring::aead::LessSafeKey>,
+    profile: String,
     http: reqwest::Client,
     secret: ClientSecret,
     cached: Mutex<Option<(Instant, Arc<RelyingParty>)>>,
@@ -224,7 +231,10 @@ impl Provider {
                 .context("Expected PEM certificates in OIDC CA file")?;
             http = http.tls_certs_only(roots);
         }
+        let (encryption, profile) = lifecycle::config(&policy, path)?;
         Ok(Self {
+            profile,
+            encryption,
             policy,
             secret: ClientSecret::new(secret.into()),
             http: http.build().ok().context("Cannot initialize OIDC TLS")?,
@@ -283,7 +293,11 @@ impl Provider {
             },
         ))
     }
-    pub(super) async fn exchange(&self, challenge: Challenge, code: String) -> Result<OidcLogin> {
+    pub(super) async fn exchange(
+        &self,
+        challenge: Challenge,
+        code: String,
+    ) -> Result<(OidcLogin, Option<DeviceToken>)> {
         let Challenge {
             client,
             nonce,
@@ -296,13 +310,35 @@ impl Provider {
             .request_async(&|req| request(self.http.clone(), req))
             .await
             .map_err(|_| anyhow!("Exchange failed"))?;
+        let login = self.validate_tokens(&client, &tokens, &nonce, Some(&code))?;
+        let device = if self.encryption.is_some() {
+            tokens.refresh_token().map(|token| DeviceToken {
+                refresh: token.secret().clone(),
+                nonce: nonce.secret().clone(),
+            })
+        } else {
+            None
+        };
+        Ok((login, device))
+    }
+    fn validate_tokens(
+        &self,
+        client: &RelyingParty,
+        tokens: &StandardTokenResponse<Fields, CoreTokenType>,
+        nonce: &Nonce,
+        code: Option<&AuthorizationCode>,
+    ) -> Result<OidcLogin> {
         let token = tokens.id_token().context("Missing ID token")?;
         // Explicit asymmetric algorithm allowlist. Never accept a client-secret MAC.
         let verifier = client.id_token_verifier().set_allowed_algs([
             CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256,
             CoreJwsSigningAlgorithm::EcdsaP256Sha256,
         ]);
-        let claims = token.claims(&verifier, &nonce)?;
+        let claims = token.claims(&verifier, |actual: Option<&Nonce>| match actual {
+            Some(n) if super::matches(n.secret(), nonce.secret()) => Ok(()),
+            None if code.is_none() => Ok(()),
+            _ => Err("Unexpected nonce".to_owned()),
+        })?;
         ensure!(
             claims.issuer().as_str() == self.policy.issuer
                 && claims.audiences().len() == 1
@@ -325,7 +361,7 @@ impl Provider {
         if let Some(expected) = claims.code_hash() {
             ensure!(
                 AuthorizationCodeHash::from_code(
-                    &code,
+                    code.context("Unexpected code hash on refresh")?,
                     token.signing_alg()?,
                     token.signing_key(&verifier)?
                 )? == *expected,
@@ -344,7 +380,7 @@ impl Provider {
             .expiration()
             .timestamp()
             .min(issued_at.saturating_add(self.policy.session_seconds))
-            .min(now + self.policy.session_seconds);
+            .min(now.saturating_add(self.policy.session_seconds));
         ensure!(
             (now - 300..=now + 30).contains(&issued_at)
                 && expires_at > now
@@ -441,7 +477,7 @@ support = "viewer"
         p.redirect_url.push_str("?next=elsewhere");
         assert!(p.validate().is_err());
         let mut p = policy();
-        p.session_seconds = 3601;
+        p.session_seconds = 9;
         assert!(p.validate().is_err());
         let mut p = policy();
         p.scopes.push("offline_access".into());

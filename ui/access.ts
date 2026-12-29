@@ -11,6 +11,7 @@ interface Grant {
 }
 interface Credential {
   id: string;
+  managed?: boolean;
   kind: "token" | "session" | "oidc";
   parent_id: string | null;
   principal_id: string;
@@ -339,11 +340,13 @@ export function openAccess(
       node("b", c.name),
       node(
         "span",
-        (c.kind === "oidc"
-          ? "Browser session"
-          : c.parent_id
-            ? "Session"
-            : "Token") +
+        (c.managed
+          ? "Agent approval"
+          : c.kind === "oidc"
+            ? "Browser session"
+            : c.parent_id
+              ? "Session"
+              : "Token") +
           " · " +
           status,
         "badge",
@@ -397,7 +400,7 @@ export function openAccess(
     row.append(detail);
     if (c.revoked_at === null) {
       const actions = node("div", "", "access-actions");
-      if (c.kind === "token" && status === "Active")
+      if (!c.managed && c.kind === "token" && status === "Active")
         actions.append(button("Rotate", () => confirm(c, true)));
       actions.append(
         button("Revoke", () => confirm(c, false), "access-danger"),

@@ -112,7 +112,12 @@ async fn metadata(State(s): App) -> Json<Value> {
 struct Error(&'static str);
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        (StatusCode::BAD_REQUEST, Json(json!({"error":self.0}))).into_response()
+        let status = if self.0 == "temporarily_unavailable" {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::BAD_REQUEST
+        };
+        (status, Json(json!({"error":self.0}))).into_response()
     }
 }
 const BAD: Error = Error("invalid_request");
@@ -122,7 +127,13 @@ async fn run(s: &Server, op: OAuth) -> Result<Value, Error> {
     tokio::task::spawn_blocking(move || auth.oauth(op))
         .await
         .map_err(|_| BAD)?
-        .map_err(|_| GRANT)
+        .map_err(|e| {
+            if e.is::<docketd_storage::auth::MembershipUnavailable>() {
+                Error("temporarily_unavailable")
+            } else {
+                GRANT
+            }
+        })
 }
 #[derive(Deserialize)]
 struct Start {

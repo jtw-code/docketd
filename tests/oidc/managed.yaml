@@ -1,0 +1,3 @@
+services:
+  oidc-server:
+    command: [/conf/managed.toml]

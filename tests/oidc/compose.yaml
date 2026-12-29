@@ -101,6 +101,7 @@ services:
       - root-ca:/roots:ro
       - enrollment:/enrollment:ro
       - credentials:/credentials:ro
+      - browser-state:/state
     entrypoint: [node, tests/oidc/check.mjs]
 volumes:
   enrollment:
@@ -108,3 +109,4 @@ volumes:
   credentials:
   issuer-keys:
   server-keys:
+  browser-state:

@@ -71,6 +71,7 @@ pub(super) fn management(op: &Manage) -> (&'static str, Option<String>) {
         InspectConnection { .. } => ("inspect_connection", None),
         ApproveConnection { principal_id, .. } => ("approve_connection", Some(principal_id)),
         MyAgents => ("my_agents", None),
+        VerifyConnection { id, .. } => ("verify_connection", Some(id)),
         RegisterAgent { .. } => ("register_agent", None),
         IssueAgent { principal_id, .. } => ("issue_agent", Some(principal_id)),
         RotateAgent { id } => ("rotate_agent", Some(id)),
