@@ -9,13 +9,13 @@
 Use Python 3.11 or newer, Git and [minisign](https://jedisct1.github.io/minisign/) with Ed25519 support on the collecting machine. The optional upload also needs an authenticated GitHub CLI on that machine. For a Homebrew setup, install the tools with `brew install python git minisign` and add `gh` only for maintainers making drafts. No desktop client needs these tools or a GitHub login.
 
 - Choose one stable tag such as `v1.2.3`. Synchronize the workspace version, all inherited Rust package versions including `docketd-server`, Cargo.lock, package.json, both npm lockfile version fields and the Tauri version.
-- In the committed `src-tauri/tauri.conf.json`, require `bundle.createUpdaterArtifacts` to be `true`. Set `plugins.updater.pubkey` to the complete Tauri public key text. Set `plugins.updater.endpoints` to the single anonymous HTTPS feed `https://github.com/jtw-code/docketd/releases/latest/download/latest.json`. Keep the private key and its password out of the checkout, command line and logs. See the [Tauri updater guide](https://v2.tauri.app/plugin/updater/).
+- In the committed `src-tauri/tauri.conf.json`, require `bundle.createUpdaterArtifacts` to be `true`. The only supported updater settings are `pubkey` and `endpoints`. Set `plugins.updater.pubkey` to the complete Tauri public key text. Set `plugins.updater.endpoints` to the single anonymous HTTPS feed `https://github.com/jtw-code/docketd/releases/latest/download/latest.json`. Keep the private key and its password out of the checkout, command line and logs. See the [Tauri updater guide](https://v2.tauri.app/plugin/updater/).
 - Use a clean checkout of the pushed main commit on every builder. Record the full `git rev-parse HEAD` at build time. Keep that commit at the tip of public main until assembly completes. Leave the proposed tag uncreated. Existing tags and versions at or below any stable remote tag are refused.
 - Build and test each native artifact on the corresponding OS and architecture. Confirm installer trust, clean installation, launch, tray behavior, permission prompts, a signed upgrade from the prior supported release, data retention and MCP reconnection. Verify Developer ID signing and notarization for macOS and Authenticode for Windows. For each server binary record its actual `--version` output on the builder. Keep the build reports and original SHA-256 values for comparison.
 
 ## 2. Collect the inputs
 
-Use a private staging directory outside the checkout. These canonical names use example version 1.2.3. Rename copies without modifying the signed bytes. Place each updater signature beside its payload with `.sig` appended.
+Use a private staging directory outside the checkout. These canonical names use example version 1.2.3. Rename copies without modifying the signed bytes. Each updater payload can be at most 256 MiB. Place each updater signature beside its payload with `.sig` appended.
 
 | Target | Updater payload | Manual installer | Standalone server |
 |---|---|---|---|

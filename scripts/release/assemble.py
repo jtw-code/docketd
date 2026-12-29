@@ -107,7 +107,8 @@ def pinned_key(version):
     updater = tauri.get("plugins", {}).get("updater", {})
     key = updater.get("pubkey")
     require(key, "Missing pinned Tauri updater public key")
-    require(tauri.get("bundle", {}).get("createUpdaterArtifacts") is True
+    require(set(updater) == {"pubkey", "endpoints"}
+            and tauri.get("bundle", {}).get("createUpdaterArtifacts") is True
             and updater.get("endpoints") == [REMOTE + "/releases/latest/download/latest.json"],
             "Expected Tauri v2 updater artifacts and the stable anonymous feed")
     return decode(key, "public key")
@@ -230,7 +231,10 @@ def assemble(incoming, stage, key, tag, commit):
     sums = report["sha256"]
     require(set(sums) == expected, "Incomplete or unexpected checksum inventory")
     for name in sorted(expected):
-        path = copy(name, 8192 if name.endswith(".sig") else None)
+        # Match the desktop's download cap. Manual packages and standalone
+        # servers stay outside the in-app update channel.
+        limit = 256 * 1024 * 1024 if payloads.get(name) else None
+        path = copy(name, 8192 if name.endswith(".sig") else limit)
         require(digest(path) == sums[name], f"SHA-256 mismatch for {name}")
     platforms = {}
     for name, target in payloads.items():

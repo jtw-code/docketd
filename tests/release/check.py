@@ -236,6 +236,18 @@ version="1.2.3"
         self.output = self.repo / "out"
         self.assemble("outside the source")
 
+    def test_desktop_channel_limits(self):
+        path = self.inbox / PLATFORMS["linux-x86_64"]
+        with path.open("wb") as f:
+            f.truncate(256 * 1024 * 1024 + 1)
+        self.assemble("Invalid size for " + path.name)
+        config = self.repo / "src-tauri/tauri.conf.json"
+        data = json.loads(config.read_text())
+        data["plugins"]["updater"]["dangerousInsecureTransportProtocol"] = True
+        write(config, data)
+        self.snapshot()
+        self.assemble("Expected Tauri v2 updater artifacts")
+
     def test_platforms_and_docker(self):
         record = self.report["platforms"][0]
         for field, value, message in [
