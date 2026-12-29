@@ -44,6 +44,10 @@ The harness launches the checkout's debug executable in a temporary profile with
 
 Inside that VM, set `TEST_CODEX=1` to exercise registration and search with an ephemeral Codex home. For ten-second macOS idle samples before and after connection, compile `cc tests/idle.c -o /tmp/docket-idle` and set `IDLE_PROBE=/tmp/docket-idle`. Use clean VM snapshots for installer, upgrade and release checks.
 
+## Security matrix
+
+Run `tests/security/run.sh` to check the current **committed HEAD**. It extracts a temporary Git archive, compares the npm lockfile with the checkout, copies the installed JavaScript dependencies and reuses a private Docker Cargo build volume for one run. Uncommitted edits are excluded. Every suite has independent test data and network boundaries. The runner prints the commit and each passing suite and stops on the first failure. It requires Git, tar, Docker Compose and the dependencies from `npm ci`. The test-only Keycloak, MCPProxy and client fixtures may need to download their pinned public images or packages.
+
 ## Additional isolated checks
 
 Run these scripts from the repository root. They create temporary Docker resources and use synthetic data and credentials. The browser and DOM checks use simulated desktop commands. Native keychain, clipboard, tray and package behavior still require separate disposable OS environments.

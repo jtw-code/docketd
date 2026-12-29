@@ -87,7 +87,13 @@ async function verifyMonitoring() {
   await request(management + "/ready", 200);
   await request(management + "/api/v1/whoami", 404);
   await request(management + "/mcp", 404);
-  for (const path of ["/metrics", "/ready", "/health", "/" + marker]) {
+  for (const path of [
+    "/metrics",
+    "/ready",
+    "/health",
+    "/api/v1/oidc/start",
+    "/" + marker,
+  ]) {
     await request(application + path, 404, { headers });
   }
   await request(application + "/api/v1/whoami", 401);

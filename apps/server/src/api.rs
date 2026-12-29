@@ -240,7 +240,7 @@ pub(crate) fn router(
         hosts: settings.allowed_hosts.clone(),
         port: settings.bind.port(),
     };
-    Router::new()
+    let protected = Router::new()
         .route(
             "/api/v1/capabilities",
             get(|| async {
@@ -264,10 +264,13 @@ pub(crate) fn router(
             shutdown,
             api.required,
         ))
-        .layer(middleware::from_fn_with_state(api.clone(), gate))
-        // The browser login routes have a separate, narrowly scoped boundary.
-        // No path-based exceptions in the bearer gate.
-        .merge(oidc.layer(middleware::from_fn_with_state(api, login_gate)))
+        .layer(middleware::from_fn_with_state(api.clone(), gate));
+    // Scope the browser middleware to its own endpoints. Applying a generic
+    // layer here also wraps the merged fallback, even on a server without SSO.
+    if !oidc.has_routes() {
+        return protected;
+    }
+    protected.merge(oidc.route_layer(middleware::from_fn_with_state(api, login_gate)))
 }
 
 async fn login_gate(
