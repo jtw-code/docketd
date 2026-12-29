@@ -224,6 +224,17 @@ fn main() {
                             }
                             continue;
                         }
+                        if let Ok(phase @ ("draft" | "reopen" | "recover")) = line.as_deref() {
+                            show(&handle);
+                            let script = include_str!("../../tests/native-drafts.js")
+                                .replace("__PHASE__", phase);
+                            handle
+                                .get_webview_window("main")
+                                .unwrap()
+                                .eval(script)
+                                .unwrap();
+                            continue;
+                        }
                         if line.as_deref().ok() != Some("review") {
                             break;
                         }

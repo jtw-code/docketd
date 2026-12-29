@@ -156,6 +156,17 @@ async function stop() {
   child = null;
   client = null;
 }
+async function draftCheck(phase) {
+  const call = toolsFor(client);
+  child.stdin.write(phase + "\n");
+  for (let i = 0; i < 90; i++) {
+    await sleep(100);
+    const latest = (await call("get_ticket", { id: "EXP-1" })).notes[0].text;
+    if (latest.startsWith("Test failed:")) assert.fail(latest);
+    if (latest === "Draft verified " + phase) return;
+  }
+  assert.fail("Draft check timed out at " + phase);
+}
 try {
   proxy.listen(0, "127.0.0.1");
   await once(proxy, "listening");
@@ -207,11 +218,23 @@ try {
   await dockPolicy(0);
   await checkLinks(call, draft.ticket.id, id);
   await testLogin();
+  await draftCheck("draft");
   child.stdin.write("close\n");
   await sleep(300);
   await dockPolicy(1);
   assert.equal((await call("get_ticket", { id })).ticket.status, "Done");
   console.log("Close-to-tray and continuing MCP service passed");
+  const written = await call("add_note", {
+    id: "APP-1", kind: "research", text: "New information from another writer",
+  });
+  await draftCheck("reopen");
+  await stop();
+  await start();
+  await draftCheck("recover");
+  const ticket = await toolsFor(client)("get_ticket", { id: "APP-1" });
+  assert.equal(ticket.ticket.revision, written.revision);
+  assert.equal(ticket.notes[0].text, "New information from another writer");
+  console.log("Unsent review, concurrent edit, tray reopening and process restart passed");
   await stop();
   await collision();
   console.log(

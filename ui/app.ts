@@ -819,16 +819,17 @@ let page = 0,
 // Follow a linked ticket without losing the current query, project or page.
 const linkTrail: string[] = [];
 // The webview may initialize before we know whether this is a disposable
-// smoke session. Default to memory and never open persistent drafts for smoke.
+// smoke session. Test profiles use a dedicated prefix and never read user drafts.
 let drafts = new Drafts("local");
 const byWorkspace = new Map<string, Drafts>();
 let persistentDrafts = false;
+let draftPrefix = "";
 function workspaceDrafts(key: string) {
   let store = byWorkspace.get(key);
   if (!store) {
     try {
       store = new Drafts(
-        key,
+        draftPrefix + key,
         persistentDrafts ? window.localStorage : undefined,
       );
     } catch {
@@ -839,10 +840,11 @@ function workspaceDrafts(key: string) {
   return store;
 }
 let draftsReady = false;
-function loadDrafts(smoke: boolean) {
+function loadDrafts(smoke: boolean, url: string) {
   if (draftsReady) return;
   draftsReady = true;
-  if (smoke === false) {
+  if (smoke === true) draftPrefix = "smoke." + new URL(url).port + ".";
+  if (typeof smoke === "boolean") {
     try {
       persistentDrafts = true;
       const stored = workspaceDrafts("local");
@@ -1858,7 +1860,7 @@ async function connection() {
     error?: string;
     reviews: number;
   }>("connection");
-  loadDrafts(c.smoke);
+  loadDrafts(c.smoke, c.url);
   if (workspace() === "local") reviewCount(c.reviews);
   if (dialog("preferences").open)
     void showUpdates(el("updates"), c.version, c.mac, () =>
