@@ -399,18 +399,25 @@ async function contracts(phase) {
   const removed = await namedAgent(fresh, member);
   await sleep(1100);
   await setGroup("member", "contributors");
+  // Keep the independent expiry test below. A slow machine can spend the
+  // entire short admin lease exercising the first set of role transitions.
+  const operator = await login("admin", "admin");
+  check(
+    operator.info.actor.id === fresh.info.actor.id,
+    "admin identity changed",
+  );
   const restored = await login("member", "member");
   check(
     restored.info.actor.id === member.info.actor.id,
     "group change split the owner",
   );
   await who(removed, 401);
-  const agent = await disable(restored, fresh);
+  const agent = await disable(restored, operator);
   await sleep(1100);
   const renewed = await login("member", "member");
   stage = "ID token expiry";
   await who(agent.revoked, 401);
-  const lease = await auth(fresh.key, "issue", {
+  const lease = await auth(operator.key, "issue", {
     principal_id: agent.id,
     name: "agent lease",
     write: true,

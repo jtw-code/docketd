@@ -29,14 +29,14 @@ if [[ -d "$registry/cache/$index" && -d "$registry/index/$index" ]]; then
   seed=(-v "$registry/index/$index:/seed/index/$index:ro" -v "$registry/cache/$index:/seed/cache/$index:ro")
 fi
 # Fetch public crates without any desktop runtime or credential mounts.
-docker run "${base[@]}" "${seed[@]}" -e CARGO_HOME=/lab/cargo "$image" sh -ec '
+docker run "${base[@]}" "${seed[@]}" -e CARGO_HOME=/lab/cargo -e RUSTUP_HOME=/lab/rustup "$image" sh -ec '
   if test -d /seed; then
     mkdir -p /lab/cargo/registry
     cp -R /seed/index /seed/cache /lab/cargo/registry/
   fi
   cargo fetch --locked --target "$(rustc -vV | sed -n "s/^host: //p")"'
 isolated=("${base[@]}" --network none -v "$PWD/node_modules:/lab/source/node_modules:ro")
-docker run "${isolated[@]}" -e CARGO_HOME=/lab/cargo -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_BUILD_JOBS=3 "$image" sh -ec '
+docker run "${isolated[@]}" -e CARGO_HOME=/lab/cargo -e RUSTUP_HOME=/lab/rustup -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_BUILD_JOBS=3 "$image" sh -ec '
   node node_modules/typescript/bin/tsc && node build.mjs
   cargo build --offline --locked -p docketd
   uname -m
