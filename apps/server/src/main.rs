@@ -2,6 +2,7 @@ mod api;
 mod archive;
 mod config;
 mod enroll;
+mod events;
 mod tls;
 
 use anyhow::{Context, Result};
@@ -87,9 +88,13 @@ async fn main() -> Result<()> {
         "Cannot start an enrolled workspace without authentication"
     );
     anyhow::ensure!(enrolled || settings.allow_unauthenticated,"Enroll the first administrator or explicitly choose --allow-unauthenticated for an isolated test workspace");
-    let store = Arc::new(Service::shared(provider.clone(), |_| {}));
+    let (changes, _) = tokio::sync::broadcast::channel(256);
+    let publish = changes.clone();
+    let store = Arc::new(Service::shared(provider.clone(), move |change| {
+        let _ = publish.send(change);
+    }));
     let sessions = CancellationToken::new();
-    let router = api::router(&settings, store, provider, sessions.clone());
+    let router = api::router(&settings, store, provider, sessions.clone(), changes);
     eprintln!(
         "MCP and HTTP API listening on {address} (authentication {})",
         if enrolled { "required" } else { "disabled" }

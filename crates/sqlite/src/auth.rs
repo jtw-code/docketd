@@ -462,6 +462,13 @@ impl SqliteStore {
 }
 
 impl AuthStore for SqliteStore {
+    fn revalidate(&self, access: &Access) -> Result<()> {
+        let conn = self.connection()?;
+        if access.credential_id.is_none() {
+            ensure!(!enrolled(&conn)?, INVALID);
+        }
+        recheck(&conn, access)
+    }
     fn enrolled(&self) -> Result<bool> {
         enrolled(&*self.connection()?)
     }

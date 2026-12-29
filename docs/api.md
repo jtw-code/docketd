@@ -71,3 +71,9 @@ Authenticated MCP operates in stateless mode. A proxy must preserve each client'
 ## Verification
 
 Run `bash tests/access/run.sh` to compare HTTP and MCP results and exercise credential lifecycle and project restrictions in disposable Docker containers. Run `bash tests/tls/run.sh` to check direct HTTPS and the reverse proxy. Neither test needs access to a desktop installation.
+
+## Change notifications
+
+Open `GET /api/v1/events` with the same authorization header and `Accept: text/event-stream`. The first `resync` event includes the scoped review count. Fetch a fresh project list, search results and any open tickets. Every reconnect, including after server restart, requests a fresh snapshot. A slow consumer that falls behind the bounded buffer receives another `resync` event.
+
+Subsequent `change` events contain a nullable `project` prefix, a `tickets` array of visible IDs and revisions, and the latest visible `reviews` count. An assignment advances the ticket revision. Refresh the ticket to read its current assignee. Use the highest revision seen for each ticket when combining notifications with a snapshot. Changes outside the caller's scope are omitted, including the inaccessible end of a cross-project link. The stream ends if the credential expires or its permissions change. Reconnect with current credentials and resynchronize. There is no retained replay log.

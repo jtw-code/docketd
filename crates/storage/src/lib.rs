@@ -126,6 +126,21 @@ impl Service {
         self.run_as(operation, &caller.into())
     }
 
+    pub fn visible_reviews(&self, access: &Access) -> Result<i64> {
+        if access.projects.is_none() {
+            return self.reviews();
+        }
+        let filter = Aggregate {
+            search: serde_json::from_value(json!({"status":"In review"}))?,
+            group_by: None,
+        };
+        self.provider
+            .aggregate(filter, None, access.projects.as_deref())?
+            .first()
+            .map(|b| b.count)
+            .context("Missing review count")
+    }
+
     /// Only callers verified by a transport may supply an actor. No incoming
     /// operation can choose an author, owner, editor or reviewer.
     pub fn run_as(&self, operation: Operation, actor: &Actor) -> Result<Value> {

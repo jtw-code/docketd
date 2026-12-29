@@ -82,6 +82,7 @@ pub enum Manage {
 }
 
 pub trait AuthStore: Send + Sync {
+    fn revalidate(&self, access: &Access) -> Result<()>;
     fn enrolled(&self) -> Result<bool>;
     fn enroll(&self, name: &str, secret: &str) -> Result<()>;
     fn authenticate(&self, secret: &str) -> Result<Access>;

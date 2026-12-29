@@ -207,7 +207,14 @@ pub(crate) fn router(
     service: Arc<Service>,
     auth: Arc<dyn AuthStore>,
     shutdown: CancellationToken,
+    changes: tokio::sync::broadcast::Sender<docketd_storage::Change>,
 ) -> Router {
+    let events = crate::events::Events {
+        service: service.clone(),
+        auth: auth.clone(),
+        shutdown: shutdown.clone(),
+        changes,
+    };
     let api = Api {
         service: service.clone(),
         auth,
@@ -221,6 +228,11 @@ pub(crate) fn router(
         .route("/api/v1/auth", post(manage))
         .route("/api/v1/whoami", get(whoami))
         .with_state(api.clone())
+        .merge(
+            Router::new()
+                .route("/api/v1/events", get(crate::events::subscribe))
+                .with_state(events),
+        )
         .merge(docketd_mcp::server_router(
             service,
             api.port,
