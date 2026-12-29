@@ -22,6 +22,7 @@ export function queryEditor(options: EditorOptions) {
   const draft = new DqlDraft();
   let pending = 0;
   let selected = 0;
+  let wantsSuggestions = false;
   let request = 0;
   async function reloadChoices() {
     if (!draft.advanced) return;
@@ -29,7 +30,7 @@ export function queryEditor(options: EditorOptions) {
     const next = await options.choices();
     if (current !== request || !draft.advanced) return;
     values = next;
-    if (!list.hidden) suggest();
+    if (wantsSuggestions && document.activeElement === input) suggest();
   }
 
   function mode(advanced: boolean) {
@@ -72,6 +73,7 @@ export function queryEditor(options: EditorOptions) {
     sync();
   }
   function dismiss() {
+    wantsSuggestions = false;
     list.hidden = true;
     list.replaceChildren();
     input.removeAttribute("aria-activedescendant");
@@ -88,6 +90,9 @@ export function queryEditor(options: EditorOptions) {
   function suggest() {
     dismiss();
     if (input.selectionStart !== input.selectionEnd) return;
+    // Workspace choices arrive asynchronously. No options yet must not
+    // discard the user's request, but blur and Escape still cancel it.
+    wantsSuggestions = true;
     const { from, to, options } = completions(
       input.value,
       input.selectionStart,
@@ -130,7 +135,10 @@ export function queryEditor(options: EditorOptions) {
       suggest();
       return;
     }
-    if (list.hidden) return;
+    if (list.hidden) {
+      if (e.key === "Escape") dismiss();
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const size = list.children.length;

@@ -41,7 +41,7 @@ docker run "${isolated[@]}" -e CARGO_HOME=/lab/cargo -e RUSTUP_HOME=/lab/rustup 
   cargo build --offline --locked -p docketd
   uname -m
   stat -c "Debug executable %s bytes" src-tauri/target/debug/docketd'
-docker run "${isolated[@]}" --user 10001:10001 --read-only --cap-drop ALL \
+docker run "${isolated[@]}" --user nobody:nogroup --read-only --cap-drop ALL \
   --tmpfs /tmp:exec,mode=1777 --shm-size=256m -e HOME=/tmp -e DOCKETD_DISPOSABLE_VM=1 \
   -e WEBKIT_DISABLE_DMABUF_RENDERER=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
   -e IDLE_PROBE=/lab/source/tests/linux/idle.mjs "$image" \
