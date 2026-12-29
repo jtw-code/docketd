@@ -459,6 +459,69 @@ async function readyAdmin() {
   return key;
 }
 
+async function jobToken(fields, status = 200) {
+  const response = await request(server + "/oauth/token", {
+    method: "POST",
+    body: new URLSearchParams({
+      client_id: "job",
+      resource: server + "/mcp",
+      ...fields,
+    }),
+  });
+  check(response.status === status, "MCP OAuth returned " + response.status);
+  const data = await response.json();
+  if (status === 503)
+    check(
+      data.error === "temporarily_unavailable",
+      "temporary refresh treated as revoked",
+    );
+  if (status === 200)
+    check(
+      secret(data.access_token) && secret(data.refresh_token),
+      "missing OAuth tokens",
+    );
+  return data;
+}
+async function approveJob(human, id) {
+  const jar = browser(),
+    verifier = hex(),
+    state = hex();
+  const redirect_uri = "http://127.0.0.1:54801/oauth/callback";
+  const query = new URLSearchParams({
+    client_id: "job",
+    redirect_uri,
+    resource: server + "/mcp",
+    state,
+    response_type: "code",
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+  });
+  const start = await jar.visit(server + "/oauth/authorize?" + query);
+  const key = (await start.text()).match(/<code>([0-9a-f]{32})<\/code>/)?.[1];
+  check(key, "missing request");
+  await auth(human, "approve_connection", {
+    request: key,
+    principal_id: id,
+    name: "OAuth",
+    projects: ["TEAM"],
+    write: true,
+    expires_at: now() + 3600,
+  });
+  const approved = await jar.visit(server + "/oauth/ready?request=" + key);
+  const target = new URL(approved.headers.get("location"));
+  check(
+    target.href.startsWith(redirect_uri + "?") &&
+      target.searchParams.get("state") === state,
+    "unexpected client callback",
+  );
+  const result = await jobToken({
+    grant_type: "authorization_code",
+    code: target.searchParams.get("code"),
+    code_verifier: verifier,
+    redirect_uri,
+  });
+  return result.refresh_token;
+}
 async function managed(phase) {
   stage = phase;
   await readyAdmin();
@@ -526,10 +589,15 @@ async function managed(phase) {
     });
     const agent = await issue(human, id);
     await who(agent);
-    writeFileSync(file, JSON.stringify({ human, agent, id }), { mode: 0o600 });
+    const refresh = await approveJob(human, id);
+    writeFileSync(file, JSON.stringify({ human, agent, id, refresh }), {
+      mode: 0o600,
+    });
     return;
   }
-  const { human, agent, id } = JSON.parse(readFileSync(file));
+  const { human, agent, id, refresh } = JSON.parse(readFileSync(file));
+  const rotate = (token, status) =>
+    jobToken({ grant_type: "refresh_token", refresh_token: token }, status);
   const status = async (key, expected) => {
     const res = await request(endpoint + "whoami", { headers: bearer(key) });
     await res.body?.cancel();
@@ -553,16 +621,36 @@ async function managed(phase) {
   if (phase === "managed-outage") {
     await sleep(8500);
     await who(agent, 503);
+    await rotate(refresh, 503);
     console.log("Expired directory evidence suspends access during outage");
     return;
   }
   stage = "directory recovery without a new login";
   await ready(() => status(agent, 200));
+  const resumed = await rotate(refresh);
+  check(resumed.refresh_token !== refresh, "unrotated refresh credential");
   await who(human, 401);
   stage = "role downgrade without browser";
   await setGroup("member", "observers");
   await ready(async () => (await who(agent)).role === "viewer");
   await op(agent, "add_note", { id: "TEAM-1", text: "blocked" }, 403);
+  const reduced = await rotate(resumed.refresh_token);
+  const client = new Client({ name: "managed", version: "1" });
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(server + "/mcp"), {
+        requestInit: { headers: bearer(reduced.access_token) },
+      }),
+    );
+    const who = await client.callTool({ name: "whoami", arguments: {} });
+    check(
+      who.structuredContent?.actor.id === id &&
+        who.structuredContent?.write === false,
+      "refresh restored writes",
+    );
+  } finally {
+    await client.close();
+  }
   stage = "provider disable without browser";
   await setGroup("member", "disable");
   await ready(() => status(agent, 401));
@@ -571,6 +659,7 @@ async function managed(phase) {
   await sleep(1200);
   const next = await login("member", "member");
   await who(agent, 401);
+  await rotate(reduced.refresh_token, 400);
   const second = await issue(next.key, id);
   await who(second);
   stage = "provider delete without browser";

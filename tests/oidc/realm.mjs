@@ -38,6 +38,14 @@ observers = "viewer"
   );
 }
 const reader = generate();
+save(
+  "/conf/clients.toml",
+  `issuer = "https://server:47831"
+[[clients]]
+client_id = "job"
+redirect_uri = "http://127.0.0.1:54801/oauth/callback"
+`,
+);
 save("/conf/reader", reader);
 save("/credentials/reader", reader);
 save("/conf/refresh-key", randomBytes(32));
