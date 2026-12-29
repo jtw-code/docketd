@@ -3,6 +3,7 @@ mod archive;
 mod config;
 mod enroll;
 mod events;
+mod telemetry;
 mod tls;
 
 use anyhow::{Context, Result};
@@ -40,8 +41,8 @@ fn shutdown_signal() -> Result<impl std::future::Future<Output = ()>> {
 #[cfg(not(unix))]
 fn shutdown_signal() -> Result<impl std::future::Future<Output = ()>> {
     Ok(async {
-        if let Err(error) = tokio::signal::ctrl_c().await {
-            eprintln!("Failed to listen for Ctrl+C: {error}");
+        if tokio::signal::ctrl_c().await.is_err() {
+            tracing::error!(target:"docketd",event="signal_error");
         }
     })
 }
@@ -72,6 +73,7 @@ async fn main() -> Result<()> {
         _ => {}
     }
     let settings = Settings::load(args)?;
+    telemetry::init(&settings.log_level, &settings.log_format)?;
     let signal = shutdown_signal().context("Cannot register shutdown signal handler")?;
     let address = settings.bind;
     let tls = match &settings.tls {
@@ -81,7 +83,7 @@ async fn main() -> Result<()> {
     let listener = tokio::net::TcpListener::bind(address)
         .await
         .with_context(|| format!("Cannot bind {address}"))?;
-    let provider = open_provider(&settings)?;
+    let provider = Arc::new(telemetry::Observed(open_provider(&settings)?));
     let enrolled = provider.enrolled()?;
     anyhow::ensure!(
         !enrolled || !settings.allow_unauthenticated,
@@ -94,11 +96,10 @@ async fn main() -> Result<()> {
         let _ = publish.send(change);
     }));
     let sessions = CancellationToken::new();
-    let router = api::router(&settings, store, provider, sessions.clone(), changes);
-    eprintln!(
-        "MCP and HTTP API listening on {address} (authentication {})",
-        if enrolled { "required" } else { "disabled" }
-    );
+    telemetry::start_management(settings.management_bind, store.clone(), sessions.clone()).await?;
+    let router = api::router(&settings, store, provider, sessions.clone(), changes)
+        .layer(axum::middleware::from_fn(telemetry::http));
+    tracing::info!(target:"docketd",event="listening",%address,authenticated=enrolled,tls=tls.is_some());
     if let Some(config) = tls {
         return tls::serve(listener, router, config, signal, sessions).await;
     }
@@ -114,7 +115,7 @@ async fn main() -> Result<()> {
         result = &mut server => return Ok(result?),
         _ = signal => {}
     }
-    eprintln!("Stopping MCP listener and draining pending writes");
+    tracing::info!(target:"docketd",event="draining");
     stop.cancel();
     // Give ordinary requests time to respond before ending long-lived SSE
     // sessions. Tokio waits for started spawn_blocking storage workers when
@@ -125,7 +126,7 @@ async fn main() -> Result<()> {
     sessions.cancel();
     match tokio::time::timeout(Duration::from_secs(3), server).await {
         Ok(result) => result?,
-        Err(_) => eprintln!("HTTP drain timeout, closing remaining connections"),
+        Err(_) => tracing::warn!(target:"docketd",event="drain_timeout"),
     }
     Ok(())
 }

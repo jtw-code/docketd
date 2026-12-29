@@ -21,6 +21,9 @@ docketd-server restore ARCHIVE [--config PATH] [--database NEW_FILE]
   --allowed-host HOST:PORT        Additional HTTP Host, repeatable
   --auth required                 Require enrolled credentials
   --trusted-proxy IP              Accept requests only from this peer
+  --management-bind IP:PORT       Optional private management listener
+  --log-level LEVEL               off, error, warn, info (default), debug, trace
+  --log-format FORMAT             text (default) or json
   --tls-cert-file PATH            TLS PEM certificate chain
   --tls-key-file PATH             Matching private key
   --allow-unauthenticated         Opt into an isolated unauthenticated instance
@@ -43,6 +46,9 @@ struct Layer {
     database_password_file: Option<PathBuf>,
     auth: Option<String>,
     trusted_proxy: Option<IpAddr>,
+    management_bind: Option<SocketAddr>,
+    log_level: Option<String>,
+    log_format: Option<String>,
     tls_cert_file: Option<PathBuf>,
     tls_key_file: Option<PathBuf>,
 }
@@ -58,6 +64,9 @@ pub struct Settings {
     pub bind: SocketAddr,
     pub allowed_hosts: Vec<String>,
     pub trusted_proxy: Option<IpAddr>,
+    pub management_bind: Option<SocketAddr>,
+    pub log_level: String,
+    pub log_format: String,
     pub tls: Option<(PathBuf, PathBuf)>,
 
     pub allow_unauthenticated: bool,
@@ -89,6 +98,15 @@ impl Layer {
                 self.trusted_proxy =
                     Some(value.parse().context("Invalid trusted proxy IP address")?)
             }
+            "management_bind" => {
+                self.management_bind = Some(
+                    value
+                        .parse()
+                        .context("Expected an IP:PORT management address")?,
+                )
+            }
+            "log_level" => self.log_level = Some(value),
+            "log_format" => self.log_format = Some(value),
             "tls_cert_file" => self.tls_cert_file = Some(value.into()),
             "tls_key_file" => self.tls_key_file = Some(value.into()),
             _ => bail!("Unknown server setting {name}. See --help"),
@@ -160,6 +178,9 @@ impl Settings {
         let mut allow_unauthenticated = false;
         let mut allowed_hosts = Vec::new();
         let (mut cert, mut key, mut proxy) = (None, None, None);
+        let mut management_bind = None;
+        let mut log_level = String::from("info");
+        let mut log_format = String::from("text");
         let mut required = false;
         for layer in layers {
             if let Some(auth) = layer.auth {
@@ -169,6 +190,9 @@ impl Settings {
                 );
                 required = true;
             }
+            management_bind = layer.management_bind.or(management_bind);
+            log_level = layer.log_level.unwrap_or(log_level);
+            log_format = layer.log_format.unwrap_or(log_format);
             cert = layer.tls_cert_file.or(cert);
             key = layer.tls_key_file.or(key);
             proxy = layer.trusted_proxy.or(proxy);
@@ -210,6 +234,21 @@ impl Settings {
             _ => bail!("Unsupported database provider. Choose sqlite"),
         };
         ensure!(bind.port() != 0, "Invalid port, expected 1–65535");
+        ensure!(
+            !management_bind.is_some_and(|addr| addr.port() == 0 || addr == bind),
+            "Specify a distinct management address with a nonzero port"
+        );
+        ensure!(
+            matches!(
+                log_level.as_str(),
+                "off" | "error" | "warn" | "info" | "debug" | "trace"
+            ),
+            "Invalid log level"
+        );
+        ensure!(
+            matches!(log_format.as_str(), "text" | "json"),
+            "Invalid log format"
+        );
         let tls = match (cert, key) {
             (Some(c), Some(k)) => Some((c, k)),
             (None, None) => None,
@@ -245,6 +284,9 @@ impl Settings {
             database,
             bind,
             allowed_hosts,
+            management_bind,
+            log_level,
+            log_format,
             trusted_proxy: proxy,
             tls,
             allow_unauthenticated,
@@ -294,6 +336,38 @@ mod tests {
         assert_eq!(settings.bind.to_string(), "127.0.0.1:47831");
         assert_eq!(settings.provider, DatabaseProvider::Sqlite);
         assert!(settings.allowed_hosts.is_empty());
+        assert!(settings.management_bind.is_none());
+        assert_eq!(settings.log_format, "text");
+        assert_eq!(settings.log_level, "info");
+    }
+
+    #[test]
+    fn management_is_opt_in_and_logs_follow_precedence() {
+        let s = settings(
+            "database='db'\nlog_level='warn'",
+            &[
+                ("DOCKETD_LOG_LEVEL", "debug"),
+                ("DOCKETD_LOG_FORMAT", "json"),
+            ],
+            &[
+                "--management-bind",
+                "127.0.0.1:9091",
+                "--log-level",
+                "trace",
+            ],
+        )
+        .unwrap();
+        assert_eq!(s.management_bind.unwrap().port(), 9091);
+        assert_eq!(s.log_level, "trace");
+        assert_eq!(s.log_format, "json");
+        for arg in [
+            ["--log-format", "bogus"],
+            ["--log-level", "bogus"],
+            ["--management-bind", "127.0.0.1:0"],
+            ["--management-bind", "127.0.0.1:47831"],
+        ] {
+            assert!(settings("database='db'", &[], &arg).is_err());
+        }
     }
 
     #[test]

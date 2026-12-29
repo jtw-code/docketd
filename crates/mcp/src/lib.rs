@@ -17,6 +17,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 pub const ADDRESS: &str = "127.0.0.1:47831";
+/// Per-request completion hook. Only timing and outcome cross this boundary.
+#[derive(Clone)]
+pub struct ToolObserver(pub Arc<dyn Fn(std::time::Duration, bool, bool) + Send + Sync>);
+
 #[derive(Clone)]
 struct Tools {
     store: Arc<Service>,
@@ -27,6 +31,7 @@ struct Tools {
 impl ServerHandler for Tools {}
 impl Tools {
     async fn execute(&self, parts: Parts, op: Operation) -> CallToolResult {
+        let start = std::time::Instant::now();
         let store = self.store.clone();
         let access = match parts.extensions.get::<Access>() {
             Some(access) => access.clone(),
@@ -36,6 +41,11 @@ impl Tools {
             }
         };
         let result = tokio::task::spawn_blocking(move || store.run_with(op, &access)).await;
+        if let Some(observer) = parts.extensions.get::<ToolObserver>() {
+            let failed = !matches!(&result, Ok(Ok(_)));
+            let conflict = matches!(&result, Ok(Err(e)) if e.is::<docketd_core::Conflict>());
+            (observer.0)(start.elapsed(), failed, conflict);
+        }
         match result {
             Ok(Ok(v)) => {
                 CallToolResult::structured(if v.is_array() { json!({"items":v}) } else { v })

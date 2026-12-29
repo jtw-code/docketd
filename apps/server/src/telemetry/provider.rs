@@ -1,0 +1,60 @@
+//! Time one repository call at the storage boundary. The wrapper records
+//! neither arguments nor values and delegates all transactions intact.
+use super::metrics;
+use anyhow::Result;
+use docketd_core::{model::*, Conflict};
+use docketd_storage::{
+    auth::{Access, AuthStore, Manage},
+    ArchiveStore, IdentityRepository, Outcome, ProjectRepository, TicketRepository,
+    TransactionalWriter, ViewRepository,
+};
+use serde_json::Value;
+use std::{sync::Arc, time::Instant};
+
+pub(crate) struct Observed<T>(pub Arc<T>);
+
+macro_rules! observe {
+    ($contract:ident {$( $call:ident($($arg:ident:$ty:ty),*) -> $output:ty; )*})=>{
+        impl<T:$contract+Send+Sync> $contract for Observed<T> {
+            $(fn $call(&self,$($arg:$ty),*)->Result<$output>{
+                let start=Instant::now();
+                let result=self.0.$call($($arg),*);
+                metrics::database(start.elapsed(),result.is_err(),result.as_ref().is_err_and(|err|err.is::<Conflict>()));
+                result
+            })*
+        }
+    };
+}
+
+observe!(ProjectRepository {
+    projects()->Vec<Project>;
+});
+observe!(IdentityRepository {
+    identities()->Vec<Identity>;
+    visible_users(access:&Access)->Vec<Identity>;
+});
+observe!(ViewRepository {
+    saved_views(owner:&str)->Vec<SavedView>;
+});
+observe!(TicketRepository {
+    labels(scope:Option<&[String]>)->Vec<String>;
+    target_versions(scope:Option<&[String]>)->Vec<String>;
+    reviews()->i64;
+    detail(lookup:Lookup)->Detail;
+    search(search:Search,query:Option<docketd_query::Query>,scope:Option<&[String]>)->Vec<Hit>;
+    aggregate(aggregate:Aggregate,query:Option<docketd_query::Query>,scope:Option<&[String]>)->Vec<Bucket>;
+});
+observe!(TransactionalWriter {
+    write(operation:Operation,access:&Access)->Outcome;
+});
+observe!(ArchiveStore {
+    export()->Archive;
+    restore(archive:Archive)->i64;
+});
+observe!(AuthStore {
+    enrolled()->bool;
+    enroll(name:&str,secret:&str)->();
+    authenticate(secret:&str)->Access;
+    revalidate(access:&Access)->();
+    manage(secret:&str,op:Manage)->Value;
+});

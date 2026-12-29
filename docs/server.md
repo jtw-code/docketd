@@ -67,6 +67,9 @@ Precedence from highest to lowest is **CLI flags, environment variables, TOML, d
 | `auth` | `DOCKETD_AUTH` | `--auth` | Use `required` for an enrolled server. Required for authenticated non-loopback binding. |
 | `trusted_proxy` | `DOCKETD_TRUSTED_PROXY` | `--trusted-proxy` | Exact IP of the only allowed peer when using a reverse proxy. |
 | `tls_cert_file` | `DOCKETD_TLS_CERT_FILE` | `--tls-cert-file` | TLS certificate chain PEM file. |
+| `management_bind` | `DOCKETD_MANAGEMENT_BIND` | `--management-bind` | Optional separate IP and port for [health, readiness and metrics](monitoring.md). Disabled by default. Restrict this unauthenticated HTTP listener to a private network. |
+| `log_level` | `DOCKETD_LOG_LEVEL` | `--log-level` | One of off, error, warn, info (default), debug or trace. |
+| `log_format` | `DOCKETD_LOG_FORMAT` | `--log-format` | Standard output in text (default) or json format. |
 | `tls_key_file` | `DOCKETD_TLS_KEY_FILE` | `--tls-key-file` | Matching TLS key PEM file. |
 
 A bind address without a port preserves the previously selected port. A bind address with a port overrides both. Specifying a separate port and a combined address in the same layer is an error. The highest-priority host list replaces earlier lists. The MCP transport also allows loopback hostnames and validates browser origins independently.

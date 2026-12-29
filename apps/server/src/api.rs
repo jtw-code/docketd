@@ -144,6 +144,7 @@ async fn gate(
     if request.uri().path() != "/api/v1/auth" {
         request.headers_mut().remove(header::AUTHORIZATION);
     }
+    crate::telemetry::record_actor(&request, &access);
     request.extensions_mut().insert(access);
     let mut response = next.run(request).await;
     response.headers_mut().insert(

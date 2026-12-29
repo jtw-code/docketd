@@ -4,6 +4,9 @@ version.workspace = true
 edition = "2021"
 
 [dependencies]
+docketd-query.workspace = true
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json"] }
 futures-util="0.3"
 getrandom = "0.4"
 anyhow.workspace = true
