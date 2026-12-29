@@ -29,12 +29,15 @@ compose "${prepare[@]}" prepare
 compose up -d --no-deps primary shadow
 worker() { compose run --rm --no-deps -T worker "$@"; }
 worker seed
+worker reader &
+reader=$!
 worker race left &
 left=$!
 worker race right &
 right=$!
 wait "$left"
 wait "$right"
+wait "$reader"
 worker measure
 compose exec -T primary sh -ec '
   uname -m
@@ -72,12 +75,18 @@ compose run --rm --no-deps -T operator sh -ec '
   "$server" restore "$archive" --database "$database" &
   pending=$!
   staged=no
-  for n in $(seq 1 200); do
-    if test -n "$(find /recovery -type f -name "*-wal" -size +0c -print -quit)"; then
-      staged=yes
-      break
-    fi
-    sleep 0.05
+  # An incremental restore can finish in less than one 50 ms polling
+  # interval. Look in the private staging directory without spawning find.
+  for n in $(seq 1 2000); do
+    for wal in /recovery/.tmp*/*-wal /recovery/.tmp*/.*-wal; do
+      if test -s "$wal"; then
+        kill -STOP "$pending"
+        staged=yes
+        break 2
+      fi
+    done
+    kill -0 "$pending" 2>/dev/null || break
+    sleep 0.002
   done
   kill -KILL "$pending"
   status=0

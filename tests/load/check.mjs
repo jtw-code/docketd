@@ -176,11 +176,45 @@ async function race() {
     const result = await call("add_note", note(worker, i));
     times.push(performance.now() - start);
     revisions.push(result.revision);
+    if (i % 50 === 24) {
+      save(worker + "-checkpoint-" + i);
+      await until(() => existsSync(signals + "reading-" + i));
+    }
   }
   save(worker, { wins, receipt, revisions });
   sample(worker + " first 50", times.slice(0, 50), 100);
   sample(worker + " last 50", times.slice(-50), 100);
   sample(worker + " append", times, 100);
+}
+async function deepSearch() {
+  const start = performance.now();
+  const { items } = await call("search_tickets", { query: "abcdefgh" });
+  const elapsed = performance.now() - start;
+  assert.deepEqual(
+    items.map((x) => x.id),
+    [target],
+  );
+  assert.match(items[0].excerpt, /abcdefgh/);
+  return elapsed;
+}
+async function reader() {
+  const search = [],
+    dashboards = [];
+  for (let i = 24; i < perWriter; i += 50) {
+    await until(() =>
+      writers.every((w) => existsSync(signals + w + "-checkpoint-" + i)),
+    );
+    save("reading-" + i);
+    search.push(await deepSearch());
+    const start = performance.now();
+    const { items } = await call("aggregate_tickets", {
+      search: { dql: "note.kind = research" },
+    });
+    dashboards.push(performance.now() - start);
+    assert.deepEqual(items, [{ key: null, count: total }]);
+  }
+  sample("concurrent deep search", search, 100);
+  sample("concurrent dashboard", dashboards, 100);
 }
 async function queries(timed) {
   const cases = [
@@ -355,7 +389,11 @@ switch (phase) {
   case "race":
     await race();
     break;
+  case "reader":
+    await reader();
+    break;
   case "measure":
+    sample("first deep search after writes", [await deepSearch()], 100);
     await verify(false);
     await queries(true);
     break;

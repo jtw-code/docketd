@@ -35,8 +35,11 @@ pub(super) fn ordering(keys: &[Order]) -> Result<String> {
     Ok(terms.join(", "))
 }
 
-#[derive(Default)]
-pub(super) struct Bindings(Vec<(String, SqlValue)>);
+pub(super) struct Bindings<'a> {
+    params: Vec<(String, SqlValue)>,
+    db: &'a rusqlite::Connection,
+    ranking: search::ranking::Context,
+}
 
 fn is_note(field: Field) -> bool {
     matches!(
@@ -55,15 +58,23 @@ fn needs_note(expr: &Expr) -> bool {
     }
 }
 
-impl Bindings {
+impl<'a> Bindings<'a> {
+    pub(super) fn new(db: &'a rusqlite::Connection, ranking: search::ranking::Context) -> Self {
+        Self {
+            params: Vec::new(),
+            db,
+            ranking,
+        }
+    }
+
     fn bind(&mut self, value: impl Into<SqlValue>) -> String {
-        let name = format!(":dql{}", self.0.len());
-        self.0.push((name.clone(), value.into()));
+        let name = format!(":dql{}", self.params.len());
+        self.params.push((name.clone(), value.into()));
         name
     }
 
     pub(super) fn params(&self) -> Vec<(&str, &dyn ToSql)> {
-        self.0
+        self.params
             .iter()
             .map(|(k, v)| (k.as_str(), v as &dyn ToSql))
             .collect()
@@ -122,7 +133,14 @@ impl Bindings {
                 let [Value::Text(q)] = p.values.as_slice() else {
                     bail!("Invalid search term")
                 };
-                self.full_text(p.field, q)
+                if p.field == Text {
+                    let hits =
+                        search::ranking::matches(self.db, q, false, false, &mut self.ranking)?;
+                    let hits = self.bind(hits);
+                    format!("t.rowid IN (SELECT value->>0 FROM json_each({hits}))")
+                } else {
+                    self.full_text(p.field, q)
+                }
             }
             (NoteAuthor, Op::Eq | Op::In) => {
                 // A list may mix legacy transport roles and resolved principal IDs.

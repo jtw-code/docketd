@@ -13,7 +13,7 @@ docketd-storage.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-rusqlite = { version = "=0.37.0", features = ["bundled","collation","hooks"] }
+rusqlite = { version = "=0.37.0", features = ["bundled","collation","hooks","functions"] }
 
 [dev-dependencies]
 uuid.workspace = true

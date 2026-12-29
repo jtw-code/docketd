@@ -49,6 +49,15 @@ The initial pilot recorded append p95 of 48.32 and 48.19 ms across 500 calls per
 | Left   |      9.57 ms |     13.30 ms |    88.31 ms | **102.86 ms** |
 | Right  |      9.31 ms |     15.27 ms |    86.83 ms | **102.83 ms** |
 
-The pattern is consistent with a cost that grows with the existing history. SQLite's [note insert trigger](../crates/sqlite/src/scoped_index.sql) appends each searchable note to the ticket's combined text. The [document update trigger](../crates/sqlite/src/fragments.sql) then removes and replaces complete word and trigram entries. Both writers also share a serialized SQLite connection. This code path revisits prior text on each append. Wall times include competing workloads on the host, so these measurements do not isolate the cost of any one trigger.
+Before schema 15, the pattern was consistent with a cost that grows with the existing history. SQLite's [note insert trigger](../crates/sqlite/src/scoped_index.sql) appends each searchable note to the ticket's combined text. The [document update trigger](../crates/sqlite/src/fragments.sql) then removes and replaces complete word and trigram entries. Both writers also share a serialized SQLite connection. This code path revisits prior text on each append. Wall times include competing workloads on the host, so these measurements do not isolate the cost of any one trigger.
 
 Keep the first and last windows in future comparisons. If the late window regresses while the first stays stable, profile the aggregate text update and FTS index maintenance before changing the budget. An incremental indexing change must preserve search ordering, snippets, note-level predicates and exclusion of link history that could disclose a restricted ticket.
+
+
+## Incremental indexing
+
+Schema 15 moves note matching to the existing per-note word and trigram indexes. Inserts update counters and index only the new searchable note. Edits to title, body and labels index the ticket fields. Generated link notes remain excluded. SQLite identifies candidates within the caller's project scope and any explicit project filter. The reader reconstructs their logical text in chronological order so phrases can span notes. Ranking and excerpts use SQLite's own tokenization with per-ticket BM25 statistics. The reader performs no deferred database writes.
+
+The eligibility filters run before assembling note histories. Each candidate can have up to two million searchable note characters including separators. Searches also have a five-second limit, a shared work budget and a one-million-position limit per ranked field. Over-budget queries return an error. Search a smaller project, narrow the text, use note-level predicates or open the ticket directly by ID. See the [parity tests](../crates/sqlite/src/search/parity.rs) for comparisons with the original combined FTS index.
+
+The Docker gate adds a third client, coordinated with both writers at ten checkpoints. It searches for a term repeated throughout the deep ticket and runs a dashboard count at each checkpoint. After both writers exit, it times the first search against the complete history before doing any verification reads. The original append, timing, memory, durability and recovery gates remain in force.

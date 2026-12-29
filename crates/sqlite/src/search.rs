@@ -1,5 +1,7 @@
 #[path = "aggregate.rs"]
 mod grouping;
+pub(super) mod ranking;
+pub(super) mod tokenizer;
 
 use crate::dql;
 use anyhow::{bail, ensure, Result};
@@ -13,31 +15,53 @@ use std::time::{Duration, Instant};
 
 // Quoted input is an exact phrase. Unquoted terms match word starts first,
 // then interior fragments. FTS operators are never taken from untrusted text.
+struct Term<'a> {
+    text: &'a str,
+    prefix: bool,
+    fragment: bool,
+}
+fn terms(q: &str) -> Vec<Term<'_>> {
+    let mut result = Vec::new();
+    for (i, part) in q.split('"').enumerate() {
+        if i % 2 == 1 {
+            if !part.trim().is_empty() {
+                result.push(Term {
+                    text: part,
+                    prefix: false,
+                    fragment: false,
+                });
+            }
+        } else {
+            for token in part.split_whitespace() {
+                let text = token.trim_end_matches('*');
+                if !text.is_empty() {
+                    result.push(Term {
+                        text,
+                        prefix: true,
+                        fragment: text.chars().count() >= 3 && text == token,
+                    });
+                }
+            }
+        }
+    }
+    result
+}
 pub(super) fn search_terms(q: &str, any: bool) -> (String, String, Option<String>) {
     let mut words = Vec::new();
     let mut fragments = Vec::new();
     let mut required = Vec::new();
-    for (i, part) in q.split('"').enumerate() {
-        if i % 2 == 1 {
-            if !part.trim().is_empty() {
-                let phrase = format!("\"{part}\"");
-                words.push(phrase.clone());
-                required.push(phrase);
-            }
-            continue;
-        }
-        for token in part.split_whitespace() {
-            let term = token.trim_end_matches('*');
-            if term.is_empty() {
-                continue;
-            }
-            let prefix = format!("\"{term}\"*");
-            words.push(prefix.clone());
-            if term.chars().count() >= 3 && token == term {
-                fragments.push(format!("\"{term}\""))
-            } else {
-                required.push(prefix);
-            }
+    for term in terms(q) {
+        let phrase = format!("\"{}\"", term.text);
+        let word = if term.prefix {
+            format!("{phrase}*")
+        } else {
+            phrase.clone()
+        };
+        words.push(word.clone());
+        if term.fragment {
+            fragments.push(phrase)
+        } else {
+            required.push(word)
         }
     }
     let join = |terms: Vec<String>| {
@@ -156,7 +180,12 @@ fn run<T>(
         }),
     );
     let _budget = SearchBudget(db);
-    match execute(db, s, query, scope, projection, read) {
+    // All candidate queries and the final scoped page share one snapshot.
+    let _snapshot = db
+        .is_autocommit()
+        .then(|| db.unchecked_transaction())
+        .transpose()?;
+    match execute(db, s, query, scope, projection, read, started) {
         Err(e)
             if e.downcast_ref::<rusqlite::Error>()
                 .and_then(|e| e.sqlite_error_code())
@@ -175,6 +204,7 @@ fn execute<T>(
     scope: Option<&[String]>,
     projection: Projection,
     read: fn(&Row) -> rusqlite::Result<T>,
+    started: Instant,
 ) -> Result<Vec<T>> {
     let target = match s.target_version.as_deref() {
         None => None,
@@ -220,8 +250,27 @@ fn execute<T>(
     }
     let id = q.to_ascii_uppercase();
     let scope = scope.map(serde_json::to_string).transpose()?;
-    let (words, parts, required) = search_terms(q, s.match_any.unwrap_or_default());
-    let mut bindings = dql::Bindings::default();
+    let summary = matches!(projection, Projection::Counts(_));
+    let exact = q.is_empty()
+        || db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tickets WHERE id=?1 AND (?2 IS NULL OR project=?2)
+          AND (?3 IS NULL OR project IN (SELECT value FROM json_each(?3))))",
+            rusqlite::params![id, s.project, scope],
+            |r| r.get::<_, bool>(0),
+        )?;
+    let mut ranking = ranking::Context::new(started, scope.clone(), s.project.clone());
+    let matches = if exact {
+        String::from("[]")
+    } else {
+        ranking::matches(
+            db,
+            q,
+            s.match_any.unwrap_or_default(),
+            !summary,
+            &mut ranking,
+        )?
+    };
+    let mut bindings = dql::Bindings::new(db, ranking);
     let filter = match query.as_ref().and_then(|q| q.filter.as_ref()) {
         Some(expr) => bindings.expression(expr)?,
         None => "1".into(),
@@ -229,7 +278,6 @@ fn execute<T>(
     let limit = s.limit.unwrap_or(30).clamp(1, 100);
     let offset = s.offset.unwrap_or(0);
     let page: [(&str, &dyn ToSql); 2] = [(":limit", &limit), (":offset", &offset)];
-    let summary = matches!(projection, Projection::Counts(_));
     let select = match projection {
         Projection::Hits => {
             let order = match query.as_ref() {
@@ -249,7 +297,7 @@ fn execute<T>(
     let rows = stmt.query_map(
         [
             rusqlite::named_params! {
-                ":words":words,":parts":parts,":required":required,":id":id,
+                ":matches":matches,":id":id,
                 ":scope":scope,":summary":summary,
                 ":target":target,":project":s.project,":status":s.status,":priority":s.priority,
                 ":creator":s.creator_id,":contributor":s.contributor_id,":assignee":s.assignee_id,
@@ -619,3 +667,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod parity;

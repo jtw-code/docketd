@@ -35,6 +35,7 @@ const MIGRATIONS: &[fn(&Connection) -> Result<()>] = &[
     |db| Ok(db.execute_batch(include_str!("view_shares.sql"))?),
     |db| Ok(db.execute_batch(include_str!("dashboards.sql"))?),
     |db| Ok(db.execute_batch(include_str!("oidc.sql"))?),
+    |db| Ok(db.execute_batch(include_str!("incremental.sql"))?),
 ];
 
 fn schema_version(db: &Connection) -> Result<usize> {
@@ -72,6 +73,7 @@ impl super::SqliteStore {
 pub(super) fn migrate(db: &mut Connection) -> Result<()> {
     // Refuse unknown files before taking a write lock or changing journal mode.
     let version = schema_version(db)?;
+    super::search::tokenizer::register(db)?;
     db.pragma_update(None, "foreign_keys", true)?;
     if version < MIGRATIONS.len() {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -161,6 +163,7 @@ mod tests {
     fn every_supported_schema_upgrades_once_and_indexes_the_old_notes() -> Result<()> {
         for version in 0..=MIGRATIONS.len() {
             let mut db = legacy_db()?;
+            crate::search::tokenizer::register(&db)?;
             for step in &MIGRATIONS[..version] {
                 step(&db)?;
             }
@@ -176,13 +179,16 @@ mod tests {
                 42
             );
             assert_eq!(
-                scalar(&db, "SELECT count(*) FROM ft WHERE ft MATCH 'retry'"),
+                scalar(
+                    &db,
+                    "SELECT count(*) FROM note_words WHERE note_words MATCH 'retry'"
+                ),
                 1
             );
             assert_eq!(
                 scalar(
                     &db,
-                    "SELECT count(*) FROM fragments WHERE fragments MATCH 'pone'"
+                    "SELECT count(*) FROM note_fragments WHERE note_fragments MATCH 'pone'"
                 ),
                 1
             );
@@ -190,6 +196,48 @@ mod tests {
             migrate(&mut db)?;
             assert_eq!(changes, db.total_changes());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn incremental_upgrade_is_atomic_and_preserves_history_on_retry() -> Result<()> {
+        let mut db = legacy_db()?;
+        for step in &MIGRATIONS[..14] {
+            step(&db)?;
+        }
+        // The new counters are created after the old aggregate is cleared.
+        db.execute_batch("PRAGMA user_version=14; CREATE TABLE search_lengths(conflict INTEGER);")?;
+        assert!(migrate(&mut db).is_err());
+        assert_eq!(schema_version(&db)?, 14);
+        assert_eq!(
+            scalar(&db, "SELECT count(*) FROM ft WHERE ft MATCH 'retry'"),
+            1
+        );
+        db.execute_batch(
+            "DROP TABLE search_lengths;
+            INSERT INTO notes(ticket,author,kind,body,urls,created)
+                VALUES('LAB-42','agent','work','after rollback','[]','2026-05-01');",
+        )?;
+        assert_eq!(
+            scalar(&db, "SELECT count(*) FROM ft WHERE ft MATCH 'rollback'"),
+            1
+        );
+        migrate(&mut db)?;
+        assert_eq!(
+            scalar(&db, "SELECT count(*) FROM documents WHERE notes<>''"),
+            0
+        );
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT note_words FROM search_lengths WHERE id='LAB-42'"
+            ),
+            5
+        );
+        let s = serde_json::from_value(json!({"query":"\"retry after rollback\""}))?;
+        let hits = crate::search::search(&db, s, None, None)?;
+        assert_eq!(hits[0].id, "LAB-42");
+        assert_eq!(hits[0].excerpt, "\nUse exponential retry\nafter rollback");
         Ok(())
     }
 
@@ -287,9 +335,9 @@ mod tests {
             let store = SqliteStore::open(&path)?;
             let db = store.connection()?;
             for (table, hidden, visible) in [
-                ("ft", "gold", "research"),
+                ("ft", "gold", "fix"),
                 ("note_words", "gold", "research"),
-                ("fragments", "old", "esea"),
+                ("fragments", "old", "fix"),
                 ("note_fragments", "old", "esea"),
             ] {
                 let count = |term| {
@@ -457,13 +505,16 @@ mod tests {
             assert_eq!(serde_json::to_vec(&recovered.export()?)?, bytes);
             let db = recovered.db.lock().unwrap();
             assert_eq!(
-                scalar(&db, "SELECT count(*) FROM ft WHERE ft MATCH 'Backlog'"),
+                scalar(
+                    &db,
+                    "SELECT count(*) FROM note_words WHERE note_words MATCH 'Backlog'"
+                ),
                 1
             );
             assert_eq!(
                 scalar(
                     &db,
-                    "SELECT count(*) FROM fragments WHERE fragments MATCH 'cklo'"
+                    "SELECT count(*) FROM note_fragments WHERE note_fragments MATCH 'cklo'"
                 ),
                 1
             );

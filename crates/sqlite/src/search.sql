@@ -4,27 +4,13 @@ WITH visible AS NOT MATERIALIZED (
   SELECT rowid AS rowid,* FROM tickets
   WHERE (:scope IS NULL OR project IN (SELECT value FROM json_each(:scope)))
     AND (:project IS NULL OR project=:project)
-), exact AS MATERIALIZED (
-  SELECT 1 WHERE :id='' OR EXISTS(SELECT 1 FROM visible WHERE id=:id)
 ), contributors AS NOT MATERIALIZED (
   SELECT ticket, actor_id FROM activity
   UNION ALL
   SELECT ticket, json_extract(actor,'$.id') FROM notes
-), words AS MATERIALIZED (
-  SELECT rowid AS rid,
-    CASE WHEN NOT :summary THEN snippet(ft,-1,'','','…',22) END AS excerpt,
-    CASE WHEN NOT :summary THEN bm25(ft,6,2,3,1) END AS score
-  FROM ft WHERE ft MATCH :words AND NOT EXISTS(SELECT 1 FROM exact)
 ), matches AS (
-  SELECT rid,excerpt,score,0 AS tier FROM words
-  UNION ALL
-  SELECT rowid,
-    CASE WHEN NOT :summary THEN snippet(fragments,-1,'','','…',64) END,
-    CASE WHEN NOT :summary THEN bm25(fragments,6,2,3,1) END,1
-  FROM fragments
-  WHERE fragments MATCH :parts AND NOT EXISTS(SELECT 1 FROM exact)
-    AND rowid NOT IN (SELECT rid FROM words)
-    AND (:required IS NULL OR rowid IN (SELECT rowid FROM ft WHERE ft MATCH :required))
+  SELECT value->>0 AS rid, value->>1 AS excerpt, value->>2 AS score, value->>3 AS tier
+  FROM json_each(:matches)
   UNION ALL
   SELECT rowid,CASE WHEN NOT :summary THEN substr(description,1,160) END,0,0
   FROM visible WHERE :id='' OR id=:id
