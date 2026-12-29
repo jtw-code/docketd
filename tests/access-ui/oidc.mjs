@@ -141,8 +141,18 @@ test("browser login, cancellation, timeout, identity failure, expiry and sign-ou
   assert.equal($(".workspace-entry"), null);
   fail = false;
   await press("Sign in with browser");
-  code.value = "b".repeat(32);
-  await press("Finish sign-in");
+  for (const [handle, value] of [
+    ["local-handle-4", "b".repeat(32)],
+    ["local-handle-5", "invalid"],
+  ]) {
+    endpoints["workspace-login-return"]({ payload: { handle, code: value } });
+    await tick();
+    assert.equal(calls.at(-1)[0], "workspace_sign_in_start");
+  }
+  endpoints["workspace-login-return"]({
+    payload: { handle: "local-handle-5", code: "b".repeat(32) },
+  });
+  await tick();
   assert.deepEqual(calls.at(-1), [
     "workspace_sign_in_finish",
     { handle: "local-handle-5", code: "b".repeat(32) },

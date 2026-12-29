@@ -3,11 +3,23 @@
 use super::*;
 use crate::audit;
 
-pub(super) fn configure(db: &Connection, issuer: Option<&str>, enforced: bool) -> Result<()> {
+pub(super) fn configure(
+    db: &Connection,
+    issuer: Option<&str>,
+    enforced: bool,
+    profile: Option<&str>,
+    freshness: i64,
+) -> Result<()> {
     ensure!(
         !enforced || issuer.is_some(),
         "OIDC enforcement requires an issuer"
     );
+    let resume = profile.is_some()
+        && db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM oidc_policy WHERE profile=? AND issuer=? AND enforced=?)",
+            params![profile, issuer, enforced],
+            |r| r.get::<_, bool>(0),
+        )?;
     if let Some(issuer) = issuer {
         ensure!(
             required(issuer, 2048) && issuer == issuer.trim(),
@@ -22,15 +34,24 @@ pub(super) fn configure(db: &Connection, issuer: Option<&str>, enforced: bool) -
              ON CONFLICT(singleton) DO UPDATE SET issuer=excluded.issuer,enforced=excluded.enforced",
             params![issuer,enforced],
         )?;
+        db.execute(
+            "UPDATE oidc_policy SET profile=?,freshness=?",
+            params![profile, freshness],
+        )?;
         ensure!(!enforced || db.query_row("SELECT EXISTS(SELECT 1 FROM auth_admins)", [], |r| r.get::<_,bool>(0))?,
              "Enforced OIDC requires an active local administrator with an unrestricted writable non-expiring recovery token");
     } else if db.execute("DELETE FROM oidc_policy", [])? == 0 {
         return Ok(());
     }
+    if resume {
+        db.execute("UPDATE auth_credentials SET digest=NULL,revoked_at=unixepoch() WHERE oidc AND revoked_at IS NULL AND id NOT IN (SELECT credential FROM oidc_devices)",[])?;
+        // Directory timestamps survive restarts but never advance at startup.
+        return audit::append(db, None, None, "configure_oidc", None, "ok");
+    }
     // Role mapping can change even when the issuer is unchanged. Keep the
     // claim high-water mark and require fresh browser verification on startup.
     db.execute(
-        "UPDATE oidc_bindings SET lease_until=0 WHERE lease_until<>0",
+        "UPDATE oidc_bindings SET lease_until=0, directory_until=0",
         [],
     )?;
     db.execute(
@@ -47,12 +68,13 @@ struct Binding {
     role: Option<String>,
     lease: i64,
     current: bool,
+    managed: bool,
 }
 fn binding(db: &Connection, owner: &str) -> Result<Option<Binding>> {
     Ok(db.query_row(
-        "SELECT mapped_role,lease_until,EXISTS(SELECT 1 FROM oidc_policy p WHERE p.issuer=b.issuer)
+        "SELECT mapped_role, CASE WHEN (SELECT freshness FROM oidc_policy)>0 THEN directory_until ELSE lease_until END,EXISTS(SELECT 1 FROM oidc_policy p WHERE p.issuer=b.issuer),coalesce((SELECT freshness>0 FROM oidc_policy),0)
            FROM oidc_bindings b WHERE user_id=?",
-        [owner], |row| Ok(Binding {role: row.get(0)?,lease: row.get(1)?,current:row.get(2)?})
+        [owner], |row| Ok(Binding {role: row.get(0)?,lease: row.get(1)?,current:row.get(2)?,managed:row.get(3)?})
     ).optional()?)
 }
 
@@ -80,13 +102,15 @@ pub(super) fn check(
         return Ok(credential.expires_at);
     };
     ensure!(
-        binding.current
-            && binding.lease > time
-            && binding.role.as_deref() == Some(role_name(grant.role)),
+        binding.current && binding.role.as_deref() == Some(role_name(grant.role)),
         INVALID
     );
     // A manually issued token or its child cannot stand in for a human login.
     ensure!(agent != (credential.kind == "oidc"), INVALID);
+    if binding.managed && binding.lease <= time {
+        bail!(docketd_storage::auth::MembershipUnavailable);
+    }
+    ensure!(binding.lease > time, INVALID);
     Ok(Some(
         credential
             .expires_at
@@ -251,7 +275,11 @@ pub(super) fn login(
         Grant {
             user_id: person.id,
             role,
-            projects: None,
+            projects: if role == Role::Admin {
+                None
+            } else {
+                Some(Vec::new())
+            },
             create_projects: role == Role::Admin,
         }
     };
@@ -269,6 +297,7 @@ pub(super) fn login(
             lease_until=excluded.lease_until,mapped_role=excluded.mapped_role",
         params![login.issuer,login.subject,grant.user_id,login.issued_at,expires_at,role_name(role)]
     )?;
+    db.execute("UPDATE oidc_bindings SET directory_until=min(?1,unixepoch()+(SELECT freshness FROM oidc_policy)) WHERE user_id=?2",params![expires_at,grant.user_id])?;
     let issued = issue(
         db,
         Issue {

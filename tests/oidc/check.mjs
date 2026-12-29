@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -21,7 +21,8 @@ async function run() {
     /^docketd-oidc-[0-9a-f]{24}$/.test(process.env.DOCKETD_OIDC_TEST),
     "use tests/oidc/run.sh",
   );
-  await discovery();
+  if (process.argv[2] !== "managed-outage") await discovery();
+  if (process.argv[2]?.startsWith("managed-")) return managed(process.argv[2]);
   if (process.argv[2] !== "provider") return contracts(process.argv[2]);
   stage = "provider group assignment";
   await setGroup("member", "observers");
@@ -107,11 +108,14 @@ const auth = (key, action, fields, expected) =>
 const op = (key, op, input, expected) =>
   api("operations", key, { op, input }, expected);
 
-async function challenge() {
-  const { flow, secret: key } = await api("oidc/start");
+async function challenge(port) {
+  const { flow, secret: key, loopback } = await api("oidc/start");
   check(secret(flow) && secret(key) && key !== flow, "invalid flow");
   const jar = browser();
-  const redirect = await jar.visit(endpoint + "oidc/authorize?flow=" + flow);
+  check(loopback, "loopback callback unavailable");
+  const redirect = await jar.visit(
+    endpoint + "oidc/authorize?flow=" + flow + (port ? "&port=" + port : ""),
+  );
   check(
     [302, 303, 307].includes(redirect.status),
     "authorize returned " + redirect.status,
@@ -167,7 +171,7 @@ async function rejected(response) {
 }
 async function login(username, role, replay = false) {
   stage = "OIDC " + username + " " + role;
-  const { jar, url, flow } = await challenge();
+  const { jar, url, flow } = await challenge(replay ? 54321 : undefined);
   const location = await jar.authenticate(url, username);
   if (replay) {
     await rejected(await browser().visit(location));
@@ -181,6 +185,12 @@ async function login(username, role, replay = false) {
   const html = await response.text();
   const code = html.match(/<code>([a-f0-9]{32})<\/code>/)?.[1];
   check(code && !html.includes(flow.secret), "handoff code missing or unsafe");
+  if (replay)
+    check(
+      html.includes("http://127.0.0.1:54321/docketd/" + flow.flow + "/" + code),
+      "missing loopback return",
+    );
+  else check(!html.includes("127.0.0.1"), "unexpected loopback return");
   const input = { ...flow, code };
   if (role === "disabled") return api("oidc/finish", null, input, "denied");
   if (replay)
@@ -447,4 +457,216 @@ async function readyAdmin() {
     return secret(key) && response.status === 401;
   });
   return key;
+}
+
+async function jobToken(fields, status = 200) {
+  const response = await request(server + "/oauth/token", {
+    method: "POST",
+    body: new URLSearchParams({
+      client_id: "job",
+      resource: server + "/mcp",
+      ...fields,
+    }),
+  });
+  check(response.status === status, "MCP OAuth returned " + response.status);
+  const data = await response.json();
+  if (status === 503)
+    check(
+      data.error === "temporarily_unavailable",
+      "temporary refresh treated as revoked",
+    );
+  if (status === 200)
+    check(
+      secret(data.access_token) && secret(data.refresh_token),
+      "missing OAuth tokens",
+    );
+  return data;
+}
+async function approveJob(human, id) {
+  const jar = browser(),
+    verifier = hex(),
+    state = hex();
+  const redirect_uri = "http://127.0.0.1:54801/oauth/callback";
+  const query = new URLSearchParams({
+    client_id: "job",
+    redirect_uri,
+    resource: server + "/mcp",
+    state,
+    response_type: "code",
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+  });
+  const start = await jar.visit(server + "/oauth/authorize?" + query);
+  const key = (await start.text()).match(/<code>([0-9a-f]{32})<\/code>/)?.[1];
+  check(key, "missing request");
+  await auth(human, "approve_connection", {
+    request: key,
+    principal_id: id,
+    name: "OAuth",
+    projects: ["TEAM"],
+    write: true,
+    expires_at: now() + 3600,
+  });
+  const approved = await jar.visit(server + "/oauth/ready?request=" + key);
+  const target = new URL(approved.headers.get("location"));
+  check(
+    target.href.startsWith(redirect_uri + "?") &&
+      target.searchParams.get("state") === state,
+    "unexpected client callback",
+  );
+  const result = await jobToken({
+    grant_type: "authorization_code",
+    code: target.searchParams.get("code"),
+    code_verifier: verifier,
+    redirect_uri,
+  });
+  return result.refresh_token;
+}
+async function managed(phase) {
+  stage = phase;
+  await readyAdmin();
+  const file = "/state/managed";
+  const issue = async (human, principal_id) =>
+    (
+      await auth(human, "issue_agent", {
+        principal_id,
+        name: "Delegated",
+        projects: ["TEAM"],
+        write: true,
+        expires_at: now() + 3600,
+      })
+    ).secret;
+  if (phase === "managed-seed") {
+    // Confirm the service account can see both the subject and its groups.
+    const grant = await request(issuer + "/protocol/openid-connect/token", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Basic " +
+          Buffer.from(
+            "reader:" + readFileSync("/credentials/reader", "utf8"),
+          ).toString("base64"),
+      },
+      body: new URLSearchParams({ grant_type: "client_credentials" }),
+    });
+    check(grant.ok, "reader grant " + grant.status);
+    const headers = bearer((await grant.json()).access_token);
+    const users = "https://identity:8443/admin/realms/fixture/users";
+    const list = await request(users + "?username=member&exact=true", {
+      headers,
+    });
+    check(list.ok, "reader list " + list.status);
+    const [match] = await list.json();
+    check(match?.id, "no directory subject");
+    for (const path of ["", "/groups?max=1001"]) {
+      const r = await request(users + "/" + match.id + path, { headers });
+      check(r.ok, "reader access " + path + " " + r.status);
+      await r.body?.cancel();
+    }
+    const admin = await login("admin", "admin");
+    const { policy } = await auth(admin.key, "my_agents");
+    await auth(admin.key, "set_access_policy", {
+      policy: { ...policy, self_service: true },
+    });
+    const { key: human, info } = await login("member", "member");
+    if (!info.projects?.includes("TEAM")) {
+      check(info.projects?.length === 0, "unassigned member can read projects");
+      await op(admin.key, "add_project", { prefix: "TEAM", name: "TEAM" });
+      await op(admin.key, "create_ticket", {
+        project: "TEAM",
+        title: "Synthetic",
+      });
+      await auth(admin.key, "set_grant", {
+        user_id: info.actor.id,
+        role: "member",
+        projects: ["TEAM"],
+        create_projects: false,
+      });
+    }
+    const { id } = await auth(human, "register_agent", {
+      name: "Codex",
+      instance: "managed",
+    });
+    const agent = await issue(human, id);
+    await who(agent);
+    const refresh = await approveJob(human, id);
+    writeFileSync(file, JSON.stringify({ human, agent, id, refresh }), {
+      mode: 0o600,
+    });
+    return;
+  }
+  const { human, agent, id, refresh } = JSON.parse(readFileSync(file));
+  const rotate = (token, status) =>
+    jobToken({ grant_type: "refresh_token", refresh_token: token }, status);
+  const status = async (key, expected) => {
+    const res = await request(endpoint + "whoami", { headers: bearer(key) });
+    await res.body?.cancel();
+    return res.status === expected;
+  };
+  if (phase === "managed-restart") {
+    await sleep(15500);
+    stage = "device renewal after restart";
+    await who(human);
+    await who(agent);
+    await auth(human, "sign_out");
+    await who(human, 401);
+    stage = "independent owner checks after device logout";
+    await sleep(14000);
+    await who(agent);
+    console.log(
+      "Encrypted device renewal across restart and independent delegation after logout passed",
+    );
+    return;
+  }
+  if (phase === "managed-outage") {
+    await sleep(8500);
+    await who(agent, 503);
+    await rotate(refresh, 503);
+    console.log("Expired directory evidence suspends access during outage");
+    return;
+  }
+  stage = "directory recovery without a new login";
+  await ready(() => status(agent, 200));
+  const resumed = await rotate(refresh);
+  check(resumed.refresh_token !== refresh, "unrotated refresh credential");
+  await who(human, 401);
+  stage = "role downgrade without browser";
+  await setGroup("member", "observers");
+  await ready(async () => (await who(agent)).role === "viewer");
+  await op(agent, "add_note", { id: "TEAM-1", text: "blocked" }, 403);
+  const reduced = await rotate(resumed.refresh_token);
+  const client = new Client({ name: "managed", version: "1" });
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(server + "/mcp"), {
+        requestInit: { headers: bearer(reduced.access_token) },
+      }),
+    );
+    const who = await client.callTool({ name: "whoami", arguments: {} });
+    check(
+      who.structuredContent?.actor.id === id &&
+        who.structuredContent?.write === false,
+      "refresh restored writes",
+    );
+  } finally {
+    await client.close();
+  }
+  stage = "provider disable without browser";
+  await setGroup("member", "disable");
+  await ready(() => status(agent, 401));
+  await setGroup("member", "enable");
+  await setGroup("member", "contributors");
+  await sleep(1200);
+  const next = await login("member", "member");
+  await who(agent, 401);
+  await rotate(reduced.refresh_token, 400);
+  const second = await issue(next.key, id);
+  await who(second);
+  stage = "provider delete without browser";
+  await setGroup("member", "delete");
+  await ready(() => status(second, 401));
+  await who(next.key, 401);
+  console.log(
+    "Recovery, role reduction, disable, re-enable and deletion without agent revival passed",
+  );
 }

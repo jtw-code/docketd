@@ -27,6 +27,8 @@ struct Pending {
     created: Instant,
     secret: String,
     stage: Stage,
+    device: Option<provider::DeviceToken>,
+    port: Option<u16>,
 }
 enum Stage {
     Started,
@@ -42,7 +44,7 @@ enum Stage {
     },
 }
 struct Login {
-    provider: Provider,
+    provider: Arc<Provider>,
     auth: Arc<dyn AuthStore>,
     flows: Mutex<HashMap<String, Pending>>,
 }
@@ -79,13 +81,12 @@ pub(crate) fn router(settings: &Settings, auth: Arc<dyn AuthStore>) -> anyhow::R
         .as_deref()
         .map(Provider::load)
         .transpose()?;
-    auth.configure_oidc(
-        provider.as_ref().map(|p| p.policy.issuer.as_str()),
-        provider.as_ref().is_some_and(|p| p.policy.enforced),
-    )?;
     let Some(provider) = provider else {
+        auth.configure_oidc(None, false)?;
         return Ok(Router::new());
     };
+    let provider = Arc::new(provider);
+    provider.start_workers(auth.clone())?;
     Ok(Router::new()
         .route("/api/v1/oidc/start", post(start))
         .route("/api/v1/oidc/authorize", get(authorize))
@@ -112,26 +113,30 @@ async fn start(State(login): Context) -> Result<Response, Failure> {
             created: Instant::now(),
             secret: secret.clone(),
             stage: Stage::Started,
+            device: None,
+            port: None,
         },
     );
-    Ok(Json(json!({"flow":flow,"secret":secret})).into_response())
+    Ok(Json(json!({"flow":flow,"secret":secret,"loopback":true})).into_response())
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Authorize {
     flow: String,
+    port: Option<u16>,
 }
 async fn authorize(
     State(login): Context,
     query: Result<Query<Authorize>, axum::extract::rejection::QueryRejection>,
 ) -> Result<Response, Failure> {
-    let Query(Authorize { flow }) = query.map_err(|_| Failure)?;
+    let Query(Authorize { flow, port }) = query.map_err(|_| Failure)?;
     {
         let mut flows = login.active()?;
         let current = flows.get_mut(&flow).ok_or(Failure)?;
         if !matches!(current.stage, Stage::Started) {
             return Err(Failure);
         }
+        current.port = port.filter(|p| *p >= 1024);
         current.stage = Stage::Busy;
     }
     let state = random::<32>()?;
@@ -215,7 +220,7 @@ async fn callback(
         .code
         .filter(|c| !c.is_empty() && c.len() <= 8192)
         .ok_or(Failure)?;
-    let claims = login
+    let (claims, device) = login
         .provider
         .exchange(challenge, provider_code)
         .await
@@ -228,13 +233,17 @@ async fn callback(
         return Err(Failure);
     }
     let code = random::<16>()?;
-    login.active()?.get_mut(&flow).ok_or(Failure)?.stage = Stage::Ready {
+    let mut flows = login.active()?;
+    let pending = flows.get_mut(&flow).ok_or(Failure)?;
+    let handoff=pending.port.map(|port|format!(r#"<meta http-equiv="refresh" content="1;url=http://127.0.0.1:{port}/docketd/{flow}/{code}">"#)).unwrap_or_default();
+    pending.device = device;
+    pending.stage = Stage::Ready {
         code: code.clone(),
         login: claims,
     };
     let clear =
         format!("__Host-docketd-{flow}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
-    let page=Html(format!("<!doctype html><html lang=en><meta charset=utf-8><title>Return to docketd</title><h1>Return to docketd</h1><p>Paste this single-use code into the desktop app where you started sign-in.</p><p><code>{code}</code></p><p>Never send this code to anyone. If you did not start sign-in, close this page.</p></html>"));
+    let page=Html(format!("<!doctype html><html lang=en><meta charset=utf-8>{handoff}<title>Return to docketd</title><h1>Return to docketd</h1><p>If the app does not return automatically, paste this single-use code into the desktop app where you started sign-in.</p><p><code>{code}</code></p><p>Never send this code to anyone. If you did not start sign-in, close this page.</p></html>"));
     Ok(([(header::SET_COOKIE, clear)], page).into_response())
 }
 
@@ -257,16 +266,17 @@ fn consume(
     flow: &str,
     secret: &str,
     code: &str,
-) -> Result<OidcLogin, Failure> {
+) -> Result<(OidcLogin, Option<provider::DeviceToken>), Failure> {
     if !flows.get(flow).is_some_and(|p| {
         matches(&p.secret, secret) && matches!(&p.stage,Stage::Ready{code:c,..} if matches(c,code))
     }) {
         return Err(Failure);
     }
-    let Stage::Ready { login, .. } = flows.remove(flow).ok_or(Failure)?.stage else {
+    let pending = flows.remove(flow).ok_or(Failure)?;
+    let Stage::Ready { login, .. } = pending.stage else {
         return Err(Failure);
     };
-    Ok(login)
+    Ok((login, pending.device))
 }
 async fn finish(
     State(login): Context,
@@ -274,17 +284,28 @@ async fn finish(
     body: Result<Json<Finish>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(input) = body.map_err(|_| Failure)?;
-    let claims = consume(
+    let (claims, device) = consume(
         &mut *login.active()?,
         &input.flow,
         &input.secret,
         &input.code,
     )?;
     let auth = login.auth.clone();
-    let credentials = tokio::task::spawn_blocking(move || auth.oidc_login(claims, Some(id.0)))
-        .await
-        .map_err(|_| Failure)?
-        .map_err(|_| Failure)?;
+    let provider = login.provider.clone();
+    let credentials = tokio::task::spawn_blocking(move || {
+        let subject = claims.subject.clone();
+        let result = auth.oidc_login(claims, Some(id.0))?;
+        if let Some(device) = device {
+            let credential = result["id"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("No session"))?;
+            provider.attach(&*auth, credential, &subject, device)?;
+        }
+        Ok::<_, anyhow::Error>(result)
+    })
+    .await
+    .map_err(|_| Failure)?
+    .map_err(|_| Failure)?;
     Ok(Json(credentials).into_response())
 }
 
@@ -334,6 +355,8 @@ mod tests {
         let p = Pending {
             created: Instant::now(),
             secret: "secret".into(),
+            device: None,
+            port: None,
             stage: Stage::Ready {
                 code: "code".into(),
                 login: claims,

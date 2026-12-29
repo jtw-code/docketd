@@ -13,6 +13,8 @@ pub struct BrowserSignIn {
     flow: String,
     proof: String,
     deadline: Instant,
+    loopback: bool,
+    listener: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 fn hex(value: &Value, field: &str) -> Result<String> {
@@ -65,6 +67,8 @@ impl BrowserSignIn {
             flow,
             proof,
             deadline,
+            loopback: value["loopback"].as_bool() == Some(true),
+            listener: None,
         })
     }
 
@@ -77,6 +81,58 @@ impl BrowserSignIn {
             "{}/api/v1/oidc/authorize?flow={}",
             self.transport.endpoint, self.flow
         )
+    }
+
+    /// Optional loopback completion. Older workspaces and machines without
+    /// loopback access keep the manual one-time code. Dropping the attempt
+    /// also drops the sender and stops the listener.
+    pub async fn browser_url(
+        &mut self,
+        receive: impl Fn(String) + Send + Sync + 'static,
+    ) -> String {
+        use axum::{
+            extract::Path,
+            http::{header, HeaderMap},
+            routing::get,
+            Router,
+        };
+        let url = self.authorize_url();
+        if !self.loopback || self.listener.is_some() {
+            return url;
+        }
+        let Ok(listener) = tokio::net::TcpListener::bind("127.0.0.1:0").await else {
+            return url;
+        };
+        let Ok(address) = listener.local_addr() else {
+            return url;
+        };
+        let host = address.to_string();
+        let path = format!("/docketd/{}/{{code}}", self.flow);
+        let receive = std::sync::Arc::new(receive);
+        let routes = Router::new().route(&path, get(move |headers: HeaderMap, method: axum::http::Method, Path(code): Path<String>| {
+            let valid = method == axum::http::Method::GET &&
+                headers.get(header::HOST).is_some_and(|v| v == host.as_str())
+                && !headers.contains_key(header::ORIGIN)
+                && code.len()==32 && code.bytes().all(|c|c.is_ascii_hexdigit());
+            let receive=receive.clone();
+            async move {
+                if valid { receive(code); }
+                (if valid {StatusCode::OK} else {StatusCode::BAD_REQUEST},
+                [(header::CACHE_CONTROL, "no-store"),(header::REFERRER_POLICY,"no-referrer")],
+                if valid {"Return to docketd to confirm your workspace. You can close this tab."} else {"Invalid return. Use the code from the original sign-in page."})
+            }
+        }));
+        let (stop, done) = tokio::sync::oneshot::channel();
+        self.listener = Some(stop);
+        let deadline = self.deadline;
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, routes)
+                .with_graceful_shutdown(async move {
+                    let _ = tokio::time::timeout_at(deadline, done).await;
+                })
+                .await;
+        });
+        format!("{url}&port={}", address.port())
     }
 
     pub async fn cancel(self) -> Result<()> {
@@ -194,7 +250,42 @@ mod tests {
             Err(Error::InvalidEndpoint)
         ));
         let begin = || BrowserSignIn::begin(Transport::new(&url, None).unwrap());
-        let login = begin().await.unwrap();
+        let mut login = begin().await.unwrap();
+        // A legacy server receives exactly the original URL.
+        assert_eq!(login.browser_url(|_| panic!()).await, login.authorize_url());
+        login.loopback = true;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let target = login
+            .browser_url(move |code| {
+                let _ = tx.send(code);
+            })
+            .await;
+        let port = target
+            .split_once("&port=")
+            .unwrap()
+            .1
+            .parse::<u16>()
+            .unwrap();
+        let path = format!(
+            "http://127.0.0.1:{port}/docketd/{}/{}",
+            "a".repeat(64),
+            "c".repeat(32)
+        );
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        for req in [
+            http.get(path.replace(&"a".repeat(64), "wrong")),
+            http.get(&path).header("Host", "other.invalid"),
+            http.get(&path).header("Origin", "https://other.invalid"),
+            http.get(path.replace(&"c".repeat(32), "bad")),
+            http.head(&path),
+        ] {
+            assert!(req.send().await.unwrap().status().is_client_error());
+            assert!(rx.try_recv().is_err());
+        }
+        let page = http.get(&path).send().await.unwrap();
+        assert!(page.status().is_success());
+        assert_eq!(page.headers()["cache-control"], "no-store");
+        assert_eq!(rx.try_recv().unwrap(), "c".repeat(32));
         assert!(
             login.authorize_url() == format!("{url}/api/v1/oidc/authorize?flow={}", "a".repeat(64))
         );

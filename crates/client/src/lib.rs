@@ -52,6 +52,7 @@ impl fmt::Display for Error {
             Self::Disconnected => "Workspace event stream disconnected",
             Self::Http(400) => "The server rejected the operation. Check the supplied fields.",
             Self::Http(401) => "The workspace credential is missing, invalid or expired",
+            Self::Http(503) => "Workspace or membership checks are temporarily unavailable. Retry when the server reconnects.",
             Self::Http(403) => "Access denied. Check workspace permissions and allowed hosts.",
             Self::Http(300..=399) => "Workspace redirects are disabled. Use the destination server origin.",
             Self::Http(status) => return write!(f,"Workspace request failed (HTTP {status})"),

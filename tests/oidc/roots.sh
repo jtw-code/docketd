@@ -16,4 +16,5 @@ issue() {
 }
 issue server /conf 10
 issue identity /identity 11
+if test -d /ingress; then issue proxy /ingress 12; fi
 chown 1000:0 /identity/*.pem

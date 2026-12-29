@@ -8,7 +8,7 @@ This private Mac release uses an ad hoc signature and manual DMG updates. It has
 - Use dark mode, Markdown preview, target versions, reciprocal ticket links, and dedicated links for GitHub commits, branches and pull requests.
 - Search partial words or write DQL queries, save views and build dashboards. A stale edit shows an error and leaves the editor open so you can copy your changes before retrying.
 - Local MCP stays on `http://127.0.0.1:47831/mcp` with no credentials. For remote work, configure an authenticated server and give each person and each owned agent separate credentials. A desktop can keep both local and remote workspaces. [Review the tool contract and client settings](mcp.md).
-- Before installing, export each local database and [back up each server](backup.md). Keep a stopped copy of the old data directory and the old installer. SQLite upgrades to schema 16, and new exports use JSON version 11. The previous binary may be unable to read either. Review [compatibility](compatibility.md) and [recovery](recovery.md). Local credentials need separate handling.
+- Before installing, export each local database and [back up each server](backup.md). Keep a stopped copy of the old data directory and the old installer. SQLite upgrades to schema 19, and new exports use JSON version 11. The previous binary may be unable to read either. Review [compatibility](compatibility.md) and [recovery](recovery.md). Local credentials need separate handling.
 
 ## Before making the repository public
 

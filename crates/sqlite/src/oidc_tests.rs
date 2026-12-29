@@ -103,7 +103,18 @@ fn oidc_demotion_and_denial_revoke_access_even_after_later_logins() -> Result<()
     let child = db.manage(secret(&worker), Manage::StartSession)?;
     let before = db.authenticate(secret(&worker))?;
     assert_eq!(before.expires_at, Some(t + 600));
-    assert_eq!(child["expires_at"], t + 600);
+    let issued = child["issued_at"].as_i64().unwrap();
+    let child_expiry = child["expires_at"].as_i64().unwrap();
+    assert!((issued + 299..=issued + 300).contains(&child_expiry));
+    assert!(child_expiry < t + 600);
+    // Increasing the child lifetime still cannot outlive the owner's lease.
+    let mut policy = delegation::policy(&*db.connection()?)?;
+    policy.access_seconds = 900;
+    db.manage(BOOTSTRAP, Manage::SetAccessPolicy { policy })?;
+    assert_eq!(
+        db.manage(secret(&worker), Manage::StartSession)?["expires_at"],
+        t + 600
+    );
     assert!(!before.admin() && before.can_write());
     set(&db, user, Role::Admin, projects(&["APP"]))?;
     assert!(db.revalidate(&before).is_err());
@@ -319,5 +330,72 @@ fn oidc_no_expiring_recovery_admin_or_stale_initial_provisioning() -> Result<()>
     assert!(db.configure_oidc(Some(ISSUER), true).is_err());
     assert!(db.authenticate(BOOTSTRAP)?.admin());
     assert!(db.authenticate(secret(&admin_session))?.admin());
+    Ok(())
+}
+
+#[test]
+fn managed_membership_and_renewable_devices_preserve_cutoffs() -> Result<()> {
+    use docketd_storage::auth::SyncAction;
+    let (db, _) = setup()?;
+    let configure = |profile: &str| {
+        db.oidc_sync(SyncAction::Configure {
+            issuer: ISSUER.into(),
+            enforced: true,
+            profile: profile.into(),
+            freshness: 300,
+        })
+    };
+    configure("unchanged")?;
+    let t = clock(&db);
+    let claims = claim(t, Some(Role::Member));
+    let subject = claims.subject.clone();
+    let device = db.oidc_login(claims, None)?;
+    let session = secret(&device);
+    let original = db.authenticate(session)?;
+    assert_eq!(original.projects, Some(Vec::new()));
+    db.oidc_sync(SyncAction::Attach {
+        credential: id(&device),
+        sealed: vec![7; 50],
+    })?;
+    configure("unchanged")?;
+    assert!(db.authenticate(session)?.approval.unwrap().renewable);
+    assert_eq!(db.oidc_jobs(false)?.len(), 1);
+    let sync = |role| {
+        db.oidc_sync(SyncAction::Reconcile {
+            subject: subject.clone(),
+            checked: clock(&db) + 100,
+            role,
+        })
+    };
+    sync(Some(Role::Member))?;
+    db.revalidate(&original)?;
+    db.connection()?
+        .execute("UPDATE oidc_bindings SET directory_until=unixepoch()-1", [])?;
+    configure("unchanged")?;
+    assert!(db.authenticate(session).is_err());
+    sync(Some(Role::Member))?;
+    assert!(db.authenticate(session).is_ok());
+    db.manage(session, Manage::SignOutEverywhere)?;
+    assert!(db.authenticate(session).is_err());
+    assert!(db
+        .oidc_sync(SyncAction::Renew {
+            credential: id(&device),
+            sealed: vec![8; 50],
+            claims: claim(t + 110, Some(Role::Member))
+        })
+        .is_err());
+    let second = db.oidc_login(claim(t + 110, Some(Role::Member)), None)?;
+    db.oidc_sync(SyncAction::Attach {
+        credential: id(&second),
+        sealed: vec![7; 50],
+    })?;
+    configure("new policy")?;
+    assert!(db.authenticate(secret(&second)).is_err());
+    assert_eq!(
+        db.connection()?
+            .query_row("SELECT count(*) FROM oidc_devices", [], |r| r
+                .get::<_, i64>(0))?,
+        0
+    );
     Ok(())
 }

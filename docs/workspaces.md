@@ -4,6 +4,8 @@ The app starts in **Local**. It opens the embedded database and the local MCP li
 
 For enterprise sign-in, follow [the browser flow](oidc.md#sign-in-renew-and-leave) with the workspace's HTTPS origin.
 
+To connect a remote coding agent, switch to that workspace and use [Settings → My agents](credentials.md). Sign-out on one device leaves independent agent approvals in place.
+
 ## Add a server with a personal credential
 
 1. Ask a workspace administrator for a personal credential. See [Manage access](administration.md) for issuance and [enrollment](api.md#enrollment) for a new server.

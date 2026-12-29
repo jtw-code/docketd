@@ -389,3 +389,113 @@ test("hidden windows clear a visible secret and failed list requests omit respon
   document.dispatchEvent(new window.Event("visibilitychange"));
   assert.ok(!$("dialog") && secret.textContent === "");
 });
+
+test("My agents defaults to selected project, read only and conceals the one-time credential", async (t) => {
+  const { openAgents } = await import("../../dist/agents.js");
+  const { calls } = await fixture(t, (input) => {
+    if (input.action === "my_agents")
+      return {
+        enabled: true,
+        owner: { name: "Alex" },
+        access: { write: true, projects: ["RED"] },
+        policy: { agent_days: 90 },
+        agents: [{ name: "Codex", instance: "Mac", id: "bot", active: true }],
+        credentials: [],
+      };
+    if (input.action === "issue_agent")
+      return { id: "new", secret: "only-once" };
+  });
+  $("dialog").close();
+  openAgents(
+    "remote",
+    "Team",
+    "https://example.invalid",
+    async () => {},
+    "RED",
+  );
+  await tick();
+  press("Connect");
+  await tick();
+  press("Approve connection");
+  await tick();
+  const approval = calls.find((x) => x.action === "issue_agent");
+  assert.deepEqual(approval.projects, ["RED"]);
+  assert.equal(approval.write, false);
+  assert.equal(approval.principal_id, "bot");
+  assert.equal($(".access-secret").textContent, "only-once");
+  Object.defineProperty(document, "hidden", { value: true });
+  document.dispatchEvent(new window.Event("visibilitychange"));
+  assert.ok(!document.body.textContent.includes("only-once"));
+});
+
+test("Verify route requires the current grant, owner and agent and warns about jobs past expiry", async (t) => {
+  const { openAgents } = await import("../../dist/agents.js");
+  let mismatched = true;
+  const { calls } = await fixture(t, (input) => {
+    if (input.action === "my_agents")
+      return {
+        enabled: true,
+        owner: { id: "me", name: "Alex" },
+        access: { write: true, projects: ["RED"] },
+        policy: { agent_days: 90 },
+        agents: [{ id: "bot", name: "Codex", instance: "Mac", active: true }],
+        credentials: [
+          {
+            id: "grant",
+            principal_id: "bot",
+            name: "Test",
+            projects: ["RED"],
+            write: true,
+            managed: true,
+            client: "personal",
+            expires_at: now + 600,
+          },
+        ],
+      };
+    if (input.action === "verify_connection")
+      return {
+        actor: {
+          origin: "agent",
+          id: "bot",
+          owner_id: mismatched ? "different" : "me",
+        },
+        approval: { id: "grant", renewable: true, expires_at: now + 600 },
+        projects: ["RED"],
+        write: true,
+      };
+  });
+  $("dialog").close();
+  openAgents(
+    "remote",
+    "Team",
+    "https://example.invalid",
+    async () => {},
+    "RED",
+  );
+  await tick();
+  press("Verify route");
+  await tick();
+  $("form input").value = "a".repeat(32);
+  press("Check route");
+  await tick();
+  assert.match($("[role=alert]").textContent, /Unexpected identity/);
+  assert.deepEqual(calls.at(-1), {
+    action: "verify_connection",
+    id: "grant",
+    credential_id: "a".repeat(32),
+  });
+  mismatched = false;
+  $('input[type="datetime-local"]').value = "2099-10-01T00:00";
+  press("Check route");
+  await tick();
+  assert.match($("h2").textContent, /before the job/);
+  press("Done");
+  await tick();
+  press("Verify route");
+  await tick();
+  $("form input").value = "a".repeat(32);
+  press("Check route");
+  await tick();
+  assert.match($("h2").textContent, /Route verified/);
+  assert.match($("dialog").textContent, /Alex \/ Codex \/ Mac/);
+});

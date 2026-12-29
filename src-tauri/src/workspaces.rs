@@ -373,6 +373,7 @@ struct Attempt {
 
 #[tauri::command]
 pub async fn workspace_sign_in_start(
+    app: AppHandle,
     state: State<'_, Registry>,
     workspace: Option<String>,
     name: String,
@@ -415,10 +416,18 @@ pub async fn workspace_sign_in_start(
     let handle = getrandom::u64()
         .map_err(|_| "Cannot create a sign-in handle")?
         .to_string();
-    let login = BrowserSignIn::start(&config.endpoint).await.map_err(|_| {
+    let mut login = BrowserSignIn::start(&config.endpoint).await.map_err(|_| {
         "Cannot start browser sign-in. Check the HTTPS server and its sign-in settings."
     })?;
-    let url = login.authorize_url();
+    let target = handle.clone();
+    let url = login
+        .browser_url(move |code| {
+            let _ = app.emit(
+                "workspace-login-return",
+                json!({"handle":target,"code":code}),
+            );
+        })
+        .await;
     if !matches!(
         tokio::task::spawn_blocking(move || open::that_detached(url)).await,
         Ok(Ok(()))

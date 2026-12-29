@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { writeFileSync, chownSync } from "node:fs";
+import { readFileSync, writeFileSync, chownSync } from "node:fs";
 const generate = () => randomBytes(24).toString("hex");
 const save = (file, data) => {
   writeFileSync(file, data, { mode: 0o600 });
@@ -37,6 +37,32 @@ observers = "viewer"
 `,
   );
 }
+const reader = generate();
+save(
+  "/conf/clients.toml",
+  `issuer = "https://server:47831"
+[[clients]]
+client_id = "job"
+redirect_uri = "http://127.0.0.1:54801/oauth/callback"
+`,
+);
+save("/conf/reader", reader);
+save("/credentials/reader", reader);
+save("/conf/refresh-key", randomBytes(32));
+save(
+  "/conf/managed.toml",
+  readFileSync("/conf/oidc.toml", "utf8").replace(
+    "session_seconds = 60",
+    `session_seconds = 12
+refresh_key_file = "/conf/refresh-key"
+[directory]
+users_url = "https://identity:8443/admin/realms/fixture/users"
+client_id = "reader"
+client_secret_file = "/conf/reader"
+interval_seconds = 2
+freshness_seconds = 7`,
+  ),
+);
 const realm = {
   realm: "fixture",
   enabled: true,
@@ -88,4 +114,20 @@ const realm = {
     },
   ],
 };
+realm.clients.push({
+  clientId: "reader",
+  defaultClientScopes: ["basic", "roles", "kc-admin-api"],
+  secret: reader,
+  enabled: true,
+  protocol: "openid-connect",
+  serviceAccountsEnabled: true,
+  publicClient: false,
+  standardFlowEnabled: false,
+});
+realm.users.push({
+  username: "service-account-reader",
+  enabled: true,
+  serviceAccountClientId: "reader",
+  clientRoles: { "realm-management": ["view-users"] },
+});
 save("/identity/fixture-realm.json", JSON.stringify(realm));

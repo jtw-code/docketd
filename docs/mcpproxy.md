@@ -2,6 +2,8 @@
 
 Docketd attributes each operation to the principal on the **upstream Docketd credential**. A client name such as Codex is just metadata. Give each owner and agent combination its own identity, Docketd credential and proxy registration. Restrict each proxy client token to the intended registration. Two clients using one upstream credential share the same actor, permissions and retry history even when each uses a different proxy token.
 
+For renewable connections, see [MCPProxy OAuth setup](credentials.md#configure-mcpproxy) and run `bash tests/delegation/run.sh`. The static bearer contract below covers older registrations and manual rotation.
+
 ## Run the contract
 
 With Docker Compose, Node and dependencies from `npm ci` available, run `tests/mcpproxy/run.sh` from this checkout. The runner pulls the public [MCPProxy Server image](https://docs.mcpproxy.app/getting-started/installation/) anonymously on first use. The [v0.79.1 release](https://github.com/smart-mcp-proxy/mcpproxy-go/releases/tag/v0.79.1) is pinned by manifest digest in [compose.yaml](../tests/mcpproxy/compose.yaml).

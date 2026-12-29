@@ -15,7 +15,18 @@ pub enum Role {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct ApprovalInfo {
+    pub id: String,
+    pub expires_at: i64,
+    pub renewable: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct Access {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval: Option<ApprovalInfo>,
+    #[serde(skip)]
+    pub mcp_only: bool,
     #[serde(skip)]
     pub request_id: Option<u128>,
     pub actor: Actor,
@@ -29,6 +40,8 @@ pub struct Access {
 impl Access {
     pub fn local(actor: Actor) -> Self {
         Self {
+            approval: None,
+            mcp_only: false,
             request_id: None,
             actor,
             role: Role::Admin,
@@ -59,6 +72,43 @@ impl Access {
 #[serde(deny_unknown_fields, tag = "action", rename_all = "snake_case")]
 pub enum Manage {
     Whoami,
+    MyAgents,
+    VerifyConnection {
+        id: String,
+        credential_id: String,
+    },
+    InspectConnection {
+        request: String,
+    },
+    ApproveConnection {
+        request: String,
+        principal_id: String,
+        name: String,
+        projects: Vec<String>,
+        write: bool,
+        expires_at: i64,
+    },
+    RegisterAgent {
+        name: String,
+        instance: String,
+    },
+    IssueAgent {
+        principal_id: String,
+        name: String,
+        projects: Vec<String>,
+        write: bool,
+        expires_at: i64,
+    },
+    RotateAgent {
+        id: String,
+    },
+    RevokeAgent {
+        id: String,
+    },
+    SignOutEverywhere,
+    SetAccessPolicy {
+        policy: AccessPolicy,
+    },
     SearchAudit {
         #[serde(default)]
         filter: crate::audit::AuditFilter,
@@ -96,6 +146,18 @@ pub enum Manage {
     SignOut,
 }
 
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccessPolicy {
+    pub self_service: bool,
+    pub human_days: i64,
+    pub agent_days: i64,
+    pub max_human_days: i64,
+    pub max_agent_days: i64,
+    pub access_seconds: i64,
+    pub idle_days: i64,
+}
+
 /// Verified claims from the server's OIDC callback only. Never deserialize
 /// this as client input. A missing mapped role is an authenticated denial.
 pub struct OidcLogin {
@@ -108,7 +170,79 @@ pub struct OidcLogin {
     pub issued_at: i64,
 }
 
+/// These operations only enter via the server's OAuth protocol handlers.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Registration {
+    pub client_id: String,
+    pub redirect_uri: String,
+    pub owner_id: Option<String>,
+    pub agent_id: Option<String>,
+}
+pub enum OAuth {
+    Configure {
+        issuer: String,
+        clients: Vec<Registration>,
+    },
+    Begin {
+        client: Registration,
+        state: String,
+        challenge: String,
+    },
+    Poll {
+        request: String,
+        cookie: String,
+    },
+    Exchange {
+        client: String,
+        redirect: String,
+        challenge: String,
+        code: String,
+    },
+    Refresh {
+        client: String,
+        token: String,
+    },
+    Revoke {
+        client: String,
+        token: String,
+    },
+}
+
+pub enum SyncAction {
+    Configure {
+        issuer: String,
+        enforced: bool,
+        profile: String,
+        freshness: i64,
+    },
+    Attach {
+        credential: String,
+        sealed: Vec<u8>,
+    },
+    Renew {
+        credential: String,
+        sealed: Vec<u8>,
+        claims: OidcLogin,
+    },
+    Reconcile {
+        subject: String,
+        checked: i64,
+        role: Option<Role>,
+    },
+    End {
+        credential: String,
+    },
+}
+pub struct SyncJob {
+    pub subject: String,
+    pub device: Option<(String, Vec<u8>)>,
+}
+
 pub trait AuthStore: Send + Sync {
+    fn oauth(&self, op: OAuth) -> Result<Value>;
+    fn oidc_sync(&self, op: SyncAction) -> Result<()>;
+    fn oidc_jobs(&self, devices: bool) -> Result<Vec<SyncJob>>;
     fn configure_oidc(&self, issuer: Option<&str>, enforced: bool) -> Result<()>;
     fn oidc_login(&self, login: OidcLogin, request_id: Option<u128>) -> Result<Value>;
     fn revalidate(&self, access: &Access) -> Result<()>;
@@ -123,6 +257,17 @@ pub trait AuthStore: Send + Sync {
         self.manage_request(secret, op, None)
     }
 }
+
+/// A valid credential is suspended until its owner can be checked again.
+/// Clients should retry later without discarding the refresh credential.
+#[derive(Debug)]
+pub struct MembershipUnavailable;
+impl std::fmt::Display for MembershipUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Waiting for a directory check")
+    }
+}
+impl std::error::Error for MembershipUnavailable {}
 
 #[derive(Debug)]
 pub struct Forbidden;

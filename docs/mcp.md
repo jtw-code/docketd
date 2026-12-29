@@ -13,6 +13,8 @@ Use [TLS](tls.md) beyond loopback. Keep each secret out of URLs, tickets, logs a
 
 ## Configure Codex
 
+For automatic renewal, use [registered OAuth for Codex and MCPProxy](credentials.md). The examples below cover Local, pairing and static bearer credentials.
+
 Add the connections you need to `~/.codex/config.toml`. Give each one a distinct name. Supply each referenced environment variable to the Codex process through your secret manager or launcher. Its value is the raw secret without the `Bearer` prefix. Restart Codex after changing the environment. See the [official Codex MCP configuration](https://developers.openai.com/codex/mcp/) for the Streamable HTTP options.
 
 ### Local tickets
@@ -168,16 +170,17 @@ A custom client may use short-lived Docketd sessions. Send JSON to `POST /api/v1
 
 | JSON body | Bearer credential | Result |
 | --- | --- | --- |
-| `{"action":"start_session"}` | Parent token | New session secret, limited to one hour and the parent's expiry |
+| `{"action":"start_session"}` | Parent token | New session secret, limited by the workspace access duration and the parent's expiry |
 | `{"action":"renew_session"}` | Current session, before expiry | Replacement session and secret. The previous session stops working. |
 | `{"action":"sign_out"}` | Current session | Revokes that session. The parent token remains valid. |
 
 Use the returned `secret` for subsequent requests and schedule renewal before `expires_at`. Serialize renewals to avoid competing replacements. If the session expires or the replacement response is lost, start a fresh session with the still-valid parent. The static Codex configurations above use tokens directly and do not perform this exchange.
 
-For agents owned by [SSO users](administration.md#manage-browser-sign-in), the owner's current sign-in also limits access. After a server restart or sign-in expiry, have the owner sign in again before retrying. A browser session itself cannot be renewed with `renew_session`.
+A delegated `whoami` response includes `approval.id`, `approval.expires_at` and `approval.renewable`. The top-level expiry is the current access cutoff. Use the [route check](credentials.md#connect-an-agent) after setup and rotation. [SSO owners](oidc.md#unattended-work) need fresh directory checks or a current login lease. Browser and OAuth refresh are independent of `renew_session`.
 
 | Symptom | Response |
 | --- | --- |
+| HTTP 503 | The server or its directory check may be unavailable. Wait for recovery and check the ticket before repeating a write. |
 | HTTP 401 during connection or a call | Check the endpoint, secret type, expiry and revocation. For a pairing, also check desktop connectivity to the upstream and unlock the OS credential store. |
 | Tool error with `Access denied` | Check `whoami`, grants, both project scopes for links, and the selected proxy registration. The desktop bridge may add a permissions hint. Direct JSON operations return HTTP 403. |
 | Tool error with `current_revision` | Reread the ticket and reconcile changes before submitting a new revision. Direct JSON operations return HTTP 409. |

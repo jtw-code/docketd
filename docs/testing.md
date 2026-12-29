@@ -50,7 +50,21 @@ Inside that VM, set `TEST_CODEX=1` to exercise registration and search with an e
 
 Run `tests/security/run.sh` to check the current **committed HEAD**. It extracts a temporary Git archive, compares the npm lockfile with the checkout, copies the installed JavaScript dependencies and reuses a private Docker Cargo build volume for one run. Uncommitted edits are excluded. Every suite has independent test data and network boundaries. The runner prints the commit and each passing suite and stops on the first failure. It requires Git, tar, Docker Compose and the dependencies from `npm ci`. The test-only Keycloak, MCPProxy and client fixtures may need to download their pinned public images or packages.
 
-The 15 suites passed together at `9f2b43f` and `eb09c9b`. Earlier testing found that browser sign-in middleware also handled requests for unrelated routes, including probes. The route fix and monitoring regression check are in `dab8f11`. The OIDC fixture refreshes its short-lived administrator session before testing revocation. Always repeat the matrix on the release commit.
+On 2026-12-29 all 16 suites passed on `4a90b79`. The extended managed HTTPS proxy check in `c64fcf5` and combined Keycloak and OAuth outage check in `2bafe59` passed separately on the same product code. The [compatibility suite](compatibility.md) also passed. This run used shortened expiry windows. The eight-hour exercise and native browser and credential-store checks remain separate.
+
+The original 15 suites passed together at `9f2b43f` and `eb09c9b`. Earlier testing found that browser sign-in middleware also handled requests for unrelated routes, including probes. The route fix and monitoring regression check are in `dab8f11`. The OIDC fixture refreshes its short-lived administrator session before testing revocation. Always repeat the matrix on the release commit.
+
+## Credential lifecycle
+
+The security matrix also runs `bash tests/delegation/run.sh`. It uses a fresh TLS server, two members with agents named Codex, MCPProxy 0.79.1 and Codex 0.180.0. The isolated Codex app server uses a disposable profile and no model turn. Check the two different agent IDs, four authors, scoped reads and writes, replay handling, restart and automatic renewal. The default run waits 81 seconds for 75-second access tokens. For a longer unattended exercise, run the following on an isolated runner.
+
+```sh
+DOCKETD_SOAK_CYCLES=360 bash tests/delegation/run.sh
+```
+
+This runs for at least eight hours. The default run tests expiry boundaries only. The real proxy fixture uses a loopback callback for one owner and an owner-bound HTTPS callback through a disposable TLS forwarder for the other. Test the deployed ingress, proxy token storage and downstream expiry before enabling a central service.
+
+`bash tests/oidc/run.sh` checks both short-lease and renewable configurations. In the second phase a Keycloak reader polls every two seconds with a seven-second freshness window and a twelve-second device lease. The test restarts the server, signs out the browser, pauses and resumes the provider, and changes or deletes real fixture accounts. It checks that a suspended OAuth refresh survives a temporary outage, keeps reduced rights after a downgrade and fails after confirmed offboarding.
 
 ## Additional isolated checks
 

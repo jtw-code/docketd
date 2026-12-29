@@ -15,9 +15,13 @@ use std::collections::BTreeSet;
 
 #[path = "oidc.rs"]
 mod oidc;
+#[path = "renewal.rs"]
+mod renewal;
 
-const SESSION_SECONDS: i64 = 3600;
-const MAX_TOKEN_SECONDS: i64 = 365 * 24 * 3600;
+#[path = "delegation.rs"]
+mod delegation;
+#[path = "oauth.rs"]
+mod oauth;
 const INVALID: &str = "Invalid or expired credential";
 const COLUMNS:&str = "SELECT id,principal_id,name,projects,writable,issued_at,expires_at,last_used_at,revoked_at,parent_id,oidc FROM auth_credentials";
 
@@ -173,6 +177,7 @@ fn set_grant(db: &Connection, mut g: Grant) -> Result<Grant> {
     db.execute("INSERT INTO auth_grants(user_id,role,projects,create_projects) VALUES(?,?,?,?)
        ON CONFLICT(user_id) DO UPDATE SET role=excluded.role,projects=excluded.projects,create_projects=excluded.create_projects",
        params![g.user_id,role,g.projects.as_ref().map(serde_json::to_string).transpose()?,g.create_projects])?;
+    delegation::narrow(db, &g)?;
     Ok(g)
 }
 
@@ -215,7 +220,40 @@ fn effective(db: &Connection, c: &Credential) -> Result<Access> {
     } else {
         Role::Member
     };
+    use docketd_storage::auth::ApprovalInfo;
+    let approval = if agent {
+        db.query_row(
+            "SELECT grant_id,expires_at,client IS NOT NULL FROM delegations
+             JOIN auth_credentials ON id=grant_id WHERE grant_id=?",
+            [c.parent_id.as_ref().unwrap_or(&c.id)],
+            |r| {
+                Ok(ApprovalInfo {
+                    id: r.get(0)?,
+                    expires_at: r.get(1)?,
+                    renewable: r.get(2)?,
+                })
+            },
+        )
+        .optional()?
+    } else if c.kind == "oidc" {
+        db.query_row(
+            "SELECT deadline FROM oidc_devices WHERE credential=?",
+            [&c.id],
+            |r| {
+                Ok(ApprovalInfo {
+                    id: c.id.clone(),
+                    expires_at: r.get(0)?,
+                    renewable: true,
+                })
+            },
+        )
+        .optional()?
+    } else {
+        None
+    };
     Ok(Access {
+        mcp_only: agent && approval.as_ref().is_some_and(|p| p.renewable),
+        approval,
         request_id: None,
         actor: Actor {
             id: principal.id,
@@ -245,7 +283,10 @@ pub(super) fn recheck(db: &Connection, access: &Access) -> Result<()> {
             && access.write == current.write
             && access.create_projects == current.create_projects
             && access.projects == current.projects
-            && access.expires_at == current.expires_at,
+            // A successful membership poll or device renewal can extend
+            // the lease while an operation or event subscription is live.
+            && (access.expires_at == current.expires_at ||
+                matches!((access.expires_at,current.expires_at),(Some(old),Some(new)) if new > old)),
         "Permissions changed. Authenticate again."
     );
     Ok(())
@@ -296,12 +337,21 @@ fn authenticate(db: &Connection, secret: &str) -> Result<(Credential, Access)> {
         )
         .optional()?
         .context(INVALID)?;
-    let access = effective(db, &c).map_err(|_| anyhow::anyhow!(INVALID))?;
+    let access = effective(db, &c).map_err(|err| {
+        if err.is::<docketd_storage::auth::MembershipUnavailable>() {
+            err
+        } else {
+            anyhow::anyhow!(INVALID)
+        }
+    })?;
     db.execute(
         "UPDATE auth_credentials SET last_used_at=unixepoch()
         WHERE id=? AND last_used_at IS NOT unixepoch()",
         [&c.id],
     )?;
+    if access.mcp_only {
+        db.execute("UPDATE auth_credentials SET last_used_at=unixepoch() WHERE id=? AND last_used_at IS NOT unixepoch()",[&c.parent_id])?;
+    }
     Ok((c, access))
 }
 
@@ -355,7 +405,7 @@ fn revoke(db: &Connection, id: &str) -> Result<Value> {
 
 fn session(db: &Connection, parent: &Credential) -> Result<Value> {
     ensure!(parent.kind == "token", "A session requires a token");
-    let deadline = now(db)? + SESSION_SECONDS;
+    let deadline = now(db)?.saturating_add(delegation::policy(db)?.access_seconds);
     let expires_at = effective(db, parent)?.expires_at;
     issue(
         db,
@@ -373,6 +423,17 @@ fn session(db: &Connection, parent: &Credential) -> Result<Value> {
 
 fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) -> Result<Value> {
     match op {
+        Manage::InspectConnection { .. } | Manage::ApproveConnection { .. } => {
+            return oauth::consent(db, current, access, op)
+        }
+        Manage::MyAgents
+        | Manage::VerifyConnection { .. }
+        | Manage::RegisterAgent { .. }
+        | Manage::IssueAgent { .. }
+        | Manage::RotateAgent { .. }
+        | Manage::RevokeAgent { .. }
+        | Manage::SetAccessPolicy { .. }
+        | Manage::SignOutEverywhere => return delegation::manage_owner(db, current, access, op),
         Manage::Whoami => return Ok(json!(access)),
         Manage::StartSession => return session(db, current),
         Manage::RenewSession => {
@@ -395,11 +456,30 @@ fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) ->
         }
         Manage::SetAuditRetention { days } => return super::audit::retention(db, days),
         Manage::ListCredentials => {
-            return Ok(json!(super::all(
+            // List one logical grant per OAuth connection. Expired access
+            // tokens are short-lived children of that grant.
+            let credentials = super::all(
                 db,
-                &format!("{COLUMNS} ORDER BY issued_at,id"),
-                metadata
-            )?))
+                &format!(
+                    "{COLUMNS} WHERE parent_id IS NULL OR parent_id NOT IN
+                    (SELECT grant_id FROM delegations WHERE client IS NOT NULL)
+                    ORDER BY issued_at,id"
+                ),
+                metadata,
+            )?;
+            let delegated: BTreeSet<String> =
+                super::all(db, "SELECT grant_id FROM delegations", |r| r.get(0))?
+                    .into_iter()
+                    .collect();
+            let mut items = Vec::new();
+            for c in credentials {
+                let mut row = json!(c);
+                if delegated.contains(&c.id) {
+                    row["managed"] = json!(true);
+                }
+                items.push(row);
+            }
+            return Ok(Value::Array(items));
         }
         Manage::ListGrants => return Ok(json!(grants(db)?)),
         Manage::SetGrant {
@@ -429,8 +509,8 @@ fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) ->
             oidc::issue_allowed(db, current, &principal_id)?;
             let time = now(db)?;
             ensure!(
-                expires_at > time && expires_at <= time + MAX_TOKEN_SECONDS,
-                "Choose an expiry in the next 365 days (Unix seconds)"
+                expires_at > time && expires_at <= delegation::deadline(db, &principal_id, time)?,
+                "Choose an expiry within workspace policy"
             );
             issue(
                 db,
@@ -450,6 +530,10 @@ fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) ->
             ensure!(original.kind == "token", "Rotate a token, not a session");
             oidc::issue_allowed(db, current, &original.principal_id)?;
             effective(db, &original)?;
+            ensure!(
+                !delegation::managed(db, &id)?,
+                "Use My agents to replace an owner-managed grant"
+            );
             // A new public ID also invalidates in-flight requests for the old ID.
             revoke(db, &id)?;
             issue(
@@ -500,8 +584,17 @@ impl SqliteStore {
 }
 
 impl AuthStore for SqliteStore {
+    fn oauth(&self, op: docketd_storage::auth::OAuth) -> Result<Value> {
+        self.auth_transaction(|db| oauth::run(db, op))
+    }
+    fn oidc_sync(&self, op: docketd_storage::auth::SyncAction) -> Result<()> {
+        self.auth_transaction(|db| renewal::sync(db, op))
+    }
+    fn oidc_jobs(&self, devices: bool) -> Result<Vec<docketd_storage::auth::SyncJob>> {
+        self.auth_transaction(|db| renewal::jobs(db, devices))
+    }
     fn configure_oidc(&self, issuer: Option<&str>, enforced: bool) -> Result<()> {
-        self.auth_transaction(|db| oidc::configure(db, issuer, enforced))
+        self.auth_transaction(|db| oidc::configure(db, issuer, enforced, None, 0))
     }
     fn oidc_login(&self, login: OidcLogin, request_id: Option<u128>) -> Result<Value> {
         self.auth_transaction(|db| oidc::login(db, login, request_id))?
@@ -620,6 +713,7 @@ mod tests {
     use std::path::Path;
 
     include!("oidc_tests.rs");
+    include!("delegation_tests.rs");
 
     const BOOTSTRAP: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -832,9 +926,7 @@ mod tests {
         let key = secret(&token);
         let before = store.authenticate(key)?;
         let first = store.manage(key, Manage::StartSession)?;
-        assert!(
-            first["expires_at"].as_i64().unwrap() <= now(&*store.connection()?)? + SESSION_SECONDS
-        );
+        assert!(first["expires_at"].as_i64().unwrap() <= now(&*store.connection()?)? + 300);
         assert!(store.manage(secret(&first), Manage::StartSession).is_err());
         let renewed = store.manage(secret(&first), Manage::RenewSession)?;
         assert!(store.authenticate(secret(&first)).is_err());

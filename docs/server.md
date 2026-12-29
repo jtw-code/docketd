@@ -64,6 +64,7 @@ Precedence from highest to lowest is **CLI flags, environment variables, TOML, d
 | `allowed_hosts` | `DOCKETD_ALLOWED_HOSTS` | `--allowed-host` | Additional exact HTTP authorities such as `server:47831`. Use a TOML string array, a comma-separated environment value, or repeat the flag. Defaults to no additions. |
 | `allow_unauthenticated` | `DOCKETD_ALLOW_UNAUTHENTICATED` | `--allow-unauthenticated`, `--no-allow-unauthenticated` | Explicit anonymous access to an unenrolled workspace. Default `false`. Environment accepts `true` or `false`. |
 | `database_password_file` | `DOCKETD_DATABASE_PASSWORD_FILE` | `--database-password-file` | Reserved database credential path. SQLite does not accept this setting. |
+| `oauth_config` | `DOCKETD_OAUTH_CONFIG` | `--oauth-config` | Optional [MCP OAuth client file](credentials.md#register-mcp-oauth-clients). Requires authenticated HTTPS or a trusted TLS proxy. |
 | `oidc_config` | `DOCKETD_OIDC_CONFIG` | `--oidc-config` | Optional [OpenID Connect policy](oidc.md) file path. Requires authenticated HTTPS or a trusted proxy. |
 | `auth` | `DOCKETD_AUTH` | `--auth` | Use `required` for an enrolled server. Authentication is the default on loopback. Outside loopback, explicitly select `required` and configure TLS or a trusted proxy for authenticated access. |
 | `trusted_proxy` | `DOCKETD_TRUSTED_PROXY` | `--trusted-proxy` | Exact IP of the only allowed peer when using a reverse proxy. |
