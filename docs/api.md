@@ -49,7 +49,7 @@ An unrestricted human administrator can manage people, grants and tokens. Use `s
 {"op":"save_identity","input":{"name":"Codex","instance":"MacBook","owner_id":"HUMAN_ID","active":true}}
 ```
 
-POST the following shapes to `/api/v1/auth`, replacing the IDs and setting an expiry in the next 365 days.
+POST the following shapes to `/api/v1/auth`, replacing the IDs and setting an expiry within the server's configured maximum.
 
 ```json
 {"action":"set_grant","user_id":"HUMAN_ID","role":"member","projects":["APP"],"create_projects":false}
@@ -68,10 +68,32 @@ The example's zero expiry deliberately requires replacement. Use `projects: null
 | `list_grants`, `list_credentials` | Returns metadata including token names, public IDs, last use, scope, expiry and revocation. |
 | `issue`, `rotate` | The returned `secret` is shown once. Rotate by public `id`. Rotation creates a new ID and invalidates the previous token and its sessions. |
 | `revoke` | Supply the public `id`. Other device credentials continue working. |
-| `start_session` | Exchange a valid token for a session limited to one hour and capped by the parent expiry. |
+| `start_session` | Exchange a valid token for a session limited by `access_seconds` (default 300) and the parent expiry. |
 | `renew_session`, `sign_out` | Use the current session as the bearer credential. Renewal replaces the session. Sign-out invalidates it. |
 
-Authenticated MCP operates in stateless mode. A proxy must preserve each client's bearer credential or use a distinct upstream registration for each principal. A single shared upstream credential cannot distinguish owners. MCP clients use dedicated agent bearer credentials. [Browser sign-in](oidc.md) is available for desktop users. MCP has no interactive OAuth flow. Servers behind proxies never derive the actor from forwarded identity headers. See the [MCP session guidance](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices) and [OWASP guidance on opaque session identifiers](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).
+Authenticated MCP operates in stateless mode. A proxy must preserve each client's bearer credential or use a distinct upstream registration for each principal. A single shared upstream credential cannot distinguish owners. MCP clients use dedicated agent bearer credentials. [Browser sign-in](oidc.md) is available for desktop users. [Registered MCP OAuth](credentials.md#register-mcp-oauth-clients) is optional. Its short-lived access tokens work only on `/mcp`. Servers behind proxies never derive the actor from forwarded identity headers. See the [MCP session guidance](https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices) and [OWASP guidance on opaque session identifiers](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).
+
+## Owner approvals
+
+Servers advertising `my_agents` accept these additional actions at `POST /api/v1/auth`. Use a human bearer. Agent identities cannot delegate. All IDs below are public IDs and timestamps are Unix seconds.
+
+| Action | Fields and result |
+| --- | --- |
+| `my_agents` | Lists the caller’s agents, visible grant metadata, effective access, policy and whether self-service and OAuth are available. |
+| `register_agent` | Supply `name` and `instance`. The server determines the owner. |
+| `issue_agent` | Supply `principal_id`, `name`, a nonempty array of `projects`, `write` and `expires_at`. Returns the one-time secret. |
+| `rotate_agent`, `revoke_agent` | Supply the approval `id`. Rotation preserves the agent and expiration and replaces the public credential ID. Use a new client authorization for OAuth. |
+| `inspect_connection` | Supply the browser's single-use `request` to inspect the registered client, recipient and callback. |
+| `approve_connection` | Supply `request` and the fields for `issue_agent`. Returns approval metadata. The browser passes the code to the client. |
+| `verify_connection` | Supply approval `id` and the public `credential_id` returned by MCP `whoami`. Returns current effective access for a matching, used, active credential. |
+| `sign_out_everywhere` | Ends device and child sessions and revokes the person's agents. Local parent tokens remain valid. |
+| `set_access_policy` | Administrators supply a complete `policy` object. Read the current object with `my_agents` before editing. |
+
+Initial [limits](credentials.md#lifetimes-and-cutoff) can be restored with this request.
+
+```json
+{"action":"set_access_policy","policy":{"self_service":false,"human_days":90,"max_human_days":365,"agent_days":90,"max_agent_days":365,"access_seconds":300,"idle_days":90}}
+```
 
 ## Verification
 

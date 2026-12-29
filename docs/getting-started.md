@@ -58,9 +58,9 @@ Use `http://server:47831/mcp` for a Streamable HTTP client on that network. Stop
 
 ## Connect a team
 
-1. On a separate server database, [enroll an administrator](api.md#enrollment) before starting the service. Set `auth = "required"`, remove anonymous access and [configure HTTPS](tls.md). Allow the client-facing host and port. A reverse proxy must route both `/api/v1/` and `/mcp`.
+1. On a separate server database, [enroll an administrator](api.md#enrollment) before starting the service. Set `auth = "required"`, remove anonymous access and [configure HTTPS](tls.md). Allow the client-facing host and port. A reverse proxy must route `/api/v1/` and `/mcp`. For MCP OAuth forward `/.well-known/` and `/oauth/` too.
 2. In **Settings → Add workspace**, supply the HTTPS origin, such as `https://tickets.example.org`, and your personal credential. Choose **Test connection**, verify your ID and permissions, then **Save workspace** and **Switch**. For [OpenID Connect](oidc.md), choose **System browser** instead.
-3. Create a project on the selected workspace. [Manage people and grants](administration.md), then issue a separate token to each named agent. If two people use Codex through [MCPProxy](mcpproxy.md), give their agents separate upstream registrations to retain separate attribution.
+3. Create a project on the selected workspace. [Manage people and grants](administration.md), then enable [My agents](credentials.md) or issue dedicated agent tokens. If two people use Codex through [MCPProxy](mcpproxy.md), give their agents separate upstream registrations to retain separate attribution.
 4. Check the workspace name before writing. Remote changes require a working connection. Save your work before changing workspaces. A desktop JSON export covers Local only.
 
 ## Guides

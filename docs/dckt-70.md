@@ -1,7 +1,7 @@
 # DCKT-70 · Two people, two Codex agents, one ticket
 
 **Research for review · 2026-12-29 · docketd v0.1.2 at `1d2196f`**
-No product changes have been made. The proposed flows require maintainer approval.
+This document records the original investigation and proposal. The maintainer approved implementation under DCKT-69 and DCKT-75–80. See the [connection and migration guide](credentials.md) for current behavior, operator steps and rollout limits.
 
 ## Recommendation
 
