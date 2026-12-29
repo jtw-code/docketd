@@ -143,7 +143,7 @@ Then close with `update_ticket` using the returned revision
 {"id":"DKT-42","expected_revision":3,"status":"Done","commit":{"repository":"team/export","hash":"d71beef","branch":"fix/retry"}}
 ```
 
-The repository and 7–64 hex digit hash go together. Branch is optional. Omit the entire commit when there is none. References are recorded as supplied without contacting Git. In the UI, **Edit → Done** exposes the same fields. Reopening preserves prior closures in history. For human approval, set In review. **Mark reviewed** records the human decision and moves the ticket to Done atomically.
+The repository and 7–64 hex digit hash go together. Branch is optional. Omit the entire commit when there is none. References are recorded as supplied without contacting Git. In the UI, **Edit → Done** exposes the same fields. For GitHub, use `owner/repo` or an HTTPS or SSH clone URL. The ticket links directly to the recorded commit and separately to the current branch. Other repositories display as text. Reopening preserves prior closures in history. For human approval, set In review. **Mark reviewed** records the human decision and moves the ticket to Done atomically.
 
 ## Storage and recovery
 

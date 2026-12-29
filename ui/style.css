@@ -524,6 +524,21 @@ nav button.active:hover {
 .commit-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.commit-fields dd {
+  overflow-wrap: anywhere;
+}
+.commit-fields .link {
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.commit-fields .link code {
+  color: inherit;
+}
 .commit-fields code {
   margin: 0;
   padding: 5px 8px;

@@ -1,3 +1,4 @@
+import { githubRepository, githubBranch } from "./github.js";
 import { showUpdates, updateActive } from "./updates.js";
 import { invoke, leaveWhenReady } from "./ipc.js";
 import { dashboardChanged } from "./dashboards.js";
@@ -1098,13 +1099,28 @@ function property(label: string, value: string | HTMLElement) {
   group.append(node("dt", label), dd);
   return group;
 }
+function reference(value: string | HTMLElement, url?: string) {
+  if (!url) return value;
+  const button = action("", () => invoke("open_link", { url }), "link");
+  button.title = url;
+  button.append(value);
+  return button;
+}
 function commitFields(c: Commit) {
   const fields = node("dl", "", "commit-fields");
   fields.setAttribute("aria-label", "Closing commit");
+  const repo = githubRepository(c.repository);
+  const commit =
+    repo && /^[a-f0-9]{7,64}$/i.test(c.hash)
+      ? repo + "/commit/" + c.hash
+      : undefined;
   fields.append(
-    property("Repository", c.repository),
-    property("Branch", c.branch || "Not specified"),
-    property("Commit hash", node("code", c.hash)),
+    property("Repository", reference(c.repository, repo)),
+    property(
+      "Branch",
+      reference(c.branch || "Not specified", githubBranch(repo, c.branch)),
+    ),
+    property("Commit hash", reference(node("code", c.hash), commit)),
   );
   return fields;
 }

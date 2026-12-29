@@ -48,6 +48,12 @@ test("workspace switching pins writes, resets UI and checks the opening revision
   const el = (id) => document.getElementById(id);
   const listeners = {};
   const calls = [];
+  const opened = [];
+  let closing_commit = {
+    repository: "git@github.com:acme/app.git",
+    branch: "fix/bug#1+é",
+    hash: "abcd123",
+  };
   const profile = {
     id: "east",
     slot: "first",
@@ -87,6 +93,7 @@ test("workspace switching pins writes, resets UI and checks the opening revision
   let failed = false;
   const invoke = async (cmd, args = {}) => {
     const { workspace, operation } = args;
+    if (cmd === "open_link") return opened.push(args.url);
     if (cmd === "set_appearance") return;
     if (cmd === "login_start") return false;
     if (cmd === "connection")
@@ -174,7 +181,7 @@ test("workspace switching pins writes, resets UI and checks the opening revision
         }
         return [ticket];
       case "get_ticket":
-        return { ticket, links: [], notes: [] };
+        return { ticket, closing_commit, links: [], notes: [] };
       case "add_note":
         if (writing) await writing;
         return { id: ticket.id, revision: ++revision };
@@ -207,6 +214,23 @@ test("workspace switching pins writes, resets UI and checks the opening revision
   };
   assert.equal(el("workspace").value, "local");
   assert.match(el("detail").textContent, /local issue/);
+  const commit = () =>
+    document.querySelector('dl[aria-label="Closing commit"]');
+  for (const button of commit().querySelectorAll("button")) button.click();
+  assert.deepEqual(opened, [
+    "https://github.com/acme/app",
+    "https://github.com/acme/app/tree/fix/bug%231%2B%C3%A9",
+    "https://github.com/acme/app/commit/abcd123",
+  ]);
+  closing_commit = {
+    repository: "https://example.com/acme/app",
+    hash: "abcd123",
+  };
+  await listeners["ticket-changed"]({ payload: { reviews: 1 } });
+  await tick();
+  assert.equal(commit().querySelector("button"), null);
+  assert.match(commit().textContent, /Not specified/);
+  assert.match(commit().textContent, /abcd123/);
   // Hold the first project's ticket search open while immediately
   // creating a second project from the ticket editor.
   let releaseSearch;
@@ -377,4 +401,43 @@ test("workspace switching pins writes, resets UI and checks the opening revision
   await tick();
   assert.equal(shared, undefined);
   assert.ok(calls.every(([id]) => !!id));
+});
+
+test("repository links only expand GitHub remotes with safe path segments", async () => {
+  const { githubRepository, githubBranch } = await import(
+    "../../dist/github.js"
+  );
+  for (const name of [
+    "acme/app",
+    "https://github.com/acme/app.git/",
+    "git@github.com:acme/app.git",
+    "ssh://git@github.com/acme/app",
+  ])
+    assert.equal(githubRepository(name), "https://github.com/acme/app");
+  for (const value of [
+    "",
+    "../app",
+    "acme/..",
+    "local",
+    "https://github.com.evil.test/acme/app",
+    "https://user:pw@github.com/acme/app",
+    "https://github.com/acme/app?key=1",
+    "https://github.com/acme/app/tree/main",
+    "/local/app",
+    "team/%2e%2e",
+  ])
+    assert.equal(githubRepository(value), undefined);
+  for (const ref of [
+    undefined,
+    "",
+    "/main",
+    "a//b",
+    "../main",
+    "foo/.git",
+    "main.lock",
+    "bad?",
+    "main#1 bad",
+    "a~b",
+  ])
+    assert.equal(githubBranch("https://github.com/acme/app", ref), undefined);
 });
