@@ -98,6 +98,7 @@ async function withSdk(secret, run) {
       equal(viaMcp, viaHttp, "MCP and HTTP differ for " + op);
       return viaHttp;
     }
+    equal(await call("whoami"), await who(secret), "effective MCP caller differs");
     await run({ call, both, client });
   } finally {
     await client.close();

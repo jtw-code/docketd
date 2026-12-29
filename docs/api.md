@@ -19,7 +19,7 @@ Authenticated use outside loopback requires [direct TLS or an explicitly trusted
 
 ## Requests
 
-Send one `Authorization: Bearer <secret>` header on **every** authenticated HTTP and MCP request. Omit the header on the local desktop. Do not send tokens in URLs. Use an independent token per device or agent instance. Each identity has a permanent ID. Providing the same secret to two Codex clients attributes both clients to the same identity.
+Send one `Authorization: Bearer <secret>` header on **every** authenticated HTTP and MCP request. Omit the header on the local desktop. Do not send tokens in URLs. Use an independent token per device or agent instance. Each identity has a permanent ID. Call the MCP tool `whoami` with no arguments to verify the actor, owner, role, credential ID and project scope seen by the upstream. It returns the same fields as HTTP `GET /api/v1/whoami`. Providing the same secret to two Codex clients attributes both clients to the same identity.
 
 | Route | Request | Response |
 | --- | --- | --- |

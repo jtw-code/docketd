@@ -69,6 +69,7 @@ export async function seed(client, projectName, afterNote) {
   const tools = (await client.listTools()).tools;
   for (const name of [
     "list_projects",
+    "whoami",
     "create_project",
     "search_tickets",
     "validate_query",
@@ -84,6 +85,7 @@ export async function seed(client, projectName, afterNote) {
       "Missing MCP tool " + name,
     );
 
+  assert.equal((await call("whoami", {})).actor.owner_id, "default");
   assert.deepEqual((await call("list_projects", {})).items, []);
   assert.ok(
     tools

@@ -31,6 +31,9 @@ struct Tools {
 impl ServerHandler for Tools {}
 impl Tools {
     async fn execute(&self, parts: Parts, op: Operation) -> CallToolResult {
+        self.invoke(parts, Some(op)).await
+    }
+    async fn invoke(&self, parts: Parts, op: Option<Operation>) -> CallToolResult {
         let start = std::time::Instant::now();
         let store = self.store.clone();
         let access = match parts.extensions.get::<Access>() {
@@ -40,7 +43,11 @@ impl Tools {
                 return CallToolResult::structured_error(json!({"error":"Authentication required"}))
             }
         };
-        let result = tokio::task::spawn_blocking(move || store.run_with(op, &access)).await;
+        let result = tokio::task::spawn_blocking(move || match op {
+            Some(operation) => store.run_with(operation, &access),
+            None => Ok(json!(access)),
+        })
+        .await;
         if let Some(observer) = parts.extensions.get::<ToolObserver>() {
             let failed = !matches!(&result, Ok(Ok(_)));
             let conflict = matches!(&result, Ok(Err(e)) if e.is::<docketd_core::Conflict>());
@@ -57,6 +64,13 @@ impl Tools {
 }
 #[tool_router]
 impl Tools {
+    #[tool(
+        description = "Check the effective caller and owner, role, project scope and expiration for this connection. No credential secrets are returned."
+    )]
+    async fn whoami(&self, Extension(parts): Extension<Parts>) -> CallToolResult {
+        self.invoke(parts, None).await
+    }
+
     #[tool(
         description = "Create a project with a display name and a permanent unique prefix of 1–12 uppercase letters. Returns name and prefix. Use list_projects first to check for an existing project."
     )]
