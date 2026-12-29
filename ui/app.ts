@@ -9,6 +9,7 @@ import {
   runInWorkspace,
   Superseded,
   activeAccess,
+  supports,
 } from "./workspaces.js";
 import {
   Drafts,
@@ -572,6 +573,7 @@ function currentViewSearch() {
 function mayShare() {
   const access = activeAccess();
   return (
+    supports("shared_views") &&
     !!access?.write &&
     access.projects === null &&
     access.actor.origin === "human"

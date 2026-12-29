@@ -27,7 +27,7 @@ type Access = {
 type Connected = {
   profile: Profile;
   access: Access;
-  capabilities: { version: string };
+  capabilities: { version: string; capabilities: string[] };
 };
 type Event = {
   kind: "resync" | "change" | "connected" | "offline";
@@ -36,6 +36,7 @@ type Event = {
   access?: Access;
 };
 type State = {
+  features?: string[];
   access?: Access;
   status: string;
   offline: boolean;
@@ -71,6 +72,11 @@ let hooks: {
 };
 export const workspace = () => active;
 export const workspaceName = () => profiles.get(active)?.name ?? "Local";
+export function supports(feature: string) {
+  return (
+    active === local || !!connections.get(active)?.features?.includes(feature)
+  );
+}
 export const activeAccess = () => connections.get(active)?.access;
 export const workspaceKey = (id = active) =>
   id === local ? local : id + "." + profiles.get(id)!.actor_id;
@@ -191,9 +197,16 @@ function render() {
   byId("retryWorkspace").textContent = needsSignIn()
     ? "Sign in again"
     : "Reconnect";
-  byId("pairAgent").hidden = active === local;
+  byId("openBoards").toggleAttribute("disabled", !supports("dashboards"));
+  byId("openBoards").title = supports("dashboards")
+    ? ""
+    : "This server does not provide dashboards. Update the server to use them.";
+  byId("pairAgent").hidden = active === local || !supports("auth");
   byId("access").hidden =
-    active === local || state?.access?.role !== "admin" || !!state.offline;
+    active === local ||
+    !supports("auth") ||
+    state?.access?.role !== "admin" ||
+    !!state.offline;
   if (byId("people"))
     byId("people").hidden =
       active !== local && (state?.access?.role !== "admin" || !!state.offline);
@@ -248,6 +261,7 @@ function connected(result: Connected) {
   const { profile: p, access } = result;
   profiles.set(p.id, p);
   connections.set(p.id, {
+    features: result.capabilities.capabilities,
     status: "Connected · " + accessLabel(access),
     access,
     offline: false,
@@ -513,6 +527,7 @@ export async function mountWorkspaces(callbacks: typeof hooks) {
       }
       if (e.kind === "connected" && e.access) {
         connections.set(id, {
+          ...current,
           status: "Connected · " + accessLabel(e.access),
           offline: false,
           access: e.access,

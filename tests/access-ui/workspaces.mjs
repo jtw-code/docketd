@@ -62,7 +62,21 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
     create_projects: true,
     projects: null,
   };
-  const server = { profile, access, capabilities: { version: "1.0.0" } };
+  const server = {
+    profile,
+    access,
+    capabilities: {
+      version: "1.0.0",
+      capabilities: [
+        "operations",
+        "events",
+        "auth",
+        "whoami",
+        "shared_views",
+        "dashboards",
+      ],
+    },
+  };
   const time = "2026-01-01T00:00:00Z";
   let shared;
   let revision = 1;
@@ -191,6 +205,7 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   assert.match(el("detail").textContent, /east principal/);
   assert.equal(el("inbox").textContent, "In review · 9");
   assert.equal(el("access").hidden, false);
+  assert.equal(el("openBoards").disabled, false);
   el("views").click();
   await tick();
   el("viewList").querySelector("button").click();
@@ -297,5 +312,20 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   assert.equal(box.querySelector(".workspace-entry"), null);
   assert.ok(!box.textContent.includes("ca".repeat(32)));
   box.querySelector(".dismiss").click();
+  el("preferences").close();
+  await event({ kind: "offline", message: "Offline" });
+  server.capabilities.capabilities = ["operations", "events", "whoami", "auth"];
+  await el("retryWorkspace").onclick();
+  await event({ kind: "connected", access });
+  assert.equal(el("openBoards").disabled, true);
+  assert.match(el("openBoards").title, /Update the server/);
+  el("views").click();
+  await tick();
+  el("viewList").querySelector("button").click();
+  assert.equal(el("shareView").hidden, true);
+  type("viewName", "Private legacy");
+  el("viewForm").querySelector("button[type=submit]").click();
+  await tick();
+  assert.equal(shared, undefined);
   assert.ok(calls.every(([id]) => !!id));
 });

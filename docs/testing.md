@@ -58,6 +58,7 @@ Run these scripts from the repository root. They create temporary Docker resourc
 | `tests/oidc/run.sh` | [Test-only Keycloak](../tests/oidc/), issuer validation, permissions, expiry and administrator recovery |
 | `tests/events/run.sh` | Scoped resynchronization, changed permissions and server replacement |
 | `tests/tls/run.sh` | Direct TLS and reverse proxy |
+| `tests/compatibility/run.sh` | [Earlier client payloads, archives, schema and feature negotiation](compatibility.md) |
 | `tests/clients/run.sh` | Real Codex app server, Inspector, SDK and MCPProxy |
 | `tests/mcpproxy/run.sh` | Dedicated and shared upstream credentials |
 | `tests/bridge/run.sh` | Desktop agent routes, swaps, revocation and matching ticket IDs |
