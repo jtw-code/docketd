@@ -2,7 +2,7 @@
 
 Connect the desktop to an [enrolled server](api.md#enrollment) with an unrestricted, writable administrator credential for a human. Open **Settings → Manage access** for that workspace. The embedded workspace uses local access and has no token directory.
 
-## Give someone access
+## Give someone access with a personal token
 
 1. In **People and agents**, create the person. For each agent, select its human owner and give it a recognizable instance name, such as “Office Mac”. Two agents named Codex can have different owners.
 2. Under **Grants**, find the person by name or ID. Choose **Add grant**, select the role and projects, then **Save grant**. Only people hold grants.
@@ -10,6 +10,14 @@ Connect the desktop to an [enrolled server](api.md#enrollment) with an unrestric
 4. Save the one-time secret in a secure store before choosing **Done** or closing the dialog. The desktop also clears the displayed secret when the page becomes hidden. **Copy secret** writes to the system clipboard, which can retain history. Never put the secret in a ticket, URL or log.
 
 Give each client its own token. Use a human token for the desktop and a separate agent token for each MCP client. With [MCPProxy](mcpproxy.md), verify each upstream identity using the `whoami` tool.
+
+## Manage browser sign-in
+
+For [OpenID Connect](oidc.md), have the person sign in through the browser first. Match the ID under **Settings → Workspaces** to the one in **People and agents**. A manually created person with the same display name is a separate account.
+
+The provider's group mapping sets the role. Leave the mapped role unchanged when editing the grant's projects or project creation permission. Newly provisioned users start with all projects. Check these defaults before inviting users. A browser administrator can manage grants and credentials for identities bound to the configured issuer. Keep a protected local administrator credential for [recovery](oidc.md#revocation-and-recovery).
+
+The browser flow issues the person's session. Issue tokens only for that person's agents while the owner has a current sign-in. If the owner's sign-in expires or the server restarts, the owner must sign in again for existing agent tokens to work.
 
 ## Understand effective access
 

@@ -2,15 +2,19 @@
 
 Local desktop tickets shared with coding agents. Closing the window leaves the app running. Open the review queue from the tray or launch the app again. Quit from the tray or **Settings** to stop the local server.
 
+Start with the [quick start](docs/getting-started.md) for local tickets, a shared workspace or an isolated Docker server. See [release readiness](docs/release-readiness.md) for current platform support and verification gaps.
+
 Enable **Settings → Start at login** to run in the background when you sign in. It defaults to off and uses the operating system’s per-user startup registration. On macOS closing the window hides the Dock icon. Reopen it from the menu bar. The same local MCP URL works after a restart. A client must initialize a new session after losing the old one.
 
 ## Install and update on this Mac
 
-Updates are manual. The desktop app does not contact GitHub or read credentials to check for or install updates. Use a trusted local Apple Silicon disk image. These personal builds are ad hoc signed and lack Developer ID signing and notarization.
+Existing personal builds require manual updates. This checkout has no production updater key, so builds from it also use manual updates. Use a trusted local Apple Silicon disk image. These personal builds are ad hoc signed and lack Developer ID signing and notarization.
 
 1. Check the installed version under **Settings**. Export a backup before major upgrades.
 2. Quit docketd completely. Closing its window leaves the service running.
 3. Open the new DMG, drag docketd into Applications, choose Replace, eject the volume and relaunch. Tickets and projects remain in the local data directory.
+
+Once a trusted bootstrap release ships, supported installations will offer **Settings → Check for updates**. This is the only action that contacts the public feed. The desktop requires no GitHub account, Git CLI or access token. It verifies the signed release report before showing notes. Choose **Later** to keep working or **Install and restart** to download and verify the package. Cancel before installation begins. On restart, reconnect MCP clients to the same address. See [upgrade and recovery checks](docs/release-readiness.md).
 
 To build an installer from a local checkout with dependencies installed, run `npm run package:mac`. The DMG is written to `src-tauri/target/release/bundle/dmg/`. Keep package.json, both lockfiles, Cargo.toml and tauri.conf.json versions in sync when preparing a new build.
 
@@ -66,30 +70,13 @@ Alternatively use this entry in `~/.codex/config.toml`. For an existing registra
 url = "http://127.0.0.1:47831/mcp"
 ```
 
-**No client authentication.** Any process or user able to reach the listener can read and change all tickets. Keep the endpoint private. If the port is occupied, free port 47831 and restart docketd.
+**Local `/mcp` uses no client authentication.** Any process or user able to reach that route can read and change all local tickets. Remote access needs a [separate connection or pairing](docs/mcp.md). Keep the endpoint private. If the port is occupied, free port 47831 and restart docketd.
 
 For a local MCP proxy use Streamable HTTP upstream at the same URL, without credentials. Forward the session and protocol headers and stream responses without buffering. Use a loopback Host such as `127.0.0.1:47831`. Non-browser clients can omit Origin. Browser origins are restricted to HTTP on localhost or 127.0.0.1 at port 47831. If your proxy is reachable from another machine, restrict access at the proxy before connecting it.
 
 ## Tool contract
 
-| Tool | Inputs and results |
-|---|---|
-| `create_project` | Required `name` and permanent unique `prefix` (1–12 uppercase letters). Returns both. |
-| `list_projects` | No arguments. Returns `items` with prefix and name. |
-| `list_users` | Returns people and agents with stable IDs, owner IDs, instance labels and activation state. |
-| `assign_ticket` | `id`, `expected_revision`, `assignee_id` from `list_users`. |
-| `unassign_ticket` | `id` and `expected_revision`. |
-| `validate_query` | Check `dql` without running it. Returns validity and any error location. |
-| `list_saved_views` | Returns saved search definitions for the current owner. |
-| `run_saved_view` | `id`, optional `offset` and `limit`. Returns compact `items`. |
-| `search_tickets` | Returns compact `items`. All arguments are optional. See search options below. |
-| `aggregate_tickets` | Supply the usual filters in `search` and optionally `group_by` project, status, priority, creator, assignee, day, week or month. Returns counts before pagination. |
-| `get_ticket` | `id`, optional `before`. Returns `ticket`, `links` with relation, ID, title and status, the current `closing_commit` when present, newest 20 `notes`, and `next_before` for earlier history. |
-| `create_ticket` | Required `title` and `project` prefix. Optional `assignee_id`, `description`, `target_version`, `priority`, `status`, `labels`, `request_id`. Returns ID and revision. |
-| `update_ticket` | `id`, `expected_revision` and any changed title, description, target_version, priority, status, assignee_id or labels. An empty assignee ID unassigns the ticket. Replaces supplied fields. Optionally include `commit` on transition to Done. A conflict returns `current_revision`. Reread before retrying. |
-| `link_tickets` | Connect two tickets using `id`, its `expected_revision`, `relation` and `target_id`. |
-| `unlink_tickets` | Remove that specific relationship from both tickets using the same fields. |
-| `add_note` | `id`, `text`, optional `kind` (work, research, review), `urls` and `request_id`. Returns ID, new revision and timestamped note. |
+Start with `list_workspaces`, `whoami` and `list_projects` to identify the connection, owner and project scope. See the [MCP tool contract](docs/mcp.md#tool-contract) for inputs, results, search filters, shared views and retry behavior.
 
 ### Linked tickets
 

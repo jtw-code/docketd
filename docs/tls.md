@@ -43,10 +43,11 @@ Proxy requirements include the following.
 - Discard client-supplied forwarding headers. A trusted proxy may supply its own forwarding metadata. Requests carrying forwarding headers from untrusted peers are rejected.
 - Strip `X-Forwarded-User`, `X-Remote-User`, `X-User-Id` and `X-Actor-Id`. The server rejects these even from a trusted proxy. Forwarding metadata never selects a user, agent or owner.
 
-For example, this NGINX location belongs inside an HTTPS virtual host configured for `tickets.example.net:8443`. It restricts the headers sent upstream and disables response buffering for MCP event streams. See the [NGINX proxy module reference](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header) for header handling and [streaming behavior](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering).
+For example, this NGINX location belongs inside an HTTPS virtual host configured for `tickets.example.net:8443`. Use a dedicated hostname for this service. Route both MCP and the shared desktop API, including events and OIDC. Browser sign-in requires the original callback query and the OIDC cookie. Preserve upstream Set-Cookie responses. Keep access logs free of query strings, cookies and authorization data. See the [NGINX proxy module reference](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header) for header handling and [streaming behavior](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering).
 
 ```nginx
-location = /mcp {
+location ~ ^/(mcp$|api/v1/) {
+    access_log off;
     proxy_pass http://127.0.0.1:47831;
     proxy_http_version 1.1;
     proxy_buffering off;
@@ -55,6 +56,7 @@ location = /mcp {
     proxy_set_header Host $http_host;
     proxy_set_header Authorization $http_authorization;
     proxy_set_header Origin $http_origin;
+    proxy_set_header Cookie $http_cookie;
     proxy_set_header Content-Type $http_content_type;
     proxy_set_header Accept $http_accept;
     proxy_set_header Mcp-Session-Id $http_mcp_session_id;

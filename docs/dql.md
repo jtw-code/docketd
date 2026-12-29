@@ -98,6 +98,8 @@ Equality on titles, descriptions, labels, activity text and URLs ignores ASCII c
 
 For `text`, `title`, `description` and `note.text`, `~` uses the full-text search indexes. Words match by prefix and terms of at least three characters can also match inside words. All terms must match. Use `title ~ "auth*"` to require a word prefix. To search an exact phrase, preserve the inner double quotes as in `description ~ '"release build"'`.
 
+Generated link and unlink messages are excluded from text searches and excerpts to protect cross-project ticket IDs. Use `note.kind = link` to find tickets with link activity. Use `note.url IS NOT EMPTY` to find notes with source URLs. These filters answer different questions.
+
 Each positive label predicate requires at least one matching label. Positive note conditions apply to the **same note**. For example, `note.kind = research AND note.author = human AND note.text ~ "proxy token"` requires one human research note matching both terms. Grouping with parentheses preserves this rule. Negative note comparisons test absence across the ticket. Use `NOT (note.kind = research AND note.author = human)` to exclude tickets with any human research note.
 
 Negative predicates include missing values. For example, `label != security` requires that no label equals `security`, and it includes unlabeled tickets. To require a scheduled version other than 1.0.0, use `target_version IS NOT EMPTY AND target_version != 1.0.0`.

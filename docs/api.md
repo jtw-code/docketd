@@ -4,7 +4,7 @@ The embedded desktop runs the local MCP endpoint. The standalone server offers M
 
 ## Enrollment
 
-Start with a private directory and the server stopped. This example creates a new human administrator and generates an initial bearer credential in a **new** file. Keep the file outside the database directory, backups, logs and version control.
+Start with the server stopped. These commands assume `docketd-server` is on your PATH and both parent directories already exist and are writable by the operator. See the [server build paths](server.md#run-the-binary). This example creates a new human administrator and generates an initial bearer credential in a **new** file. Keep the file outside the database directory, backups, logs and version control.
 
 ```sh
 umask 077
@@ -19,18 +19,19 @@ Authenticated use outside loopback requires [direct TLS or an explicitly trusted
 
 ## Requests
 
-Send one `Authorization: Bearer <secret>` header on **every** authenticated HTTP and MCP request. Omit the header on the local desktop. Do not send tokens in URLs. Use an independent token per device or agent instance. Each identity has a permanent ID. Call the MCP tool `whoami` with no arguments to verify the actor, owner, role, credential ID and project scope seen by the upstream. It returns the same fields as HTTP `GET /api/v1/whoami`. Providing the same secret to two Codex clients attributes both clients to the same identity.
+Send one `Authorization: Bearer <secret>` header on **every** authenticated HTTP and MCP request. The desktop's anonymous `/mcp` route rejects credentials. Its [paired route](mcp.md#remote-tickets-through-the-desktop) requires a local pairing secret. Do not send tokens in URLs. Use an independent token per device or agent instance. Each identity has a permanent ID. Call the MCP tool `whoami` with no arguments to verify the actor, owner, role, credential ID and project scope seen by the upstream. It returns the same fields as HTTP `GET /api/v1/whoami`. Providing the same secret to two Codex clients attributes both clients to the same identity.
 
 | Route | Request | Response |
 | --- | --- | --- |
 | `GET /api/v1/capabilities` | No body | Numeric API version, release version and supported capabilities. Caller permissions may further restrict each feature. |
 | `GET /api/v1/whoami` | No body | Actor ID, human owner, origin, role, effective project list, write and project-creation access, credential ID and expiration |
+| `GET /api/v1/events` | `Accept: text/event-stream` | [Scoped change notifications](#change-notifications) |
 | `POST /api/v1/operations` | JSON with `op` and optional `input` | A result object or an object with an `items` array |
 | `POST /api/v1/auth` | JSON with `action` and its arguments | Credential, grant, list or session response |
 
 Use `Content-Type: application/json`. Missing or invalid credentials return 401, denied operations 403, stale revisions 409 and invalid inputs 400. Failures contain `error`. Revision conflicts also include `current_revision`. Invalid DQL can include UTF-8 offsets `start` and `end`. Dates in ticket records are UTC. Credential timestamps are Unix seconds.
 
-The operations use the [MCP shapes](../README.md#tool-contract). Use `add_project` for MCP's `create_project`. Other shared operation names are `list_projects`, `get_ticket`, `search_tickets`, `validate_query`, `aggregate_tickets`, `create_ticket`, `update_ticket`, `assign_ticket`, `unassign_ticket`, `add_note`, `link_tickets`, `unlink_tickets`, `list_users`, `list_saved_views` and `run_saved_view`.
+The operations use the [MCP shapes](mcp.md#tool-contract). Use `add_project` for MCP's `create_project`. The MCP tool `list_workspaces` describes its own connection. HTTP clients select the server by its origin and call `GET /api/v1/whoami` for identity. Other shared operation names are `list_projects`, `get_ticket`, `search_tickets`, `validate_query`, `aggregate_tickets`, `create_ticket`, `update_ticket`, `assign_ticket`, `unassign_ticket`, `add_note`, `link_tickets`, `unlink_tickets`, `list_users`, `list_saved_views` and `run_saved_view`.
 
 ```json
 {"op":"search_tickets","input":{"project":"APP","dql":"assignee IN (currentUser(), myAgents())","limit":20}}
@@ -40,7 +41,7 @@ Additional operations include `list_labels`, `list_target_versions`, `review` (h
 
 ## Provisioning
 
-An unrestricted human administrator can manage people, grants and tokens. Use `save_identity` with `name` and `active` to create a human. Create each agent with an existing human's `owner_id` and an optional instance label. The server chooses the ID and prevents reassignment of ownership.
+An unrestricted human administrator can manage people, grants and tokens. Use `save_identity` with `name` and `active` to create a local account. For [SSO users](administration.md#manage-browser-sign-in), have the person sign in first. Create each agent with an existing human's ID in `owner_id` and an optional instance label. The server chooses the ID and prevents reassignment of ownership.
 
 ```json
 {"op":"save_identity","input":{"name":"Codex","instance":"MacBook","owner_id":"HUMAN_ID","active":true}}

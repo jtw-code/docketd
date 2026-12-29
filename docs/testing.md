@@ -32,7 +32,9 @@ The runner tears down its own containers, volumes and network on success, failur
 
 ## Native desktop checks
 
-Only run these in a disposable VM with a graphical session, no personal profile or active installation, and the native build prerequisites. A temporary home alone cannot isolate all OS integration, including single-instance behavior and startup registration. Set the acknowledgment flag only in the VM.
+For an automated Linux check run `tests/linux/run.sh` from a clean checkout after `npm ci`. It archives committed HEAD, fetches public dependencies, then disables networking for the build and test phases. It runs updater verification tests and launches a debug WebKitGTK desktop in Xvfb as an unprivileged user. The desktop uses temporary storage, its own D-Bus session, software rendering and a separate loopback listener. It records [desktop resource samples](release-readiness.md) and checks drafts across a concurrent write, hide, reopen and process restart. It cannot verify tray icon interaction with a real panel or native package installation.
+
+For other native checks, only run these commands in a disposable VM with a graphical session, no personal profile or active installation, and the native build prerequisites. A temporary home alone cannot isolate all OS integration, including single-instance behavior and startup registration. Set the acknowledgment flag only in the VM.
 
 ```sh
 npm ci
@@ -48,13 +50,17 @@ Inside that VM, set `TEST_CODEX=1` to exercise registration and search with an e
 
 Run `tests/security/run.sh` to check the current **committed HEAD**. It extracts a temporary Git archive, compares the npm lockfile with the checkout, copies the installed JavaScript dependencies and reuses a private Docker Cargo build volume for one run. Uncommitted edits are excluded. Every suite has independent test data and network boundaries. The runner prints the commit and each passing suite and stops on the first failure. It requires Git, tar, Docker Compose and the dependencies from `npm ci`. The test-only Keycloak, MCPProxy and client fixtures may need to download their pinned public images or packages.
 
+The 15 suites passed together at `9f2b43f` and `eb09c9b`. Earlier testing found that browser sign-in middleware also handled requests for unrelated routes, including probes. The route fix and monitoring regression check are in `dab8f11`. The OIDC fixture refreshes its short-lived administrator session before testing revocation. Always repeat the matrix on the release commit.
+
 ## Additional isolated checks
 
 Run these scripts from the repository root. They create temporary Docker resources and use synthetic data and credentials. The browser and DOM checks use simulated desktop commands. Native keychain, clipboard, tray and package behavior still require separate disposable OS environments.
 
 | Command | Coverage |
 | --- | --- |
-| `tests/access/run.sh` | HTTP and MCP permission parity, identities, sessions, views and dashboards |
+| `tests/docs/run.sh` | Internal Markdown links, images, paths and heading references |
+| `tests/release/run.sh` | Signed synthetic releases, checksums, synchronized versions, draft arguments and failure cases |
+| `tests/access/run.sh` | HTTP and MCP permission parity, identities, sessions, views, dashboards and authenticated recovery |
 | `tests/oidc/run.sh` | [Test-only Keycloak](../tests/oidc/), issuer validation, permissions, expiry and administrator recovery |
 | `tests/events/run.sh` | Scoped resynchronization, changed permissions and server replacement |
 | `tests/tls/run.sh` | Direct TLS and reverse proxy |
@@ -67,6 +73,6 @@ Run these scripts from the repository root. They create temporary Docker resourc
 | `tests/monitoring/run.sh` and `tests/grafana/run.sh` | Docker logs, probes, Prometheus and optional dashboard |
 | `tests/server/run.sh` | Release image, shutdown, backup and recovery |
 | `tests/load/run.sh` | Multi-container load, fault injection and persistence |
-| `tests/access-ui/run.sh` | Administration, switching, late replies, drafts and credential pairing |
+| `tests/access-ui/run.sh` | Administration, switching, late replies, drafts, update decisions, cancellation and credential pairing |
 | `tests/unified/run.sh` and `tests/dashboard-ui/run.sh` | Multi-workspace paging, dashboard editing, permission loss and drill-down |
 | `tests/browser/run.sh` | Chromium keyboard review, modal and theme changes, automated accessibility and overflow checks |

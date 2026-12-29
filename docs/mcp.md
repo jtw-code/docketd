@@ -96,7 +96,7 @@ Docketd identifies the actor using the upstream credential. Sharing a registrati
 
 ## Check the workspace and caller
 
-Call `list_workspaces` with `{}`. The single returned ID identifies this connection's workspace. An authenticated standalone server reports `server`. A paired desktop route reports its saved profile UUID. Keep the connection name or endpoint alongside that ID and the ticket ID when recording a reference. Separate standalone servers can both report `server`. To switch, select another connection and call its tools. Pass plain ticket IDs in arguments. Cross-workspace links are unsupported.
+Call `list_workspaces` with `{}`. The single returned ID identifies this connection's workspace. An authenticated standalone server reports `server`. The anonymous [Docker example](getting-started.md#try-the-server-in-docker) and the embedded desktop both report `local`. A paired desktop route reports its saved profile UUID. Keep the connection name or endpoint alongside that ID and the ticket ID when recording a reference. Separate standalone servers can both report `server`. To switch, select another connection and call its tools. Pass plain ticket IDs in arguments. Cross-workspace links are unsupported.
 
 Call `whoami` with `{}`. A writable TEAM agent should receive a result shaped like this, with server-generated IDs and a Unix expiry in seconds.
 
@@ -165,6 +165,8 @@ A custom client may use short-lived Docketd sessions. Send JSON to `POST /api/v1
 | `{"action":"sign_out"}` | Current session | Revokes that session. The parent token remains valid. |
 
 Use the returned `secret` for subsequent requests and schedule renewal before `expires_at`. Serialize renewals to avoid competing replacements. If the session expires or the replacement response is lost, start a fresh session with the still-valid parent. The static Codex configurations above use tokens directly and do not perform this exchange.
+
+For agents owned by [SSO users](administration.md#manage-browser-sign-in), the owner's current sign-in also limits access. After a server restart or sign-in expiry, have the owner sign in again before retrying. A browser session itself cannot be renewed with `renew_session`.
 
 | Symptom | Response |
 | --- | --- |

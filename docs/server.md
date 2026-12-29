@@ -16,7 +16,7 @@ deploy/compose.sh exec server docketd-server --version
 
 The wrapper reads the version in the root `Cargo.toml` and tags the locally built image `docketd-server:<version>`. The build checks the tag against the compiled version. The [Compose file](../deploy/compose.yaml) uses project name `docketd` unless you set `COMPOSE_PROJECT_NAME`. Keep that name stable across upgrades so Compose reuses the same named volume.
 
-Attach a trusted client to the project's `docketd` network. With the default project name, the Docker network is `docketd_docketd` and the client URL is `http://server:47831/mcp`. Clients should send `Host: server:47831`. Leave browser Origin headers unset for non-browser clients. The host machine has no published port in this setup.
+Attach a trusted client to the project's `docketd` network. With the default project name, the Docker network is `docketd_docketd` and the client URL is `http://server:47831/mcp`. Clients should send `Host: server:47831`. Leave browser Origin headers unset for non-browser clients. The host machine has no published port in this setup. The [Docker quick start](getting-started.md#try-the-server-in-docker) includes a read-only request from a temporary client.
 
 The server runs as UID and GID 10001 on a read-only root filesystem. The image expects two mounts.
 
@@ -31,7 +31,7 @@ Use `deploy/compose.sh stop` for a graceful stop, `deploy/compose.sh start` to r
 
 ## Run the binary
 
-Build only the headless server with `cargo build --locked --release --package docketd-server`. The binary accepts `--help` and `--version`. For example, run an isolated test instance with a TOML file in the current directory.
+Build only the headless server with `cargo build --locked --release --package docketd-server`. The [workspace target directory](../.cargo/config.toml) puts the binary in `src-tauri/target/release/` by default. The binary accepts `--help` and `--version`. For an isolated test instance, save this example as `server.toml` in the checkout root and use a fresh database.
 
 ```toml
 provider = "sqlite"
@@ -42,13 +42,13 @@ allow_unauthenticated = true
 ```
 
 ```sh
-docketd-server --config server.toml
+./src-tauri/target/release/docketd-server --config server.toml
 ```
 
 The same settings can be supplied directly.
 
 ```sh
-docketd-server --provider sqlite --database ./server-tickets.sqlite3 --bind 127.0.0.1:47832 --allow-unauthenticated
+./src-tauri/target/release/docketd-server --provider sqlite --database ./server-tickets.sqlite3 --bind 127.0.0.1:47832 --allow-unauthenticated
 ```
 
 ## Configuration reference
@@ -65,7 +65,7 @@ Precedence from highest to lowest is **CLI flags, environment variables, TOML, d
 | `allow_unauthenticated` | `DOCKETD_ALLOW_UNAUTHENTICATED` | `--allow-unauthenticated`, `--no-allow-unauthenticated` | Explicit anonymous access to an unenrolled workspace. Default `false`. Environment accepts `true` or `false`. |
 | `database_password_file` | `DOCKETD_DATABASE_PASSWORD_FILE` | `--database-password-file` | Reserved database credential path. SQLite does not accept this setting. |
 | `oidc_config` | `DOCKETD_OIDC_CONFIG` | `--oidc-config` | Optional [OpenID Connect policy](oidc.md) file path. Requires authenticated HTTPS or a trusted proxy. |
-| `auth` | `DOCKETD_AUTH` | `--auth` | Use `required` for an enrolled server. Required for authenticated non-loopback binding. |
+| `auth` | `DOCKETD_AUTH` | `--auth` | Use `required` for an enrolled server. Authentication is the default on loopback. Outside loopback, explicitly select `required` and configure TLS or a trusted proxy for authenticated access. |
 | `trusted_proxy` | `DOCKETD_TRUSTED_PROXY` | `--trusted-proxy` | Exact IP of the only allowed peer when using a reverse proxy. |
 | `tls_cert_file` | `DOCKETD_TLS_CERT_FILE` | `--tls-cert-file` | TLS certificate chain PEM file. |
 | `management_bind` | `DOCKETD_MANAGEMENT_BIND` | `--management-bind` | Optional separate IP and port for [health, readiness and metrics](monitoring.md). Disabled by default. Restrict this unauthenticated HTTP listener to a private network. |
@@ -74,6 +74,8 @@ Precedence from highest to lowest is **CLI flags, environment variables, TOML, d
 | `tls_key_file` | `DOCKETD_TLS_KEY_FILE` | `--tls-key-file` | Matching TLS key PEM file. |
 
 A bind address without a port preserves the previously selected port. A bind address with a port overrides both. Specifying a separate port and a combined address in the same layer is an error. The highest-priority host list replaces earlier lists. The MCP transport also allows loopback hostnames and validates browser origins independently.
+
+An unenrolled database requires an explicit anonymous opt-in, even on loopback. An enrolled database always rejects anonymous startup. When adapting the Compose example, remove `allow_unauthenticated = true` before setting `auth = "required"`. The two options conflict. Use `--allowed-host tickets.example.org:443` for a normal HTTPS origin. This also permits the equivalent Host without the default port when TLS or a trusted proxy is configured.
 
 Use file references for credentials and avoid inline secrets in command arguments, environment values and tracked files. The administrator credential file is an output of the offline enrollment command. It is never read from the runtime configuration. The server never silently falls back to plain HTTP when TLS is requested. Unknown TOML keys, unknown `DOCKETD_*` variables and malformed values also fail startup.
 
