@@ -1,0 +1,102 @@
+# Overlay compose.test.yaml, which defines the internal-only test network.
+x-instance: &instance
+  image: rust:1-slim
+  networks: [test]
+  cpus: 2
+  mem_limit: 256m
+  read_only: true
+  tmpfs: [/tmp]
+  logging:
+    driver: none
+  entrypoint: [/build/target/debug/docketd-server]
+x-client: &client
+  image: node:22-bookworm-slim
+  networks: [test]
+  read_only: true
+  mem_limit: 256m
+  working_dir: /source
+  entrypoint: [node, tests/load/check.mjs]
+  environment:
+    DOCKETD_LOAD_TEST: ${COMPOSE_PROJECT_NAME}
+  volumes:
+    - ./node_modules:/source/node_modules:ro
+    - ./tests/load:/source/tests/load:ro
+    - signals:/signals
+
+services:
+  prepare:
+    command:
+      - sh
+      - -ec
+      - |
+        if test -d /seed; then
+          mkdir -p /build/cargo/registry
+          cp -R /seed/index /seed/cache /build/cargo/registry/
+        fi
+        cargo build --locked --package docketd-server
+  primary:
+    <<: *instance
+    volumes:
+      - build:/build:ro
+      - data:/data
+      - signals:/signals:ro
+    command:
+      [
+        --bind,
+        "0.0.0.0:47831",
+        --allowed-host,
+        "primary:47831",
+        --database,
+        /data/load.db,
+        --allow-unauthenticated,
+      ]
+  shadow:
+    <<: *instance
+    volumes:
+      - build:/build:ro
+    command:
+      [
+        --bind,
+        "0.0.0.0:47831",
+        --allowed-host,
+        "shadow:47831",
+        --database,
+        /tmp/shadow.db,
+        --allow-unauthenticated,
+      ]
+  recovered:
+    <<: *instance
+    volumes:
+      - build:/build:ro
+      - recovery:/recovery
+    command:
+      [
+        --bind,
+        "0.0.0.0:47831",
+        --allowed-host,
+        "recovered:47831",
+        --database,
+        /recovery/restored.db,
+        --allow-unauthenticated,
+      ]
+  operator:
+    image: rust:1-slim
+    network_mode: none
+    volumes:
+      - build:/build:ro
+      - data:/data
+      - recovery:/recovery
+    command: [sh, -ec, "exit 1"]
+  worker:
+    <<: *client
+  # Only the fault injector can hold a transient SQLite writer lock.
+  fault:
+    <<: *client
+    volumes:
+      - ./node_modules:/source/node_modules:ro
+      - ./tests/load:/source/tests/load:ro
+      - signals:/signals
+      - data:/data
+volumes:
+  signals:
+  recovery:

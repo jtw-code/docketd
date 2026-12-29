@@ -1,0 +1,54 @@
+# Load and recovery checks
+
+Run `tests/load/run.sh` from the checkout with Node, dependencies from `npm ci`, Docker Compose and Linux containers using cgroup v2. Each run builds the headless debug server with the locked Rust dependencies. The build can use the network and a read-only copy of existing crates.io package caches. Runtime tests use only a private Docker network. Every server has a 2 CPU and 256 MiB limit. Each invocation creates a separate Compose project and removes its networks, containers and volumes on exit. No host port is published.
+
+The test enables anonymous access **inside this disposable environment only**. It uses `POST /api/v1/operations` and `GET /api/v1/events`. Server addresses are fixed Docker service names. The suite checks routing at the HTTP endpoint level. Desktop selection, TLS, user authorization and proxy routing have separate coverage.
+
+## Reproduction and pass criteria
+
+1. Create a project and 300 tickets with one research finding each. Use a second server with the same project prefix, first ticket ID and retry keys but different data.
+2. Start two independent writer containers. In 12 synchronized rounds, both try to replace a title from the same revision. Require one success and one HTTP 409 reporting the new revision each round. Race an identical note request from both clients and require identical receipts. Then each client appends 500 unique notes to one ticket, with one outstanding request per client.
+3. Require contiguous revisions, exact note contents with no duplicates and the winning title. Follow every history cursor and verify strictly descending sequence numbers. Exercise full-text search over notes, DQL with a note predicate and ordering, and counts by priority with a one-row search limit. Check all expected IDs in order and both counts on every sample.
+4. Subscribe to change events, hold an independent SQLite writer lock, submit a write and kill only the primary test server. Require loss of the HTTP request and event stream. A new write must fail while the endpoint is down. The second workspace must remain available and unchanged. Recreate the primary, require an initial resync, retry the interrupted operation and verify its change event. Replay the write and a create request and verify the original receipts.
+5. Run the [operator backup and verification commands](backup.md). Kill the first restore when its temporary database has a nonempty WAL. The final database path must be absent. Retry the same restore destination and compare the next backup byte for byte. Start the recovered server, replay receipts and check all 300 tickets, 1,302 notes and queries again. The operator's `Killed` message during the interrupted restore is expected.
+
+Every correctness check is mandatory. Each Node phase has a two-minute deadline. Requests time out after 10 seconds and event streams after 20 seconds. CPU, peak resident memory and database directory usage are sampled on the primary after both writers exit and all query samples complete, before fault injection. CPU is cumulative container CPU time, memory is PID 1's Linux `VmHWM` and disk is allocated KiB including SQLite sidecars.
+
+## Baseline
+
+Each query runs three warmups followed by 40 timed samples after the writers finish. Append samples include concurrent writers. Latencies measure Node's elapsed time from request construction through response decoding. Nearest-rank p95 must be at most 100 ms for every row, including each writer's first and last 50 requests. This is a bounded development regression check. Production performance depends on storage, concurrency, authentication and network conditions.
+
+The gate checks every timing window against the original 100 ms threshold. It reports violations after the recovery checks so that a latency regression still produces durability results.
+
+The following run used Linux aarch64 containers with Rust 1.100.1 and Node 22. Both worker windows and all aggregate p95 values passed.
+
+| Operation        | Samples |      p50 |      p95 |  Maximum |
+| ---------------- | ------: | -------: | -------: | -------: |
+| Left writer      |     500 | 26.69 ms | 48.64 ms | 53.38 ms |
+| Left, first 50   |      50 |  5.26 ms |  8.70 ms |  9.04 ms |
+| Left, last 50    |      50 | 44.83 ms | 51.63 ms | 52.97 ms |
+| Right writer     |     500 | 26.68 ms | 47.99 ms | 56.77 ms |
+| Right, first 50  |      50 |  6.00 ms |  8.74 ms | 10.98 ms |
+| Right, last 50   |      50 | 45.09 ms | 51.63 ms | 55.02 ms |
+| Text search      |      40 |  4.31 ms |  5.58 ms |  6.47 ms |
+| DQL              |      40 |  5.11 ms |  5.96 ms |  9.24 ms |
+| Dashboard counts |      40 |  1.99 ms |  2.89 ms |  3.16 ms |
+
+| Primary server resource |    Observed |  Pass limit |
+| ----------------------- | ----------: | ----------: |
+| Peak RSS                |  20,836 KiB | 131,072 KiB |
+| CPU time                | 13.994135 s |        60 s |
+| Allocated data          |   9,572 KiB |  65,536 KiB |
+
+## Deep history investigation
+
+The initial pilot recorded append p95 of 48.32 and 48.19 ms across 500 calls per writer. A second run added separate early and late samples. It **failed** the 100 ms limit for the final 50 calls from both writers. That version stopped at the first failed assertion in each writer, before printing overall timing.
+
+| Writer | First 50 p50 | First 50 p95 | Last 50 p50 |   Last 50 p95 |
+| ------ | -----------: | -----------: | ----------: | ------------: |
+| Left   |      9.57 ms |     13.30 ms |    88.31 ms | **102.86 ms** |
+| Right  |      9.31 ms |     15.27 ms |    86.83 ms | **102.83 ms** |
+
+The pattern is consistent with a cost that grows with the existing history. SQLite's [note insert trigger](../crates/sqlite/src/scoped_index.sql) appends each searchable note to the ticket's combined text. The [document update trigger](../crates/sqlite/src/fragments.sql) then removes and replaces complete word and trigram entries. Both writers also share a serialized SQLite connection. This code path revisits prior text on each append. Wall times include competing workloads on the host, so these measurements do not isolate the cost of any one trigger.
+
+Keep the first and last windows in future comparisons. If the late window regresses while the first stays stable, profile the aggregate text update and FTS index maintenance before changing the budget. An incremental indexing change must preserve search ordering, snippets, note-level predicates and exclusion of link history that could disclose a restricted ticket.
