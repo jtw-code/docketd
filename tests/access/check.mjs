@@ -7,7 +7,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 // Only the test runner supplies the marker and private, server-generated file.
 // Loopback belongs to the disposable server's network namespace.
 const base = "http://127.0.0.1:47831";
-const enrollment = "/enrollment/admin";
+const recovery = process.argv[2] === "recovery";
+const enrollment = recovery ? "/enrollment/recovery" : "/enrollment/admin";
 const hex = /^[0-9a-f]{64}$/;
 let stage = "isolated enrollment";
 class Failure extends Error {}
@@ -132,6 +133,71 @@ async function ready() {
     await sleep(150);
   }
   throw new Failure("server did not enroll and accept requests");
+}
+
+const visible = {
+  project: "BLUE",
+  title: "Public fixture",
+  target_version: "1.2.3",
+  labels: ["visible"],
+  request_id: "blue-ticket",
+};
+
+async function restoredContracts() {
+  stage = "authenticated restore and re-enrollment";
+  const admin = await ready();
+  const original = readFileSync("/enrollment/admin", "utf8").trim();
+  await deniedCredential(original);
+  const grants = await auth(admin, "list_grants");
+  equal(grants.items.length, 1, "old grants were restored");
+  const id = "BLUE-1";
+  const detail = await operation(admin, "get_ticket", { id });
+  const owner = detail.ticket.created_by.id;
+  check(owner && owner !== (await who(admin)).actor.id, "lost original owner");
+  const issue = () =>
+    auth(admin, "issue", {
+      principal_id: owner,
+      name: "Reissued after restore",
+      projects: ["BLUE"],
+      write: true,
+      expires_at: Math.floor(Date.now() / 1000) + 1800,
+    });
+  await auth(admin, "set_grant", {
+    user_id: owner,
+    role: "member",
+    projects: ["BLUE"],
+    create_projects: false,
+  });
+  const replacement = (await issue()).secret;
+  equal(
+    (await who(replacement)).actor.id,
+    owner,
+    "incorrect recovered identity",
+  );
+  const receipt = await operation(replacement, "create_ticket", visible);
+  equal(receipt.id, id, "replayed create allocated a second ticket");
+  const list = await operation(replacement, "search_tickets", {
+    project: "BLUE",
+  });
+  equal(list.items.length, 1, "duplicate restored ticket");
+  await withSdk(replacement, async ({ both }) => {
+    const current = await both("get_ticket", { id });
+    equal(
+      current.ticket.revision,
+      detail.ticket.revision,
+      "retry changed the ticket",
+    );
+    equal(
+      current.ticket.target_version,
+      visible.target_version,
+      "lost target version",
+    );
+    equal(current.links, [], "re-grant leaked a link to another project");
+    await both("get_ticket", { id: "GOLD-1" }, 403);
+  });
+  console.log(
+    "Restored grants, credentials, identity, retry receipt and scoped MCP access passed",
+  );
 }
 
 async function contracts() {
@@ -285,13 +351,6 @@ async function contracts() {
     request_id: "gold-ticket",
   };
   const privateTicket = await operation(writer, "create_ticket", gold);
-  const visible = {
-    project: "BLUE",
-    title: "Public fixture",
-    target_version: "1.2.3",
-    labels: ["visible"],
-    request_id: "blue-ticket",
-  };
   const publicTicket = await operation(writer, "create_ticket", visible);
   const id = publicTicket.id;
   const target_id = privateTicket.id;
@@ -738,7 +797,8 @@ async function contracts() {
 }
 
 try {
-  await contracts();
+  if (recovery) await restoredContracts();
+  else await contracts();
 } catch (error) {
   console.error(
     "Access contract failed during",

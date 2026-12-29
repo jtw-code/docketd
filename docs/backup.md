@@ -33,8 +33,16 @@ Backup opens the current SQLite schema read-only and exports one consistent tran
 
    Restore loads an empty, private staging database, validates and commits the import, then closes SQLite before publishing the completed file. It refuses to overwrite even an empty existing file. An incompatible, malformed or incomplete import leaves the requested destination unused. Both backup and restore use private temporary files in the destination filesystem. After an abrupt process kill, check for abandoned temporary directories and protect them as private data.
 
-4. Point `database` at the new file, start the server and reconnect a trusted client. Check project prefixes, recent IDs and revisions, assignments, versions, a closing commit, a research note and its URLs, and a saved search. Check that retrying a known create with the original identity, request ID and payload returns the previous receipt.
-5. Confirm identity ownership and access before reconnecting other clients. The portable identities preserve attribution only. Re-provision any external proxy or SSO credentials from your secret store, re-enroll clients with the correct identity and revoke replaced credentials. [Enroll the restored server](api.md) before exposing it.
+4. For an authenticated deployment, [enroll a recovery administrator](api.md#enrollment) **while the server is stopped**. Use the recovered database path and a fresh private file outside its directory. This creates a new administrator ID. Credentials, grants, sessions, SSO bindings and audit records do not travel in the portable archive.
+
+   ```sh
+   umask 077
+   docketd-server enroll --database /var/lib/docketd/recovered.sqlite3 \
+     --admin-name "Recovery administrator" --auth-token-file /run/secrets/docketd-recovery
+   ```
+
+5. Point `database` at the new file. For shared use, require authentication and [TLS or a trusted proxy](tls.md) before starting it. Reconnect a trusted administrator. Review historical IDs and ownership. Restore grants for the right existing people and issue replacement credentials for each client and agent. Review [OIDC provisioning](oidc.md) separately. A new SSO sign-in cannot automatically reclaim a historical identity by display name.
+6. Confirm project prefixes, IDs, revisions, assignments, versions, commits, research sources and saved searches before reopening access. If you restored access to the original actor, repeat a known create request with that identity, request ID and identical payload and verify its receipt. A different actor can create a second ticket. Keep external writers paused until permissions and content checks pass.
 
 ## Docker Compose example
 
@@ -55,7 +63,11 @@ deploy/compose.sh run --rm --no-deps -v "${BACKUP_DIR:?}:/backups:ro" server \
   restore /backups/before-upgrade.json --database /var/lib/docketd/recovered.sqlite3
 ```
 
-Set `database = "/var/lib/docketd/recovered.sqlite3"` in the mounted TOML. Start with `deploy/compose.sh up -d --force-recreate server`. Retain the previous file until the recovery checks pass.
+The sample Compose configuration allows anonymous access on an isolated network. For a shared server, enroll the restored database before startup, using a private writable mount for the new credential file. Set `auth = "required"`, remove `allow_unauthenticated`, and restore the deployment’s TLS or proxy settings. Set `database = "/var/lib/docketd/recovered.sqlite3"` in the mounted TOML. Start with `deploy/compose.sh up -d --force-recreate server`. Retain the previous file until the recovery checks pass.
+
+## Verify the recovery procedure
+
+`tests/access/run.sh` exercises these steps with synthetic data on an isolated Docker network. It backs up a shared workspace, restores it to a different path, enrolls a new administrator and replaces the server container. It checks that previous credentials fail and only the new administrator grant exists, then reissues scoped access to the original writer ID. Replaying a create request must return the same ticket and revision. HTTP and MCP must agree on which links and tickets are visible.
 
 ## Failed upgrade
 

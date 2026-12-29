@@ -18,6 +18,9 @@ services:
       - |
         umask 077
         chmod 700 /enrollment
+        if test -f /enrollment/recovery; then
+          exec /build/target/debug/docketd-server --auth required --database /data/recovered.db --bind 127.0.0.1:47831
+        fi
         /build/target/debug/docketd-server enroll --database /data/test.db --auth-token-file /enrollment/admin --admin-name Alice
         exec /build/target/debug/docketd-server --auth required --database /data/test.db --bind 127.0.0.1:47831
   access-client:

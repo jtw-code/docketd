@@ -31,3 +31,15 @@ fi
 compose "${prepare[@]}" prepare
 compose up -d --no-deps access-server
 compose run --rm --no-deps -T access-client
+
+# Replace the process with an authenticated restore. The source stays private
+# on the server volume and the operator uses a fresh enrollment handoff.
+compose exec -T access-server sh -ec '
+  umask 077
+  server=/build/target/debug/docketd-server
+  "$server" backup /tmp/portable.json --database /data/test.db
+  "$server" verify /tmp/portable.json
+  "$server" restore /tmp/portable.json --database /data/recovered.db
+  "$server" enroll --database /data/recovered.db --admin-name "Recovery operator" --auth-token-file /enrollment/recovery'
+compose up -d --no-deps --force-recreate access-server
+compose run --rm --no-deps -T access-client node tests/access/check.mjs recovery
