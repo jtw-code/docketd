@@ -98,7 +98,11 @@ async function withSdk(secret, run) {
       equal(viaMcp, viaHttp, "MCP and HTTP differ for " + op);
       return viaHttp;
     }
-    equal(await call("whoami"), await who(secret), "effective MCP caller differs");
+    equal(
+      await call("whoami"),
+      await who(secret),
+      "effective MCP caller differs",
+    );
     await run({ call, both, client });
   } finally {
     await client.close();
@@ -521,6 +525,94 @@ async function contracts() {
     "denied operation changed the visible ticket",
   );
   equal(after.links[0].id, target_id, "denied unlink changed private link");
+  stage = "explicit shared views and scoped metadata";
+  const share = {
+    name: "Created by me",
+    pinned: false,
+    search: { project: "BLUE", dql: "creator = currentUser()" },
+    shared_with: [member.id, viewer.id, hidden.id],
+  };
+  const shared = await seed("save_view", share);
+  const inaccessible = [];
+  for (const search of [
+    {},
+    { project: "GOLD" },
+    { project: "BLUE", dql: "NOT (project IN (BLUE, GOLD) OR status = Done)" },
+    { project: "BLUE", dql: "id != GOLD-1" },
+    { project: "BLUE", assignee_id: hidden.id },
+  ]) {
+    const saved = await seed("save_view", {
+      ...share,
+      name: "Restricted " + inaccessible.length,
+      search,
+    });
+    inaccessible.push(saved.id);
+  }
+  for (const secret of [reader, writer, worker]) {
+    await withSdk(secret, async ({ both }) => {
+      const visible = (await both("list_saved_views")).items;
+      const item = visible.find((v) => v.id === shared.id);
+      check(item && item.owner === root.actor.id, "missing shared view");
+      equal(item.shared_with, [], "other recipients exposed");
+      check(
+        !JSON.stringify(visible).includes(hidden.id),
+        "hidden recipient disclosed",
+      );
+      check(
+        !JSON.stringify(visible).includes("Restricted"),
+        "restricted shared metadata",
+      );
+      equal(
+        (await both("run_saved_view", { id: shared.id })).items.map(
+          (t) => t.id,
+        ),
+        secret === reader ? [] : [id],
+        "shared view used the owner's query context",
+      );
+      for (const restrictedId of inaccessible)
+        await both("run_saved_view", { id: restrictedId }, 400);
+    });
+  }
+  const editShared = {
+    id: shared.id,
+    expected_revision: 1,
+    name: "Overwritten",
+    pinned: false,
+    search: { project: "BLUE" },
+  };
+  await operation(writer, "save_view", editShared, 403);
+  await operation(
+    writer,
+    "delete_view",
+    { id: shared.id, expected_revision: 1 },
+    403,
+  );
+  await operation(writer, "save_view", share, 403);
+  const limitedAdmin = (await issue(root.actor.id, ["BLUE"])).secret;
+  const limitedViews = (await operation(limitedAdmin, "list_saved_views"))
+    .items;
+  equal(limitedViews.length, 1, "owner saw an out-of-scope saved view");
+  check(
+    !JSON.stringify(limitedViews).includes(hidden.id),
+    "hidden recipient visible on limited owner credential",
+  );
+  await operation(limitedAdmin, "save_view", editShared, 403);
+  await operation(
+    limitedAdmin,
+    "save_view",
+    { ...editShared, shared_with: [] },
+    403,
+  );
+  await operation(
+    limitedAdmin,
+    "delete_view",
+    { id: shared.id, expected_revision: 1 },
+    403,
+  );
+  const changed = await seed("save_view", { ...editShared, shared_with: [] });
+  equal(changed.shared_with, [], "owner could not revoke shares");
+  await operation(reader, "run_saved_view", { id: shared.id }, 400);
+
   stage = "owner and agent deactivation";
   const workerSession = await auth(worker, "start_session");
   const disabled = await seed("save_identity", {

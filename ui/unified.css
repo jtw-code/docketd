@@ -1,0 +1,94 @@
+#unifiedDialog {
+  width: min(720px, 96vw);
+  overflow-wrap: anywhere;
+}
+#unifiedDialog .dismiss {
+  flex-shrink: 0;
+}
+#unifiedDialog fieldset {
+  border: none;
+  padding: 0;
+  margin: 0 0 14px;
+  min-width: 0;
+  max-height: 20vh;
+  overflow-y: auto;
+}
+#unifiedDialog legend {
+  color: var(--muted);
+  padding: 0;
+  font-weight: 600;
+}
+#unifiedDialog label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 7px 14px 0 0;
+  max-width: 100%;
+}
+#unifiedDialog input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin: 0;
+}
+.unified-query {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+#unifiedDialog small {
+  color: var(--muted);
+}
+.unified-status:not(:empty),
+.unified-errors:not(:empty) {
+  margin: 12px 0;
+  line-height: 1.5;
+}
+.unified-status {
+  color: var(--strong);
+  font-weight: 600;
+}
+.unified-errors {
+  color: var(--error);
+  max-height: 18vh;
+  overflow-y: auto;
+}
+.unified-results:not(:empty) {
+  max-height: 43vh;
+  overflow-y: auto;
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.unified-hit {
+  width: 100%;
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.45;
+  border: none;
+  border-radius: 0;
+  outline-offset: -3px;
+  padding: 12px 14px;
+}
+.unified-hit + .unified-hit {
+  border-top: 1px solid var(--line);
+}
+.unified-hit .hit-meta {
+  color: var(--strong);
+  margin: 0;
+}
+.unified-hit small {
+  font-weight: 400;
+}
+#unifiedDialog footer:not([hidden]) {
+  justify-content: space-between;
+  margin-top: 14px;
+}
+#unifiedDialog [hidden] {
+  display: none;
+}

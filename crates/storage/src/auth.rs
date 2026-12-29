@@ -1,7 +1,8 @@
 //! Only trusted boundaries construct access contexts. They cannot be deserialized
 //! from an operation submitted by a client.
 use anyhow::Result;
-use docketd_core::model::Actor;
+use docketd_core::model::{Actor, Identity, SavedView, Search};
+use docketd_query::{Expr, Field, Value as Literal};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -123,14 +124,63 @@ impl Access {
         id.split_once('-')
             .is_some_and(|(prefix, _)| self.can_read(&prefix.to_ascii_uppercase()))
     }
-    pub fn view_visible(&self, view: &docketd_core::model::SavedView) -> bool {
-        view.owner == self.actor.owner_id
-            && (self.projects.is_none()
-                || view
-                    .search
-                    .project
-                    .as_deref()
-                    .is_some_and(|p| self.can_read(p)))
+    pub fn can_share_views(&self) -> bool {
+        self.can_write()
+            && self.projects.is_none()
+            && self.actor.origin == docketd_core::Caller::Human
+    }
+    pub fn view_visible(&self, view: &SavedView, visible: &[Identity]) -> bool {
+        (view.owner == self.actor.owner_id || view.shared_with.contains(&self.actor.owner_id))
+            && (self.projects.is_none() || visible.iter().any(|p| p.id == view.owner))
+            && self.view_search_visible(&view.search, visible)
+    }
+    /// A hard search restriction protects results, but saved search metadata
+    /// can itself name other projects, tickets and identities. Check nested
+    /// predicates, including negative branches, before exposing that metadata.
+    pub fn view_search_visible(&self, search: &Search, visible: &[Identity]) -> bool {
+        if self.projects.is_none() {
+            return true;
+        }
+        if !search.project.as_deref().is_some_and(|p| self.can_read(p)) {
+            return false;
+        }
+        for id in [
+            &search.assignee_id,
+            &search.creator_id,
+            &search.contributor_id,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !id.is_empty() && !visible.iter().any(|p| p.id == *id) {
+                return false;
+            }
+        }
+        search.dql.as_deref().is_none_or(|dql| {
+            docketd_query::parse_for(dql, &self.actor.owner_id, visible).is_ok_and(|q| {
+                q.filter
+                    .as_ref()
+                    .is_none_or(|expr| self.view_expression_visible(expr))
+            })
+        })
+    }
+    fn view_expression_visible(&self, expr: &Expr) -> bool {
+        match expr {
+            Expr::And(items) | Expr::Or(items) => {
+                items.iter().all(|e| self.view_expression_visible(e))
+            }
+            Expr::Not(inner) => self.view_expression_visible(inner),
+            Expr::Predicate(p) => p.values.iter().all(|value| match (p.field, value) {
+                (Field::Project, Literal::Text(prefix)) => self.can_read(prefix),
+                (Field::Id, Literal::Text(id)) => {
+                    // Contains predicates can also name just the project or a numeric fragment.
+                    let prefix = id.split('-').next().unwrap_or_default();
+                    !prefix.bytes().any(|b| b.is_ascii_alphabetic())
+                        || self.can_read(&prefix.to_ascii_uppercase())
+                }
+                _ => true,
+            }),
+        }
     }
     pub fn authorize(&self, op: &docketd_core::model::Operation) -> Result<()> {
         use docketd_core::model::Operation::*;
@@ -151,11 +201,12 @@ impl Access {
                 self.ticket_visible(&p.id) && self.ticket_visible(&p.target_id)
             }
             SaveView(p) => {
-                self.projects.is_none()
-                    || p.search
-                        .project
-                        .as_deref()
-                        .is_some_and(|p| self.can_read(p))
+                (self.can_share_views() || p.shared_with.as_ref().is_none_or(Vec::is_empty))
+                    && (self.projects.is_none()
+                        || p.search
+                            .project
+                            .as_deref()
+                            .is_some_and(|p| self.can_read(p)))
             }
             DeleteView(_) => true,
         };

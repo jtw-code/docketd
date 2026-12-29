@@ -519,17 +519,27 @@ impl TransactionalWriter for SqliteStore {
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         caller.check(&identities::require_active(&tx, &caller.id)?)?;
         auth::recheck(&tx, access)?;
-        if access.projects.is_some() {
+        if matches!(op, Operation::SaveView(_) | Operation::DeleteView(_)) {
+            let visible = match &access.projects {
+                Some(scope) => auth::visible_users(&tx, scope, &caller.owner_id)?,
+                None => Vec::new(),
+            };
             let view_id = match &op {
-                Operation::SaveView(v) => v.id.as_deref(),
+                Operation::SaveView(v) => {
+                    ensure!(access.view_search_visible(&v.search, &visible), Forbidden);
+                    v.id.as_deref()
+                }
                 Operation::DeleteView(v) => Some(v.id.as_str()),
-                _ => None,
+                _ => unreachable!(),
             };
             if let Some(id) = view_id {
                 ensure!(
                     views::list(&tx, &caller.owner_id)?
                         .iter()
-                        .any(|v| v.id == id && access.view_visible(v)),
+                        .any(|v| v.id == id
+                            && v.owner == caller.owner_id
+                            && access.view_visible(v, &visible)
+                            && (v.shared_with.is_empty() || access.can_share_views())),
                     Forbidden
                 );
             }
@@ -681,7 +691,11 @@ impl ArchiveStore for SqliteStore {
         for link in a.links {
             links::restore(&tx, &link)?;
         }
-        for view in a.saved_views {
+        for mut view in a.saved_views {
+            // Never infer a share from fields injected into an older archive.
+            if a.version < 9 {
+                view.shared_with.clear();
+            }
             views::restore(&tx, &view)?;
         }
         for entry in a.activity {

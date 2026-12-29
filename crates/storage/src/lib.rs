@@ -16,6 +16,8 @@ pub trait IdentityRepository {
     fn visible_users(&self, access: &Access) -> Result<Vec<Identity>>;
 }
 pub trait ViewRepository {
+    /// All views owned by or explicitly shared with this human. Return
+    /// complete recipient lists internally so the service can verify shares.
     fn saved_views(&self, owner: &str) -> Result<Vec<SavedView>>;
 }
 pub trait TicketRepository {
@@ -176,13 +178,12 @@ impl Service {
         access.authorize(&operation)?;
         let scope = access.projects.as_deref();
         let users = || self.provider.visible_users(access);
-        let views = || -> Result<Vec<SavedView>> {
-            Ok(self
-                .provider
-                .saved_views(&actor.owner_id)?
-                .into_iter()
-                .filter(|v| access.view_visible(v))
-                .collect())
+        let directory = || -> Result<Vec<Identity>> {
+            if scope.is_some() {
+                users()
+            } else {
+                Ok(Vec::new())
+            }
         };
         if actor.id != Caller::DEFAULT_OWNER || actor.owner_id != Caller::DEFAULT_OWNER {
             let people = self.provider.identities()?;
@@ -201,11 +202,33 @@ impl Service {
         }
         match operation {
             ListUsers => Ok(json!(users()?)),
-            ListSavedViews => Ok(json!(views()?)),
+            ListSavedViews => {
+                let visible = directory()?;
+                let mut result = Vec::new();
+                for mut view in self.provider.saved_views(&actor.owner_id)? {
+                    if !access.view_visible(&view, &visible) {
+                        continue;
+                    }
+                    let shared = !view.shared_with.is_empty();
+                    if view.owner != actor.owner_id {
+                        view.shared_with.clear();
+                    } else if scope.is_some() {
+                        view.shared_with
+                            .retain(|id| visible.iter().any(|p| &p.id == id));
+                    }
+                    let mut value = json!(view);
+                    value["shared"] = json!(shared);
+                    result.push(value);
+                }
+                Ok(Value::Array(result))
+            }
             RunSavedView(input) => {
-                let view = views()?
+                let visible = directory()?;
+                let view = self
+                    .provider
+                    .saved_views(&actor.owner_id)?
                     .into_iter()
-                    .find(|v| v.id == input.id)
+                    .find(|v| v.id == input.id && access.view_visible(v, &visible))
                     .ok_or_else(|| anyhow::anyhow!("Saved view not found"))?;
                 let mut search = view.search;
                 search.offset = input.offset;
@@ -264,6 +287,7 @@ impl Service {
             mut mutation => {
                 let identities_changed = matches!(mutation, SaveIdentity(_));
                 let views_changed = matches!(mutation, SaveView(_) | DeleteView(_));
+                let saving_view = matches!(mutation, SaveView(_));
                 if let SaveView(input) = &mut mutation {
                     // A view starts with a fresh page. Keep the expression as
                     // written, so relative dates resolve anew on each run.
@@ -276,7 +300,12 @@ impl Service {
                 let publish = self.publish.lock().unwrap_or_else(|e| e.into_inner());
                 match self.provider.write(mutation, access)? {
                     Outcome::Unchanged(value) => Ok(value),
-                    Outcome::Committed { value, reviews } => {
+                    Outcome::Committed { mut value, reviews } => {
+                        if saving_view {
+                            value["shared"] = json!(value["shared_with"]
+                                .as_array()
+                                .is_some_and(|ids| !ids.is_empty()));
+                        }
                         let mut tickets = Vec::new();
                         if !views_changed && !identities_changed {
                             for (key, rev) in [("id", "revision"), ("target_id", "target_revision")]

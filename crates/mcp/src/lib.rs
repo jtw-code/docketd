@@ -116,7 +116,7 @@ impl Tools {
         self.execute(parts, Operation::AddProject(p)).await
     }
     #[tool(
-        description = "List the current user's saved searches, including their IDs, names, pins, scope, ordering and original DQL."
+        description = "List owned and shared searches visible to the current user, including IDs, owners, names, pins, scope, ordering and original DQL."
     )]
     async fn list_saved_views(&self, Extension(parts): Extension<Parts>) -> CallToolResult {
         self.execute(parts, Operation::ListSavedViews).await

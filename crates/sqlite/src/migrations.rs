@@ -3,7 +3,7 @@ use anyhow::{ensure, Context, Result};
 use docketd_core::model::{Archive, Ticket};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
-pub(super) const ARCHIVE_VERSION: u32 = 8;
+pub(super) const ARCHIVE_VERSION: u32 = 9;
 
 // Entry n upgrades SQLite user_version n to n + 1. Version zero covers
 // both an empty database and the original unversioned desktop schema.
@@ -32,6 +32,7 @@ const MIGRATIONS: &[fn(&Connection) -> Result<()>] = &[
     |db| Ok(db.execute_batch(include_str!("auth.sql"))?),
     |db| Ok(db.execute_batch(include_str!("scoped_index.sql"))?),
     |db| Ok(db.execute_batch(include_str!("audit.sql"))?),
+    |db| Ok(db.execute_batch(include_str!("view_shares.sql"))?),
 ];
 
 fn schema_version(db: &Connection) -> Result<usize> {

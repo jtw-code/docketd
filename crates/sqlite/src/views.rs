@@ -8,11 +8,17 @@ use docketd_core::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 
 fn load(db: &Connection, owner: Option<&str>) -> Result<Vec<SavedView>> {
     let mut stmt = db.prepare(
-        "SELECT id,owner,name,pinned,search,revision FROM saved_views
-         WHERE ?1 IS NULL OR owner=?1 ORDER BY owner,pinned DESC,name",
+        "SELECT id,owner,name,pinned,search,revision,
+               (SELECT json_group_array(viewer ORDER BY viewer)
+                  FROM view_shares WHERE view_id=v.id)
+           FROM saved_views v
+          WHERE ?1 IS NULL OR owner=?1 OR id IN
+                (SELECT view_id FROM view_shares WHERE viewer=?1)
+          ORDER BY owner,pinned DESC,name",
     )?;
     let rows = stmt.query_map([owner], |row| {
         let raw: String = row.get(4)?;
@@ -22,6 +28,13 @@ fn load(db: &Connection, owner: Option<&str>) -> Result<Vec<SavedView>> {
         Ok(SavedView {
             id: row.get(0)?,
             owner: row.get(1)?,
+            shared_with: serde_json::from_str(&row.get::<_, String>(6)?).map_err(|err| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    6,
+                    rusqlite::types::Type::Text,
+                    Box::new(err),
+                )
+            })?,
             name: row.get(2)?,
             pinned: row.get(3)?,
             search,
@@ -39,7 +52,12 @@ pub(super) fn export(db: &Connection) -> Result<Vec<SavedView>> {
     load(db, None)
 }
 
-fn persist(db: &Connection, view: &SavedView, expected: Option<i64>) -> Result<()> {
+fn persist(
+    db: &Connection,
+    view: &SavedView,
+    expected: Option<i64>,
+    restoring: bool,
+) -> Result<()> {
     ensure!(
         required(&view.owner, usize::MAX),
         "Missing saved view owner"
@@ -57,6 +75,30 @@ fn persist(db: &Connection, view: &SavedView, expected: Option<i64>) -> Result<(
         "Invalid saved view ID"
     );
     ensure!(view.revision > 0, "Invalid saved view revision");
+    let mut recipients = HashSet::new();
+    for id in &view.shared_with {
+        ensure!(
+            id != &view.owner && id != docketd_core::Caller::DEFAULT_OWNER && recipients.insert(id),
+            "Choose distinct people other than yourself and Default User"
+        );
+        let person = identities::get(db, id)?;
+        ensure!(
+            person.owner_id.is_none(),
+            "Only people can receive shared views"
+        );
+        // A restored share may predate a deactivation. Preserve the record
+        // without giving a deactivated person access or creating new shares.
+        if !restoring && !person.active {
+            ensure!(
+                db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM view_shares WHERE view_id=? AND viewer=?)",
+                    params![view.id, id],
+                    |r| r.get::<_, bool>(0)
+                )?,
+                "Choose an active recipient"
+            );
+        }
+    }
     let search = serde_json::to_string(&view.search)?;
     let result = if let Some(previous) = expected {
         db.execute(
@@ -91,10 +133,16 @@ fn persist(db: &Connection, view: &SavedView, expected: Option<i64>) -> Result<(
         {
             bail!("A saved view with this name already exists")
         }
-        Ok(0) => stale(db, &view.id, &view.owner),
-        Ok(_) => Ok(()),
-        Err(error) => Err(error.into()),
+        Ok(0) => return stale(db, &view.id, &view.owner),
+        Ok(_) => (),
+        Err(error) => return Err(error.into()),
     }
+    db.execute("DELETE FROM view_shares WHERE view_id=?", [&view.id])?;
+    let mut insert = db.prepare_cached("INSERT INTO view_shares(view_id,viewer) VALUES(?,?)")?;
+    for id in &view.shared_with {
+        insert.execute(params![view.id, id])?;
+    }
+    Ok(())
 }
 
 pub(super) fn restore(db: &Connection, view: &SavedView) -> Result<()> {
@@ -102,7 +150,7 @@ pub(super) fn restore(db: &Connection, view: &SavedView) -> Result<()> {
         identities::get(db, &view.owner)?.owner_id.is_none(),
         "Saved views must belong to people"
     );
-    persist(db, view, None)
+    persist(db, view, None, true)
 }
 
 fn stale(db: &Connection, id: &str, owner: &str) -> Result<()> {
@@ -137,15 +185,31 @@ pub(super) fn write(db: &Connection, op: Operation, owner: &str) -> Result<Value
                 ),
                 _ => bail!("Supply both id and expected_revision to edit an existing view"),
             };
+            // The caller's transaction binds the old recipients, revision
+            // comparison and share replacement to one snapshot.
+            let mut shared_with = match input.shared_with {
+                Some(ids) => ids,
+                None if input.expected_revision.is_some() => {
+                    let mut stmt = db.prepare(
+                        "SELECT viewer FROM view_shares JOIN saved_views ON view_id=id
+                         WHERE id=? AND owner=?",
+                    )?;
+                    let rows = stmt.query_map(params![id, owner], |r| r.get(0))?;
+                    rows.collect::<rusqlite::Result<_>>()?
+                }
+                None => Vec::new(),
+            };
+            shared_with.sort_unstable();
             let view = SavedView {
                 id,
                 owner: owner.into(),
+                shared_with,
                 name: input.name.trim().into(),
                 pinned: input.pinned,
                 search: input.search,
                 revision,
             };
-            persist(db, &view, input.expected_revision)?;
+            persist(db, &view, input.expected_revision, false)?;
             Ok(json!(view))
         }
         Operation::DeleteView(input) => {
@@ -179,6 +243,7 @@ mod tests {
         Operation::SaveView(SaveView {
             id: id.map(str::to_owned),
             expected_revision,
+            shared_with: None,
             name: name.to_owned(),
             pinned,
             search: serde_json::from_value(json!({

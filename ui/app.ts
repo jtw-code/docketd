@@ -117,6 +117,9 @@ interface Receipt {
 }
 type ViewSearch = Partial<ReturnType<typeof searchOptions>>;
 interface SavedView {
+  owner: string;
+  shared?: boolean;
+  shared_with?: string[];
   id: string;
   name: string;
   pinned: boolean;
@@ -556,6 +559,29 @@ function currentViewSearch() {
     dql: val("dql").trim() ? val("dql") : undefined,
   };
 }
+function mayShare() {
+  const access = activeAccess();
+  return (
+    !!access?.write &&
+    access.projects === null &&
+    access.actor.origin === "human"
+  );
+}
+function viewAccess(v: SavedView) {
+  const owner = activeAccess()?.actor.id ?? "default";
+  return {
+    label:
+      v.owner !== owner
+        ? " · From " + person(v.owner)
+        : v.shared
+          ? " · Shared"
+          : "",
+    edit:
+      v.owner === owner &&
+      (!v.shared || mayShare()) &&
+      activeAccess()?.write !== false,
+  };
+}
 function editView(view?: SavedView, copy = false) {
   editingView = copy ? undefined : view;
   el("viewError").textContent = "";
@@ -568,6 +594,29 @@ function editView(view?: SavedView, copy = false) {
   el("viewForm").hidden = false;
   field("viewName").value = copy ? view!.name + " copy" : (view?.name ?? "");
   checkbox("viewPinned").checked = copy ? false : (view?.pinned ?? true);
+  const shares = el("viewRecipients");
+  shares.replaceChildren();
+  const recipients = copy ? [] : (view?.shared_with ?? []);
+  for (const user of people) {
+    if (
+      !mayShare() ||
+      user.id === activeAccess()?.actor.id ||
+      user.id === "default" ||
+      user.owner_id ||
+      (!user.active && !recipients.includes(user.id))
+    )
+      continue;
+    const label = node("label", "", "startup");
+    const box = node("input");
+    box.type = "checkbox";
+    box.value = user.id;
+    box.checked = recipients.includes(user.id);
+    label.append(box, person(user.id));
+    shares.append(label);
+  }
+  el("shareView").hidden = !mayShare();
+  if (!shares.childElementCount)
+    shares.append(node("small", "No other people available."));
   describeView(view?.search ?? currentViewSearch());
   el("useCurrent").hidden = !view;
   el("deleteView").hidden = !editingView;
@@ -580,9 +629,9 @@ function showViews() {
   el("viewError").textContent = "";
   const list = el("viewList");
   list.hidden = false;
-  list.replaceChildren(
-    action("Save current view", () => editView(), "primary"),
-  );
+  list.replaceChildren();
+  if (activeAccess()?.write !== false)
+    list.append(action("Save current view", () => editView(), "primary"));
   if (!views.length)
     list.append(
       node(
@@ -592,19 +641,22 @@ function showViews() {
     );
   for (const v of views) {
     const row = node("div", "", "row");
-    const button = action((v.pinned ? "★ " : "") + v.name, () => applyView(v));
-    button.title = v.name;
-    row.append(
-      button,
-      action("Edit", () => editView(v)),
-      action("Duplicate", () => editView(v, true)),
+    const access = viewAccess(v);
+    const button = action((v.pinned ? "★ " : "") + v.name + access.label, () =>
+      applyView(v),
     );
+    button.title = v.name;
+    row.append(button);
+    if (access.edit) row.append(action("Edit", () => editView(v)));
+    if (activeAccess()?.write !== false)
+      row.append(action("Duplicate", () => editView(v, true)));
     list.append(row);
   }
 }
 el("views").onclick = () => {
   showViews();
   viewDialog.showModal();
+  void loadViews();
 };
 el("backToViews").onclick = showViews;
 el("useCurrent").onclick = () => describeView(currentViewSearch());
@@ -634,6 +686,15 @@ el("viewForm").onsubmit = async (e) => {
       expected_revision: editingView?.revision,
       name: val("viewName"),
       pinned: checkbox("viewPinned").checked,
+      shared_with:
+        mayShare() && !el("shareView").hidden
+          ? Array.from(
+              el("viewRecipients").querySelectorAll<HTMLInputElement>(
+                "input:checked",
+              ),
+              (i) => i.value,
+            )
+          : undefined,
       search: {
         ...viewSearch,
         dql: val("viewDql").trim() ? val("viewDql") : undefined,
@@ -1854,6 +1915,17 @@ async function start() {
   await refresh();
   await mountWorkspaces({
     person,
+    openTicket: async (id) => {
+      if (selected && selected !== id && !(await leaveComment(selected)))
+        return;
+      clearFilters();
+      field("query").value = id;
+      await refresh(true);
+      if (selected !== id)
+        message(
+          "Ticket unavailable. Check the workspace and your permissions.",
+        );
+    },
     notify: message,
     guard: () => guardDraftsBeforeLeaving("workspace"),
     hasDrafts: (key) => workspaceDrafts(key).all.length > 0,

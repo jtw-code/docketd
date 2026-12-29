@@ -431,7 +431,7 @@ fn target_versions_preserve_retries_sort_filter_clear_and_restore() {
     .unwrap();
     assert!(read().is_null());
     let archive = db.export().unwrap();
-    assert_eq!(archive.version, 8);
+    assert_eq!(archive.version, 9);
     let dest = empty();
     dest.restore(archive.clone()).unwrap();
     assert_eq!(json!(dest.export().unwrap()), json!(archive));
@@ -854,6 +854,126 @@ fn saved_views_keep_scope_sort_and_relative_dates_across_restarts_and_backups() 
     );
     drop(db);
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn explicit_view_shares_run_as_recipient_survive_restore_and_revoke() {
+    use docketd_core::model::Actor;
+    let db = empty();
+    add_project(&db);
+    let person = |name: &str, owner: Option<&Actor>| {
+        let value = db.run(serde_json::from_value(json!({
+            "op":"save_identity", "input":{"name":name,"active":true,"owner_id":owner.map(|p|&p.id)}
+        })).unwrap(),Caller::Human).unwrap();
+        let id = value["id"].as_str().unwrap().to_string();
+        Actor {
+            owner_id: owner.map_or_else(|| id.clone(), |p| p.id.clone()),
+            id,
+            origin: if owner.is_some() {
+                Caller::Agent
+            } else {
+                Caller::Human
+            },
+        }
+    };
+    let alice = person("Alice", None);
+    let bob = person("Bob", None);
+    let carol = person("Carol", None);
+    let bot = person("Codex", Some(&alice));
+    let run = |db: &Store, actor: &Actor, op: &str, input: Value| {
+        db.run_as(
+            serde_json::from_value(json!({"op":op,"input":input})).unwrap(),
+            actor,
+        )
+    };
+    for p in [&alice, &bob] {
+        run(
+            &db,
+            p,
+            "create_ticket",
+            json!({"title":"Mine","project":"DKT","assignee_id":p.id}),
+        )
+        .unwrap();
+    }
+    let mut data = json!({"name":"Mine","search":{"project":"DKT","dql":"assignee = currentUser()"},"pinned":true});
+    let invalid = [
+        json!([alice.id]),
+        json!([bot.id]),
+        json!(["default"]),
+        json!(["missing"]),
+        json!([bob.id, bob.id]),
+    ];
+    for recipients in &invalid {
+        data["shared_with"] = recipients.clone();
+        assert!(run(&db, &alice, "save_view", data.clone()).is_err());
+    }
+    data["shared_with"] = json!([bob.id, carol.id]);
+    assert!(run(&db, &bot, "save_view", data.clone()).is_err());
+    let view = run(&db, &alice, "save_view", data.clone()).unwrap();
+    assert_eq!(view["shared"], true);
+    let lookup = json!({"id":view["id"]});
+    for (actor, id) in [(&alice, "DKT-1"), (&bob, "DKT-2")] {
+        let result = run(&db, actor, "run_saved_view", lookup.clone()).unwrap();
+        assert_eq!(result.as_array().unwrap().len(), 1);
+        assert_eq!(result[0]["id"], id);
+    }
+    let shared = db.run_as(Operation::ListSavedViews, &bob).unwrap();
+    assert_eq!(shared[0]["owner"], alice.id);
+    assert_eq!(shared[0]["shared_with"], json!([]));
+    assert!(!shared.to_string().contains(&carol.id));
+    data["id"] = view["id"].clone();
+    data["expected_revision"] = json!(1);
+    data.as_object_mut().unwrap().remove("shared_with");
+    for actor in [&bob, &bot] {
+        assert!(run(&db, actor, "save_view", data.clone()).is_err());
+        assert!(run(
+            &db,
+            actor,
+            "delete_view",
+            json!({"id":view["id"],"expected_revision":1})
+        )
+        .is_err());
+    }
+    let legacy_edit = run(&db, &alice, "save_view", data.clone()).unwrap();
+    assert_eq!(legacy_edit["shared_with"], view["shared_with"]);
+    let backup = db.export().unwrap();
+    let restored = empty();
+    restored.restore(backup.clone()).unwrap();
+    assert_eq!(
+        restored.run_as(Operation::ListSavedViews, &bob).unwrap()[0]["id"],
+        view["id"]
+    );
+    assert_eq!(json!(restored.export().unwrap()), json!(backup));
+    for recipients in invalid {
+        let mut bad = backup.clone();
+        bad.saved_views[0].shared_with = serde_json::from_value(recipients).unwrap();
+        let fresh = empty();
+        assert!(fresh.restore(bad).is_err());
+        assert!(fresh.export().unwrap().projects.is_empty());
+    }
+    let mut legacy = backup;
+    legacy.version = 8;
+    let old = empty();
+    old.restore(legacy).unwrap();
+    assert_eq!(
+        old.run_as(Operation::ListSavedViews, &bob).unwrap(),
+        json!([])
+    );
+    data["shared_with"] = json!([]);
+    assert!(run(&db, &alice, "save_view", data.clone()).is_err());
+    assert!(run(&db, &bob, "run_saved_view", lookup.clone()).is_ok());
+    data["expected_revision"] = json!(2);
+    let private = run(&db, &alice, "save_view", data).unwrap();
+    assert_eq!(private["shared"], false);
+    assert!(run(&db, &bob, "run_saved_view", lookup.clone()).is_err());
+    run(
+        &restored,
+        &alice,
+        "delete_view",
+        json!({"id":view["id"],"expected_revision":2}),
+    )
+    .unwrap();
+    assert!(run(&restored, &bob, "run_saved_view", lookup).is_err());
 }
 
 #[test]

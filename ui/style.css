@@ -1135,3 +1135,20 @@ aside > section {
   border-radius: 6px;
   user-select: all;
 }
+
+#shareView {
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#viewRecipients {
+  max-height: 160px;
+  overflow: auto;
+}
+#workspaceBar .row select {
+  min-width: 0;
+  flex: 1;
+}
+#workspaceBar .row button {
+  flex: 0 0 auto;
+}

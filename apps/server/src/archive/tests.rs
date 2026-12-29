@@ -88,7 +88,7 @@ fn recover_populated_workspace_with_assignment_views_and_retry_history() -> Resu
     // The backing store remains open during an online export.
     backup(&source, &archive)?;
     let mut snapshot = read(&archive)?;
-    assert_eq!(snapshot.version, 8);
+    assert_eq!(snapshot.version, 9);
     assert_eq!(snapshot.tickets[0].id, "APP-1");
     assert_eq!(snapshot.tickets[0].assignee_id.as_ref(), Some(&actor.id));
     assert_eq!(

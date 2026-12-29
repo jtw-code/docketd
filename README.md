@@ -27,7 +27,7 @@ See [workspace architecture and build commands](docs/architecture.md). Only laun
 
 For a local Apple Silicon bundle run `npm run tauri build -- --bundles app` to create `src-tauri/target/release/bundle/macos/docketd.app`. Pass `--hidden` to the executable to start in the background. The first launch starts with no projects. Every ticket requires an explicit project. Select **+ New project** between **Settings** and **New ticket** or in the new ticket form. Each project has a permanent prefix and its own ticket counter.
 
-Use [desktop workspaces](docs/workspaces.md) to switch between local projects and remote servers. Administrators can [manage access](docs/administration.md) and [search security history](docs/audit.md).
+See [MCP client configuration, pairing and tool contracts](docs/mcp.md). Use [desktop workspaces](docs/workspaces.md) to switch between local projects and remote servers. Administrators can [manage access](docs/administration.md) and [search security history](docs/audit.md).
 
 The [standalone server](docs/server.md) runs the same operations on a separate SQLite database. For shared use, [enroll an administrator and issue individual credentials](docs/api.md) and [configure HTTPS](docs/tls.md). The [monitoring guide](docs/monitoring.md) covers logs, probes and Prometheus metrics.
 
@@ -168,7 +168,7 @@ The pinned nookdb-core 1.1.0 source exposes transactions but lacks a ranked full
 | Linux | `$XDG_DATA_HOME/dev.docketd.desktop` or `~/.local/share/dev.docketd.desktop` |
 | Windows | `%LOCALAPPDATA%\dev.docketd.desktop` |
 
-**Export JSON** writes a new file with version 8 (restore also accepts versions 1–7), assignment and actor history, people, owned agents, saved views, project counters, projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. See [migration and recovery instructions](docs/recovery.md). **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
+**Export JSON** writes a new file with version 9 (restore also accepts versions 1–8), assignment and actor history, people, owned agents, saved views and their recipients, project counters, projects, tickets with target versions, ticket relationships, notes, closure references and retry records. Treat backups as private. See [migration and recovery instructions](docs/recovery.md). **Restore** accepts a trusted archive into an empty installation and rebuilds the search index and ID counters transactionally. For recovery on the same machine quit first and keep the original data directory intact under another name. Start a fresh instance and restore.
 
 ## Verification and release
 

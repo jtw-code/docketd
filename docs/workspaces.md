@@ -24,3 +24,13 @@ The tray review count and backup tools refer to the local installation. The anon
 ## Verification
 
 `bash tests/workspaces/run.sh` tests two isolated authenticated servers and a third embedded database, duplicate ticket IDs, concurrent edits, a process kill and resynchronization. `bash tests/access-ui/run.sh` exercises the settings and draft flows with simulated desktop calls. The Rust tests substitute an in-memory vault. Test actual keychain access and native window behavior only in disposable OS profiles.
+
+## Search across workspaces
+
+Choose **Search workspaces** after connecting to a remote. Check each workspace that should receive the search text or DQL. Only Local starts selected. A search can send sensitive text to every checked server. Each server resolves identity functions and permissions independently. The merged results show the workspace for every ticket and sort by update time, then workspace and ticket ID. Omit `ORDER BY` for this search. Open a result to switch to its original workspace.
+
+If one search fails, the dialog reports partial results and offers a retry. Each page fetches current data. When a page boundary changes, restart the search to avoid silently skipping or duplicating tickets. Independent servers have no shared snapshot.
+
+## Share a saved view
+
+Open **Views → Save current view** or edit a view you own. A person with workspace-wide write access can choose recipients. A new view starts private. Recipients can run the query with their own permissions and duplicate it to make an independent copy. They cannot edit the original or see other recipients. Clear all recipients and save to stop sharing. Scoped viewers need a permitted project selected in the saved search. Keep private information out of names, text filters and DQL you share.

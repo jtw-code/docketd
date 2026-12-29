@@ -1,3 +1,4 @@
+import { openUnified, unifiedConnectionChanged } from "./unified.js";
 import { pairAgent } from "./pairing.js";
 import { openAccess } from "./access.js";
 import { confirmDraft } from "./draft-ui.js";
@@ -60,6 +61,7 @@ let hooks: {
   hasDrafts: (id: string) => boolean;
   notify: (message: string) => void;
   person: (id: string) => string;
+  openTicket: (id: string) => Promise<void>;
 };
 export const workspace = () => active;
 export const workspaceName = () => profiles.get(active)?.name ?? "Local";
@@ -340,6 +342,25 @@ async function change(id: string, force = false) {
 export async function mountWorkspaces(callbacks: typeof hooks) {
   hooks = callbacks;
   byId("addWorkspace").onclick = () => editor();
+  byId("unified").onclick = () => {
+    const sources = [
+      { id: local, name: "Local" },
+      ...[...profiles.values()]
+        .filter((p) => connections.has(p.id))
+        .map(({ id, name }) => ({ id, name })),
+    ];
+    if (sources.length === 1) {
+      hooks.notify("Connect to a remote workspace to include it in search.");
+      return;
+    }
+    openUnified(sources, async (id, ticket) => {
+      try {
+        if (await change(id)) await hooks.openTicket(ticket);
+      } catch (e) {
+        hooks.notify(String(e));
+      }
+    });
+  };
   byId("pairAgent").onclick = () =>
     pairAgent(
       active,
@@ -373,6 +394,7 @@ export async function mountWorkspaces(callbacks: typeof hooks) {
       const { workspace: id, event: e, slot } = payload;
       const p = profiles.get(id);
       if (!p || p.slot !== slot) return;
+      if (e.kind !== "change") unifiedConnectionChanged(id);
       const current = connections.get(id);
       if (e.kind === "offline") {
         connections.set(id, {

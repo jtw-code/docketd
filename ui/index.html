@@ -6,6 +6,7 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="people.css" />
     <link rel="stylesheet" href="access.css" />
+    <link rel="stylesheet" href="unified.css" />
     <script src="markdown-it.min.js"></script>
     <script type="module" src="app.js"></script>
   </head>
@@ -23,7 +24,12 @@
       <aside>
         <section>
           <div id="workspaceBar" hidden>
-            <select id="workspace" aria-label="Active workspace"></select>
+            <div class="row">
+              <select id="workspace" aria-label="Active workspace"></select
+              ><button type="button" id="unified" aria-haspopup="dialog">
+                Search workspaces
+              </button>
+            </div>
             <div class="workspace-meta">
               <small id="workspaceStatus" role="status"></small>
               <button id="retryWorkspace" hidden>Reconnect</button>
@@ -145,6 +151,15 @@
           ></textarea>
         </label>
         <small id="viewSummary"></small>
+        <fieldset id="shareView" hidden>
+          <legend>Share with people</legend>
+          <small
+            >Private by default. Recipients can see the query and run it with
+            their own access. A project filter is required for scoped
+            recipients.</small
+          >
+          <div id="viewRecipients"></div>
+        </fieldset>
         <button id="useCurrent" type="button">
           Use current filters and sort
         </button>

@@ -64,6 +64,7 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   };
   const server = { profile, access, capabilities: { version: "1.0.0" } };
   const time = "2026-01-01T00:00:00Z";
+  let shared;
   let revision = 1;
   let paused;
   let failed = false;
@@ -119,8 +120,12 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
     switch (operation.op) {
       case "list_projects":
         return [{ prefix: "APP", name: workspace + " project" }];
+      case "save_view":
+        shared = operation.input.shared_with;
+        return { id: "saved" };
       case "list_users":
         return [
+          { id: "bob", name: "Bob", active: true, owner_id: null },
           {
             id: "abc",
             name: workspace + " principal",
@@ -184,6 +189,21 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   assert.match(el("detail").textContent, /east principal/);
   assert.equal(el("inbox").textContent, "In review · 9");
   assert.equal(el("access").hidden, false);
+  el("views").click();
+  await tick();
+  el("viewList").querySelector("button").click();
+  type("viewName", "Shared with Bob");
+  const recipient = el("viewRecipients").querySelector("input");
+  assert.equal(recipient.value, "bob");
+  recipient.click();
+  el("viewForm").querySelector("button[type=submit]").click();
+  await tick();
+  assert.deepEqual(shared, ["bob"]);
+  el("viewDialog").close();
+  el("unified").click();
+  await tick();
+  assert.match(el("unifiedDialog").textContent, /East/);
+  el("unifiedDialog").querySelector(".dismiss").click();
   type("comment", "private east draft");
   const cancel = change("local");
   await tick();

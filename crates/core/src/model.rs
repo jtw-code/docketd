@@ -250,6 +250,8 @@ record!(SaveIdentity {
 record!(SavedView {
     id: String,
     owner: String,
+    #[serde(default)]
+    shared_with: Vec<String>,
     name: String,
     pinned: bool,
     search: Search,
@@ -258,6 +260,9 @@ record!(SavedView {
 record!(SaveView {
     id: Option<String>,
     expected_revision: Option<i64>,
+    /// Explicit recipient human IDs. Omit to preserve existing shares, or send [] for private.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shared_with: Option<Vec<String>>,
     name: String,
     pinned: bool,
     search: Search
