@@ -64,3 +64,5 @@ histogram_quantile(0.95, sum by (instance, le) (rate(docketd_http_duration_secon
 ## Isolated verification
 
 Run `tests/monitoring/run.sh` with Docker Compose and the locked JavaScript dependencies installed. The runner starts a disposable server, a client and Prometheus without publishing ports. It checks authenticated HTTP and MCP requests, a revision conflict, a failed authentication, a temporary storage failure and recovery, a real Prometheus query, and log redaction and correlation. The client temporarily renames a table in its private test volume. The runner removes the test project and volumes on exit.
+
+See the [optional Grafana dashboard](grafana.md) for an importable example and tested Prometheus queries.
