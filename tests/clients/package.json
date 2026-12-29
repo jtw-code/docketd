@@ -1,0 +1,8 @@
+{
+  "name": "docketd-client-contracts",
+  "private": true,
+  "dependencies": {
+    "@modelcontextprotocol/inspector": "2.21.0",
+    "@openai/codex": "0.180.0"
+  }
+}

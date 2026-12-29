@@ -184,10 +184,11 @@ After `npm ci`, run each suite from the repository root with Docker Compose avai
 bash tests/access/run.sh
 bash tests/mcpproxy/run.sh
 bash tests/bridge/run.sh
+bash tests/clients/run.sh
 ```
 
 - [Direct access](../tests/access/check.mjs) compares MCP `whoami` to HTTP, exercises session renewal and sign-out, and checks that BLUE-only credentials cannot read GOLD.
 - [MCPProxy](../tests/mcpproxy/check.mjs) checks `alice__whoami` and `bob__whoami`, the TEAM-only denial for VAULT, shared attribution, token rotation and restart.
 - [Desktop bridge](../tests/bridge/check.mjs) checks the same ticket ID in separate local and remote stores, matching direct and paired identities, rejected credentials, denied reads on PRIVATE and independent unpairing and revocation. Its headless fixture uses port 47832 and profile aliases so the upstream can occupy 47831.
 
-The tests use the real Node MCP SDK, Rust handlers and MCPProxy Server. SDK client names simulate Codex. They exercise the protocol with generated secrets, leaving the native desktop UI, OS credential prompts, example keyring substitutions and loading Codex configuration outside their coverage.
+The [client interoperability suite](../tests/clients/README.md) loads two MCP registrations in a real Codex app server, one direct and one through MCPProxy. MCP Inspector and the SDK exercise independent credentials. All paths verify the caller, test a denied project, add a note and replay it. This exercise uses synthetic projects with no account login or model turn. Native desktop UI and system credential prompts require separate checks.

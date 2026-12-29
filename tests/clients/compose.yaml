@@ -1,0 +1,45 @@
+# Reuse the authenticated loopback server and pinned MCPProxy image.
+services:
+  prepare:
+    command:
+      - sh
+      - -ec
+      - |
+        if test -d /seed; then
+          mkdir -p /build/cargo/registry
+          cp -R /seed/index /seed/cache /build/cargo/registry/
+        fi
+        cargo build --locked --package docketd-server
+  tools:
+    image: node:22-bookworm-slim
+    networks: [prepare]
+    working_dir: /clients
+    volumes:
+      - ./tests/clients:/contracts:ro
+      - tools:/clients
+    command:
+      [
+        "sh",
+        "-ec",
+        "cp /contracts/package*.json . && npm ci --ignore-scripts --no-audit --no-fund",
+      ]
+  events-client:
+    volumes:
+      - ./tests/clients:/source/tests/clients:ro
+      - credentials:/credentials
+  actual:
+    image: node:22-bookworm-slim
+    network_mode: service:events-server
+    read_only: true
+    working_dir: /source
+    tmpfs: [/tmp]
+    environment:
+      DOCKETD_CLIENTS_TEST: ${COMPOSE_PROJECT_NAME}
+    volumes:
+      - ./tests/clients:/source/tests/clients:ro
+      - ./node_modules:/source/node_modules:ro
+      - tools:/clients:ro
+      - credentials:/credentials:ro
+volumes:
+  credentials:
+  tools:
