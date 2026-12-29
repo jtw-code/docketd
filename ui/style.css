@@ -1125,3 +1125,13 @@ aside > section {
   overflow-y: auto;
   flex-shrink: 0;
 }
+
+#pairAgentDialog code {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  margin: 10px 0;
+  background: var(--code);
+  border-radius: 6px;
+  user-select: all;
+}

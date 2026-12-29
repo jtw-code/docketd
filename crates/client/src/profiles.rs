@@ -13,7 +13,16 @@ pub trait Vault: Send + Sync {
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct Pairing {
+    pub agent: String,
+    pub digest: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Profile {
+    #[serde(default)]
+    pub agents: Vec<Pairing>,
     pub id: String,
     pub name: String,
     pub endpoint: String,
@@ -40,6 +49,18 @@ impl Profile {
             || !validate_endpoint(&self.endpoint).is_ok_and(|value| value == self.endpoint)
         {
             return Err(BAD.into());
+        }
+        for (index, agent) in self.agents.iter().enumerate() {
+            if agent.agent.len() != 32
+                || !agent.agent.bytes().all(|c| c.is_ascii_hexdigit())
+                || agent.digest.len() != 64
+                || !agent.digest.bytes().all(|c| c.is_ascii_hexdigit())
+                || self.agents[..index]
+                    .iter()
+                    .any(|v| v.agent == agent.agent || v.digest == agent.digest)
+            {
+                return Err("Invalid or duplicate agent connection".into());
+            }
         }
         Ok(())
     }
@@ -135,6 +156,7 @@ impl<V: Vault> Profiles<V> {
             list.retain(|p| p.id != old.id);
         }
         let p = Profile {
+            agents: previous.map(|p| p.agents.clone()).unwrap_or_default(),
             id: previous
                 .map(|p| p.id.clone())
                 .unwrap_or_else(|| Uuid::new_v4().to_string()),
@@ -173,7 +195,72 @@ impl<V: Vault> Profiles<V> {
         }
         Ok(p)
     }
+    fn agent_slot(p: &Profile, pair: &Pairing) -> String {
+        format!("agent.{}.{}.{}", p.id, pair.agent, pair.digest)
+    }
+    pub fn agent_token(&self, id: &str, pair: &Pairing) -> Result<(Profile, String), String> {
+        let profile = self.lookup(id)?;
+        if !profile.agents.contains(pair) {
+            return Err("Unknown agent".into());
+        }
+        let raw = self.vault.get(&Self::agent_slot(&profile, pair))?;
+        let stored: Stored = serde_json::from_str(&raw).map_err(|_| "Re-pair this agent")?;
+        if profile.endpoint != stored.endpoint || profile.actor_id != stored.actor_id {
+            return Err("Pairing mismatch".into());
+        }
+        Ok((profile, stored.token))
+    }
+    pub fn pair(&self, previous: &Profile, pair: Pairing, token: String) -> Result<(), String> {
+        let mut list = self.list()?;
+        let p = list
+            .iter_mut()
+            .find(|p| *p == previous)
+            .ok_or("Reload workspace settings")?;
+        let key = Self::agent_slot(p, &pair);
+        p.agents.push(pair);
+        p.check()?;
+        let raw = serde_json::to_string(&Stored {
+            actor_id: p.actor_id.clone(),
+            endpoint: p.endpoint.clone(),
+            token,
+        })
+        .map_err(|_| "Cannot encode agent")?;
+        self.vault.put(&key, &raw)?;
+        if let Err(e) = self.persist(&list) {
+            self.vault.remove(&key)?;
+            return Err(e);
+        }
+        Ok(())
+    }
+    pub fn unpair(&self, id: &str, actor: &str) -> Result<String, String> {
+        let mut list = self.list()?;
+        let p = list
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or("Unknown workspace")?;
+        let pos = p
+            .agents
+            .iter()
+            .position(|v| v.agent == actor)
+            .ok_or("Unknown agent")?;
+        let pair = p.agents.remove(pos);
+        let key = Self::agent_slot(p, &pair);
+        self.persist(&list)?;
+        if let Err(e) = self.vault.remove(&key) {
+            list.iter_mut()
+                .find(|p| p.id == id)
+                .unwrap()
+                .agents
+                .push(pair);
+            self.persist(&list)?;
+            return Err(e);
+        }
+        Ok(pair.digest)
+    }
     pub fn remove(&self, previous: &Profile) -> Result<(), String> {
+        if !previous.agents.is_empty() {
+            return Err("Disconnect paired agents before removing the workspace".into());
+        }
         let mut list = self.list()?;
         if !list.contains(previous) {
             return Err("Workspace settings changed. Reload and try again.".into());
@@ -212,6 +299,35 @@ mod tests {
             self.0.lock().unwrap().remove(key);
             Ok(())
         }
+    }
+    #[test]
+    fn agent_slots_are_scoped_separate_and_removable() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("workspaces.json");
+        let profiles = Profiles::new(file.clone(), Fake::default());
+        let p = profiles
+            .save(
+                None,
+                "First",
+                "https://one.test",
+                &"a".repeat(32),
+                &"b".repeat(64),
+            )
+            .unwrap();
+        let pair = Pairing {
+            agent: "c".repeat(32),
+            digest: "d".repeat(64),
+        };
+        let token = "e".repeat(64);
+        profiles.pair(&p, pair.clone(), token.clone()).unwrap();
+        let updated = profiles.lookup(&p.id).unwrap();
+        assert!(!fs::read_to_string(&file).unwrap().contains(&token));
+        assert_eq!(profiles.agent_token(&p.id, &pair).unwrap().1, token);
+        assert!(profiles.remove(&updated).is_err());
+        assert!(profiles.pair(&updated, pair.clone(), token).is_err());
+        assert_eq!(profiles.unpair(&p.id, &pair.agent).unwrap(), pair.digest);
+        assert!(profiles.agent_token(&p.id, &pair).is_err());
+        assert_eq!(profiles.credential(&p).unwrap(), "b".repeat(64));
     }
     #[test]
     fn credentials_never_follow_metadata_edits_or_other_accounts() {

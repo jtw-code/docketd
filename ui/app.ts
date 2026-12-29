@@ -1853,6 +1853,7 @@ async function start() {
   await Promise.all([projects(), connection(), loadViews(), loadPeople()]);
   await refresh();
   await mountWorkspaces({
+    person,
     notify: message,
     guard: () => guardDraftsBeforeLeaving("workspace"),
     hasDrafts: (key) => workspaceDrafts(key).all.length > 0,

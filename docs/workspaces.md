@@ -19,7 +19,7 @@ The embedded database and local JSON backups contain only local projects. Remote
 
 A broken event connection marks results stale. The client reconnects after transient failures with delays from one to thirty seconds, rechecks identity and reloads current data. After a permission error, check your grant and use **Reconnect** or replace an expired credential in Settings. A write goes only to the selected workspace. There is no offline write queue or local fallback. After a lost response refresh the ticket and retry an unchanged draft with its original request ID. A revision conflict preserves the edited text for comparison.
 
-The tray review count and backup tools refer to the local installation. The anonymous local MCP listener never receives the desktop user's remote credentials. Use a dedicated agent credential with the remote server or [MCPProxy](mcpproxy.md).
+The tray review count and backup tools refer to the local installation. The anonymous local MCP listener never receives the desktop user's remote credentials. Use a dedicated agent credential with the remote server or [MCPProxy](mcpproxy.md). To route an agent through this device, select **Settings → Pair MCP agent**. Supply a token for an agent you own. Configure the agent with the displayed URL and one-time local bearer credential. The local credential selects only that agent and workspace. You can disconnect it independently of revoking the server token. Disconnect any paired agents before removing a workspace.
 
 ## Verification
 

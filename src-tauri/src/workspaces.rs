@@ -1,7 +1,7 @@
 //! Remote connections are private to the desktop. The anonymous local MCP
 //! listener only receives the embedded service and cannot see this registry.
 use docketd_client::{
-    profiles::{Profile, Profiles, Vault},
+    profiles::{Pairing, Profile, Profiles, Vault},
     Client, Workspaces,
 };
 use serde_json::{json, Value};
@@ -52,6 +52,7 @@ impl Live {
     }
 }
 pub struct Registry {
+    pub bridge: Arc<docketd_mcp::Bridge>,
     saved: Arc<Mutex<Profiles<SystemVault>>>,
     live: Mutex<Live>,
     // Never let a slow handshake reinsert a connection after removal.
@@ -63,11 +64,58 @@ impl Registry {
         live.clients
             .insert("local", local)
             .expect("reserved local workspace");
-        Self {
+        let registry = Self {
+            bridge: Arc::new(docketd_mcp::Bridge::default()),
             saved: Arc::new(Mutex::new(Profiles::new(path, SystemVault))),
             live: Mutex::new(live),
             edit: Default::default(),
+        };
+        // This only reads public registration metadata. Resolve an agent
+        // credential lazily on the first authenticated local call.
+        let profiles = registry
+            .saved
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .list()
+            .unwrap_or_default();
+        for p in profiles {
+            for pair in p.agents {
+                let _ = registry.register(&p.id, pair);
+            }
         }
+        registry
+    }
+    fn register(&self, workspace: &str, pair: Pairing) -> Result<(), String> {
+        let saved = self.saved.clone();
+        let id = workspace.to_owned();
+        let digest = pair.digest.clone();
+        self.bridge
+            .register_lazy(workspace, &digest, move || {
+                let saved = saved.clone();
+                let id = id.clone();
+                let pair = pair.clone();
+                async move {
+                    let actor = pair.agent.clone();
+                    let (p, token) = tokio::task::spawn_blocking(move || {
+                        saved
+                            .lock()
+                            .map_err(|_| "Settings unavailable".to_string())?
+                            .agent_token(&id, &pair)
+                    })
+                    .await?
+                    .map_err(anyhow::Error::msg)?;
+                    let client = Client::connect(&p.endpoint, Some(&token)).await?;
+                    let who = client.whoami().await?;
+                    anyhow::ensure!(
+                        who["actor"]["id"] == actor
+                            && who["actor"]["owner_id"] == p.actor_id
+                            && who["actor"]["origin"] == "agent",
+                        "Invalid pairing"
+                    );
+                    Ok(client)
+                }
+            })
+            .map_err(|e| e.to_string())
     }
     pub fn client(&self, id: &str) -> Result<Client, String> {
         self.live
@@ -115,8 +163,67 @@ async fn watch(app: AppHandle, p: Profile, client: Client) {
 }
 
 #[tauri::command]
-pub async fn workspace_list(state: State<'_, Registry>) -> Result<Vec<Profile>, String> {
-    state.files(|p| p.list()).await
+pub async fn workspace_list(state: State<'_, Registry>) -> Result<Vec<Value>, String> {
+    state
+        .files(|p| Ok(p.list()?.iter().map(public_profile).collect()))
+        .await
+}
+fn public_profile(p: &Profile) -> Value {
+    json!({"id":p.id,"name":p.name,"endpoint":p.endpoint,"actor_id":p.actor_id,"slot":p.slot,
+        "agents":p.agents.iter().map(|a|&a.agent).collect::<Vec<_>>()})
+}
+#[tauri::command]
+pub async fn workspace_pair(
+    state: State<'_, Registry>,
+    workspace: String,
+    token: String,
+) -> Result<Value, String> {
+    let _edit = state.edit.lock().await;
+    let id = workspace.clone();
+    let profile = state.files(move |p| p.lookup(&id)).await?;
+    let client = Client::connect(&profile.endpoint, Some(&token))
+        .await
+        .map_err(|e| e.to_string())?;
+    let who = client.whoami().await.map_err(|e| e.to_string())?;
+    if who["actor"]["origin"] != "agent" || who["actor"]["owner_id"] != profile.actor_id {
+        return Err(
+            "Use a dedicated agent token belonging to this workspace’s connected person.".into(),
+        );
+    }
+    let agent = who["actor"]["id"]
+        .as_str()
+        .ok_or("Missing agent identity")?
+        .to_string();
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|_| "Cannot generate pairing credential")?;
+    let secret = bytes.iter().fold(String::with_capacity(64), |mut s, b| {
+        use std::fmt::Write;
+        write!(s, "{b:02x}").unwrap();
+        s
+    });
+    let digest = docketd_mcp::local_digest(&secret).map_err(|e| e.to_string())?;
+    let pair = Pairing {
+        agent: agent.clone(),
+        digest,
+    };
+    state.files(move |p| p.pair(&profile, pair, token)).await?;
+    if let Err(e) = state.bridge.register(&workspace, &secret, client).await {
+        let _ = state.files(move |p| p.unpair(&workspace, &agent)).await;
+        return Err(e.to_string());
+    }
+    Ok(json!({"agent":agent,"secret":secret}))
+}
+#[tauri::command]
+pub async fn workspace_unpair(
+    state: State<'_, Registry>,
+    workspace: String,
+    agent: String,
+) -> Result<(), String> {
+    let _edit = state.edit.lock().await;
+    let id = workspace.clone();
+    let digest = state.files(move |p| p.unpair(&id, &agent)).await?;
+    state.bridge.revoke_digest(&workspace, &digest);
+    Ok(())
 }
 
 #[tauri::command]
@@ -181,7 +288,7 @@ pub async fn workspace_open(
         prior.ok_or("Missing workspace")?
     };
     state.attach(app, &profile, client)?;
-    Ok(json!({"profile":profile,"access":access,"capabilities":capabilities}))
+    Ok(json!({"profile":public_profile(&profile),"access":access,"capabilities":capabilities}))
 }
 
 #[tauri::command]

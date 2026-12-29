@@ -165,6 +165,8 @@ fn main() {
             workspaces::workspace_open,
             workspaces::workspace_remove,
             workspaces::workspace_manage,
+            workspaces::workspace_pair,
+            workspaces::workspace_unpair,
             archive,
             open_link,
             connection,
@@ -239,7 +241,15 @@ fn main() {
                 let _ = handle.emit("ticket-changed", event);
             }));
             review.set_text(format!("In review ({})", store.reviews()?))?;
-            let result = tauri::async_runtime::block_on(mcp::start(store.clone(), address));
+            let registry = workspaces::Registry::new(
+                dir.join("workspaces.json"),
+                docketd_client::Client::embedded(store.clone()),
+            );
+            let result = tauri::async_runtime::block_on(mcp::start_desktop(
+                store.clone(),
+                address,
+                registry.bridge.clone(),
+            ));
             let failed = result.is_err();
             let (task, error) = match result {
                 Ok(t) => (Some(t), None),
@@ -254,10 +264,7 @@ fn main() {
                 task,
                 error,
             });
-            app.manage(workspaces::Registry::new(
-                dir.join("workspaces.json"),
-                docketd_client::Client::embedded(store.clone()),
-            ));
+            app.manage(registry);
             app.manage(store);
             let tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())

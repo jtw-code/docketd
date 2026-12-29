@@ -79,6 +79,18 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
         running: true,
         url: "test",
       };
+    if (cmd === "workspace_pair") {
+      assert.equal(workspace, "east");
+      assert.equal(args.token, "de".repeat(32));
+      profile.agents = ["agent"];
+      return { agent: "agent", secret: "ca".repeat(32) };
+    }
+    if (cmd === "workspace_unpair") {
+      assert.equal(workspace, "east");
+      assert.equal(args.agent, "agent");
+      profile.agents = [];
+      return;
+    }
     if (cmd === "workspace_list") return [profile];
     if (cmd === "workspace_open") {
       if (failed) throw Error("Unavailable");
@@ -237,5 +249,23 @@ test("workspace switching pins writes, resets UI and keeps drafts across disconn
   el("workspaceDialog").querySelector(".dismiss").click();
   assert.equal(el("workspaceToken").value, "");
   assert.equal(JSON.stringify(localStorage).includes("ab".repeat(32)), false);
+  el("pairAgent").click();
+  await tick();
+  const box = el("pairAgentDialog");
+  assert.match(box.textContent, /test\/east/);
+  const agentInput = box.querySelector("input");
+  agentInput.value = "de".repeat(32);
+  box.querySelector("form button").click();
+  await tick();
+  assert.equal(agentInput.value, "");
+  assert.ok(box.textContent.includes("ca".repeat(32)));
+  assert.ok(!JSON.stringify(localStorage).includes("de".repeat(32)));
+  box.querySelector(".workspace-entry button").click();
+  await tick();
+  document.querySelector("dialog.draft-dialog .primary").click();
+  await tick();
+  assert.equal(box.querySelector(".workspace-entry"), null);
+  assert.ok(!box.textContent.includes("ca".repeat(32)));
+  box.querySelector(".dismiss").click();
   assert.ok(calls.every(([id]) => !!id));
 });

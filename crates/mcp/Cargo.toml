@@ -12,3 +12,8 @@ serde_json.workspace = true
 tokio.workspace = true
 tokio-util = "0.7"
 rmcp = { version = "=1.8.0", features = ["transport-streamable-http-server"] }
+docketd-client = { path = "../client" }
+sha2 = "0.11"
+
+[dev-dependencies]
+docketd-sqlite.workspace = true

@@ -1,7 +1,9 @@
+import { pairAgent } from "./pairing.js";
 import { openAccess } from "./access.js";
 import { confirmDraft } from "./draft-ui.js";
 
 type Profile = {
+  agents?: string[];
   id: string;
   name: string;
   endpoint: string;
@@ -57,6 +59,7 @@ let hooks: {
   refresh: (reviews: number | undefined) => Promise<void>;
   hasDrafts: (id: string) => boolean;
   notify: (message: string) => void;
+  person: (id: string) => string;
 };
 export const workspace = () => active;
 export const workspaceName = () => profiles.get(active)?.name ?? "Local";
@@ -161,6 +164,7 @@ function render() {
         : (state?.status ?? "Connecting…");
   byId("workspaceBar").classList.toggle("stale", !!state?.offline);
   byId("retryWorkspace").hidden = !state?.offline;
+  byId("pairAgent").hidden = active === local;
   byId("access").hidden =
     active === local || state?.access?.role !== "admin" || !!state.offline;
   if (byId("people"))
@@ -250,6 +254,12 @@ async function configure(mode: "test" | "save") {
 }
 
 async function remove(p: Profile) {
+  if (p.agents?.length) {
+    hooks.notify(
+      "Disconnect paired agents in this workspace before removing it.",
+    );
+    return;
+  }
   if (hooks.hasDrafts(workspaceKey(p.id))) {
     hooks.notify(
       "Resume or discard this workspace’s drafts before removing it.",
@@ -330,6 +340,18 @@ async function change(id: string, force = false) {
 export async function mountWorkspaces(callbacks: typeof hooks) {
   hooks = callbacks;
   byId("addWorkspace").onclick = () => editor();
+  byId("pairAgent").onclick = () =>
+    pairAgent(
+      active,
+      workspaceName(),
+      profiles.get(active)?.agents ?? [],
+      hooks.person,
+      async () => {
+        for (const p of await invoke<Profile[]>("workspace_list"))
+          profiles.set(p.id, p);
+        render();
+      },
+    );
   byId("access").onclick = () => openAccess(active, workspaceName());
   byId("testWorkspace").onclick = () => configure("test");
   form.onsubmit = (e) => {

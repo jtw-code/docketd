@@ -1,4 +1,6 @@
+mod bridge;
 use axum::{http::request::Parts, Router};
+pub use bridge::{desktop_router, local_digest, Bridge};
 use docketd_core::{model::*, Caller};
 use docketd_storage::auth::Access;
 use docketd_storage::{fault, Service};
@@ -34,6 +36,23 @@ impl Tools {
         self.invoke(parts, Some(op)).await
     }
     async fn invoke(&self, parts: Parts, op: Option<Operation>) -> CallToolResult {
+        if let Some(target) = parts.extensions.get::<bridge::Upstream>() {
+            let result = match op {
+                Some(operation) => target.client.run(operation).await,
+                None => target.client.whoami().await,
+            };
+            return match result {
+                Ok(value) => CallToolResult::structured(if value.is_array() {
+                    json!({"items":value})
+                } else {
+                    value
+                }),
+                Err(docketd_client::Error::Conflict(revision)) => CallToolResult::structured_error(
+                    json!({"error":"Revision conflict","current_revision":revision}),
+                ),
+                Err(error) => CallToolResult::structured_error(json!({"error":error.to_string()})),
+            };
+        }
         let start = std::time::Instant::now();
         let store = self.store.clone();
         let access = match parts.extensions.get::<Access>() {
@@ -64,6 +83,21 @@ impl Tools {
 }
 #[tool_router]
 impl Tools {
+    #[tool(
+        description = "List the workspace available on this connection. All ticket, project and query tools are bound to this workspace. Use a separate connection to change workspaces."
+    )]
+    async fn list_workspaces(&self, Extension(parts): Extension<Parts>) -> CallToolResult {
+        let id = parts
+            .extensions
+            .get::<bridge::Upstream>()
+            .map(|t| t.workspace.as_str())
+            .unwrap_or(if self.authenticated {
+                "server"
+            } else {
+                "local"
+            });
+        CallToolResult::structured(json!({"items":[{"id":id}]}))
+    }
     #[tool(
         description = "Check the effective caller and owner, role, project scope and expiration for this connection. No credential secrets are returned."
     )]
@@ -239,6 +273,17 @@ pub fn server_router(
     shutdown: tokio_util::sync::CancellationToken,
     authenticated: bool,
 ) -> Router {
+    transport(store, port, allowed_hosts, shutdown, authenticated, "/mcp")
+}
+
+fn transport(
+    store: Arc<Service>,
+    port: u16,
+    allowed_hosts: Vec<String>,
+    shutdown: tokio_util::sync::CancellationToken,
+    authenticated: bool,
+    path: &str,
+) -> Router {
     let mut config = StreamableHttpServerConfig::default().with_allowed_origins([
         format!("http://127.0.0.1:{port}"),
         format!("http://localhost:{port}"),
@@ -259,15 +304,23 @@ pub fn server_router(
         Arc::new(LocalSessionManager::default()),
         config,
     );
-    Router::new().route_service("/mcp", service)
+    Router::new().route_service(path, service)
 }
 
 pub async fn start(
     store: Arc<Service>,
     address: SocketAddr,
 ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
+    start_desktop(store, address, Arc::new(Bridge::default())).await
+}
+
+pub async fn start_desktop(
+    store: Arc<Service>,
+    address: SocketAddr,
+    bridge: Arc<Bridge>,
+) -> anyhow::Result<tokio::task::JoinHandle<()>> {
     let listener = tokio::net::TcpListener::bind(address).await?;
-    let router = router(store, address.port(), vec![]);
+    let router = desktop_router(store, address.port(), bridge);
     Ok(tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, router).await {
             eprintln!("{e}");

@@ -1,0 +1,36 @@
+# Reuse the enrolled upstream and digest-pinned real proxy fixtures. The proxy
+# sees local bearer values only. The harness sees only its private handoff.
+services:
+  prepare:
+    command:
+      - sh
+      - -ec
+      - |
+        if test -d /seed; then
+          mkdir -p /build/cargo/registry
+          cp -R /seed/index /seed/cache /build/cargo/registry/
+        fi
+        cargo build --locked --package docketd-server
+        cargo test --locked --package docketd-mcp --test bridge --no-run --message-format=json-render-diagnostics > /build/artifacts
+        binary=$$(sed -n 's/.*"executable":"\([^"]*\/bridge-[a-z0-9]*\)".*/\1/p' /build/artifacts)
+        cp "$$binary" /build/bridge
+        test -x /build/bridge
+  events-client:
+    volumes:
+      - ./tests/bridge:/source/tests/bridge:ro
+      - handoff:/handoff
+  desktop:
+    image: rust:1-slim
+    network_mode: service:events-server
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      DOCKETD_BRIDGE_TEST: ${COMPOSE_PROJECT_NAME}
+    logging:
+      driver: none
+    volumes:
+      - build:/build:ro
+      - handoff:/handoff
+    command: ["/build/bridge", "--ignored", "--exact", "desktop_bridge"]
+volumes:
+  handoff:
