@@ -7,15 +7,15 @@
     "pub_date": "2026-01-31T14:22:11Z",
     "platforms": {
       "darwin-aarch64": {
-        "url": "https://github.com/jtw-code/docketd/releases/download/v1.2.3/docketd-1.2.3-darwin-aarch64.app.tar.gz",
+        "url": "https://github.com/jtw-code/docketed/releases/download/v1.2.3/docketd-1.2.3-darwin-aarch64.app.tar.gz",
         "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIG1pbmlzaWduIHNlY3JldCBrZXkKUlVUWlVZS3RDbGJucGpibXRpY1VVTnRLV0pPdmIrOGlCdTJaOHRkOTVLZTVGWUdtQkYyYXZZVnhvYS9qV0FWcDV3VXpoWEVFQjBzY2htTjE0WitiNjVUYVJnK2x2Y3ltTEFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTA5Mjc1CWZpbGU6ZG9ja2V0ZC0xLjIuMy1kYXJ3aW4tYWFyY2g2NC5hcHAudGFyLmd6CWhhc2hlZApFQ3kvQ0JRelh6amQyUC8wRUIxcHlHRHBDRXlseGdqeXVFeXhESUVZSVU1VUxTV0JqUkw3ZjZYKzdDN3F3TUtXbGtpZlRpY0tqMWgwSjFOclJNYktDUT09Cg=="
       },
       "windows-x86_64": {
-        "url": "https://github.com/jtw-code/docketd/releases/download/v1.2.3/docketd-1.2.3-windows-x86_64-setup.exe",
+        "url": "https://github.com/jtw-code/docketed/releases/download/v1.2.3/docketd-1.2.3-windows-x86_64-setup.exe",
         "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIG1pbmlzaWduIHNlY3JldCBrZXkKUlVUWlVZS3RDbGJucHU5ZjZ4ZXpJb3gvazNJK2szTlRFRHBmOWRKUUJveHNYQk1mdzBDK2VaTFpEMm9IdCtrQ1F6a2EydkZBRzFCaUtxN3Q1YXROQWROekIrNm9lejNQY0FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTA5Mjc1CWZpbGU6ZG9ja2V0ZC0xLjIuMy13aW5kb3dzLXg4Nl82NC1zZXR1cC5leGUJaGFzaGVkCm40c1hINXJONGNhZ2pBYmhuaDZjRkg4VnViWE44SjZmMGg3bFBjS1Bkcm9yVnVzZ3kzUllQeUFFdDNCcEFER3B2UnkvVGE4ajVCcjhVOWUyT3NoTURBPT0K"
       },
       "linux-x86_64": {
-        "url": "https://github.com/jtw-code/docketd/releases/download/v1.2.3/docketd-1.2.3-linux-x86_64.AppImage",
+        "url": "https://github.com/jtw-code/docketed/releases/download/v1.2.3/docketd-1.2.3-linux-x86_64.AppImage",
         "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIG1pbmlzaWduIHNlY3JldCBrZXkKUlVUWlVZS3RDbGJucG8vVHk3SW5RT0lMSmx4VzFCWmF6TUI3dzk5ZG1YSEdyNUNJcDZPYUVkSFU2czVQcGFramRsYlZiaTFNUnBLYVNhMUpIVVBIdWt0ZDY4KzVPTG5TR2djPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTA5Mjc1CWZpbGU6ZG9ja2V0ZC0xLjIuMy1saW51eC14ODZfNjQuQXBwSW1hZ2UJaGFzaGVkCnpOK1RrRnc1RXp6cXl6OFl6UWx0V0RmWWw0K3V5bW5mb3JOVExzRmk1Z3NSUDFBRlh1eG4rVHcwUUE1bDdPTVFaZUpQem11SnRXMGtCdmVCbndhZEJnPT0K"
       }
     }

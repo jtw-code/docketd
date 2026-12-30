@@ -6,19 +6,19 @@ Run from the project root with Docker Compose, Node and the repository dependenc
 tests/oidc/run.sh
 ```
 
-To verify only the disposable identity provider, run `tests/oidc/run.sh --provider-only`. This checks discovery, three interactive login forms, authorization-code redirects and group edits. The full test also compiles the headless Docketd server, exchanges codes and checks access through both HTTPS and MCP. It waits for actual ID token expiration, so allow at least 30 seconds after login.
+To verify only the disposable identity provider, run `tests/oidc/run.sh --provider-only`. This checks discovery, three interactive login forms, authorization-code redirects and group edits. The full test also compiles the headless docketed server, exchanges codes and checks access through both HTTPS and MCP. It waits for actual ID token expiration, so allow at least 30 seconds after login.
 
 ## Test boundary
 
-[Keycloak](https://www.keycloak.org/server/containers) runs only in the `oidc` test profile. The [Compose overlay](compose.yaml) pins its 26.8.4 multi-platform image by digest and uses an in-memory database. Keycloak is one implementation of the provider side of OpenID Connect. Docketd consumes standard discovery metadata, ID tokens and a configurable groups claim. Only this fixture uses Keycloak's [realm import](https://www.keycloak.org/server/importExport) and [administration API](https://www.keycloak.org/docs-api/latest/rest-api/index.html).
+[Keycloak](https://www.keycloak.org/server/containers) runs only in the `oidc` test profile. The [Compose overlay](compose.yaml) pins its 26.8.4 multi-platform image by digest and uses an in-memory database. Keycloak is one implementation of the provider side of OpenID Connect. docketed consumes standard discovery metadata, ID tokens and a configurable groups claim. Only this fixture uses Keycloak's [realm import](https://www.keycloak.org/server/importExport) and [administration API](https://www.keycloak.org/docs-api/latest/rest-api/index.html).
 
-The runner generates a new private CA, separate [HTTPS certificates](https://www.keycloak.org/server/enabletls) for `identity` and `server`, user passwords, an operator password and a confidential client secret on every run. The CA signing key stays on a networkless container's temporary filesystem. The client secret is available to Docketd as a private file. The login test does not need it. Docketd and Keycloak use their own HTTPS endpoints on a private Docker network with no host ports. The test uses no existing Docketd database, identity provider, browser profile or user credentials. Traps remove the Compose project's volumes and containers when the script exits.
+The runner generates a new private CA, separate [HTTPS certificates](https://www.keycloak.org/server/enabletls) for `identity` and `server`, user passwords, an operator password and a confidential client secret on every run. The CA signing key stays on a networkless container's temporary filesystem. The client secret is available to docketed as a private file. The login test does not need it. docketed and Keycloak use their own HTTPS endpoints on a private Docker network with no host ports. The test uses no existing docketed database, identity provider, browser profile or user credentials. Traps remove the Compose project's volumes and containers when the script exits.
 
 ## Fixtures and checks
 
-The [fixture realm](realm.mjs) requires S256 PKCE for the Docketd client. Only `https://server:47831/api/v1/oidc/callback` is registered. Its ID token contains a top-level `groups` array with exact group names. The test creates three users in the fixture realm. A separate temporary provider operator controls the test groups.
+The [fixture realm](realm.mjs) requires S256 PKCE for the docketed client. Only `https://server:47831/api/v1/oidc/callback` is registered. Its ID token contains a top-level `groups` array with exact group names. The test creates three users in the fixture realm. A separate temporary provider operator controls the test groups.
 
-| User   | Initial group | Expected Docketd access              |
+| User   | Initial group | Expected docketed access              |
 | ------ | ------------- | ------------------------------------ |
 | admin  | operators     | Administrator                        |
 | member | contributors  | Member, subsequently limited to TEAM |

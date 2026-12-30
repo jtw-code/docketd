@@ -17,8 +17,8 @@ use tauri::{
 use tauri_plugin_updater::{Error as UpdateError, Update, UpdaterExt};
 use tokio_util::sync::CancellationToken;
 
-const RELEASES: &str = "https://github.com/jtw-code/docketd/releases";
-const FEED: &str = "https://github.com/jtw-code/docketd/releases/latest/download/latest.json";
+const RELEASES: &str = "https://github.com/jtw-code/docketed/releases";
+const FEED: &str = "https://github.com/jtw-code/docketed/releases/latest/download/latest.json";
 const MANUAL: &str = "Automatic updates are unavailable for this installation. Use the official installer or your package manager.";
 const INVALID: &str =
     "The release or its signature could not be verified. No update was installed.";
@@ -213,7 +213,7 @@ fn permitted(url: &Url) -> bool {
         && match url.host_str() {
             Some("github.com") => {
                 url.path()
-                    .starts_with("/jtw-code/docketd/releases/download/")
+                    .starts_with("/jtw-code/docketed/releases/download/")
                     && url.query().is_none()
             }
             Some("release-assets.githubusercontent.com" | "objects.githubusercontent.com") => true,
@@ -547,9 +547,10 @@ mod tests {
         edit["platforms"][channel.target] = Value::Null;
         assert!(asset_name(&channel, &edit, "1.0.0").is_err());
         for path in [
-            "http://github.com/jtw-code/docketd/releases/download/v1.2.3/x",
-            "https://github.com/other/docketd/releases/download/v1.2.3/x",
-            "https://github.com:8443/jtw-code/docketd/releases/download/v1.2.3/x",
+            "http://github.com/jtw-code/docketed/releases/download/v1.2.3/x",
+            "https://github.com/other/docketed/releases/download/v1.2.3/x",
+            "https://github.com/jtw-code/other/releases/download/v1.2.3/x",
+            "https://github.com:8443/jtw-code/docketed/releases/download/v1.2.3/x",
             "https://release-assets.githubusercontent.com.example.org/x",
             "https://user@objects.githubusercontent.com/x",
         ] {

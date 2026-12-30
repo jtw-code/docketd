@@ -1,6 +1,6 @@
-# docketd
+# docketed
 
-docketd is a desktop ticket tracker that works with coding agents via [MCP](docs/mcp.md).
+docketed is a desktop ticket tracker that works with coding agents via [MCP](docs/mcp.md).
 
 I am building this for myself to use on larger projects with multiple agents and across context windows/sessions. I’m open-sourcing it under the [MIT License](LICENSE) in case you find it useful too.
 
@@ -35,19 +35,19 @@ Local access requires no account or token. Any process that can reach the local 
 
 You and a teammate each use the desktop app to work on tickets stored on a shared server. You sign in with a personal access token or, if your team uses [OpenID Connect](docs/oidc.md), through your browser with single sign-on.
 
-Your desktop apps connect directly to docketd. Your coding agents can do the same or connect over HTTPS to a [shared MCP proxy](docs/mcpproxy.md) running on another machine.
+Your desktop apps connect directly to docketed. Your coding agents can do the same or connect over HTTPS to a [shared MCP proxy](docs/mcpproxy.md) running on another machine.
 
 ```text
 You                   → Desktop app ────────────────────┐
 Your teammate         → Desktop app ────────────────────┤
-                                                        ├── docketd server
+                                                        ├── docketed server
                         ┌──── Shared MCP proxy ────┐    │
 Your agent            → │ Your agent’s connection  │────┤
 Your teammate’s agent → │ Their agent’s connection │────┘
                         └──────────────────────────┘
 ```
 
-With a shared proxy, each agent needs a proxy token that only allows access to its own docketd connection. Each connection uses a separate agent token or OAuth approval. If both agents share a docketd credential, they get the same permissions and their edits appear under one identity.
+With a shared proxy, each agent needs a proxy token that only allows access to its own docketed connection. Each connection uses a separate agent token or OAuth approval. If both agents share a docketed credential, they get the same permissions and their edits appear under one identity.
 
 An admin manages access by default. If the workspace allows members to [manage their own agents](docs/credentials.md), you can choose which projects each agent can see, whether it can edit tickets and when its access ends. OAuth lets the agent or proxy renew access until the approval expires. You can revoke it early. If you lose access to a project, your agents do too.
 

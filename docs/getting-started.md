@@ -1,12 +1,14 @@
-# Getting started with docketd
+# Getting started with docketed
 
 Choose **Local** for tickets and agents on one computer. Use a **remote workspace** for a team that needs named users, separate agent credentials and project permissions. Both can appear in one desktop window. Projects, ticket IDs and backups belong to one workspace.
 
-These instructions describe this checkout. The [earlier desktop releases](compatibility.md) predate the standalone server and remote workspaces. Check your installed version in **Settings**. Keep development builds and test data in a [disposable environment](testing.md).
+The project is now called **docketed**. In v0.1.3 the app is still called `docketd` and the server command is `docketd-server`. Keep your existing data directory and MCP connections.
+
+The [earlier desktop releases](compatibility.md) predate the standalone server and remote workspaces. Check your installed version in **Settings**. Keep development builds and test data in a [disposable environment](testing.md).
 
 ## Create a local ticket
 
-1. Open the installed desktop app. For a first install on Apple Silicon, use a trusted release DMG and drag docketd into Applications. See the [installation and release notes](https://github.com/jtw-code/docketd/blob/v0.1.3/README.md#install-and-update-on-this-mac) before upgrading.
+1. Open the installed desktop app. For a first install on Apple Silicon, use a trusted release DMG and drag docketd into Applications. See the [installation and release notes](https://github.com/jtw-code/docketed/blob/v0.1.3/README.md#install-and-update-on-this-mac) before upgrading.
 2. In **Local**, select **+ New project**. Enter a name and a permanent prefix of 1–12 letters, such as `APP`. Select **Create project**. A fresh workspace has no default project.
 3. Select **+ New ticket**, choose the project, enter a title and select **Save ticket**. The first ticket in a new APP project is `APP-1`. Search for its ID to open it.
 4. Use **Edit** to change the Markdown body. To record a finding without changing the body, add a `research` note with optional source URLs. When moving to **Done**, you can record a repository, commit hash and optional branch.
@@ -18,7 +20,7 @@ Closing the window leaves the local MCP listener running. Reopen the app from th
 For Codex, add this entry to `~/.codex/config.toml` and restart the client.
 
 ```toml
-[mcp_servers.docketd_local]
+[mcp_servers.docketed_local]
 url = "http://127.0.0.1:47831/mcp"
 ```
 

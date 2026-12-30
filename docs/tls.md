@@ -1,6 +1,6 @@
 # HTTPS and trusted proxies
 
-Use one of two network layouts for the standalone server. In both cases, enroll credentials first as described in the [server guide](server.md), require authentication, and let the client verify the server certificate. A valid server certificate protects the connection. Docketd determines the caller from its credentials.
+Use one of two network layouts for the standalone server. In both cases, enroll credentials first as described in the [server guide](server.md), require authentication, and let the client verify the server certificate. A valid server certificate protects the connection. docketed determines the caller from its credentials.
 
 ## Direct HTTPS
 
@@ -23,7 +23,7 @@ For rotation, provision the new matching chain and key together, restart the pro
 
 ## TLS termination at a reverse proxy
 
-The proxy can terminate client TLS and forward HTTP to a dedicated private listener. Keep the cleartext hop on a protected network or the same host. Restrict access to the proxy using network policy as well as Docketd’s exact peer check. Anyone who can observe a cleartext hop can read its bearer credentials.
+The proxy can terminate client TLS and forward HTTP to a dedicated private listener. Keep the cleartext hop on a protected network or the same host. Restrict access to the proxy using network policy as well as docketed’s exact peer check. Anyone who can observe a cleartext hop can read its bearer credentials.
 
 For a proxy on the same host, bind the backend to loopback and opt in with `trusted_proxy`. Omit the backend TLS pair in this layout.
 

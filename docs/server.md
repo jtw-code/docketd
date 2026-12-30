@@ -1,4 +1,4 @@
-# Standalone Docketd server
+# Standalone docketed server
 
 The `docketd-server` binary serves Streamable HTTP MCP at `/mcp` using its own SQLite file. The default listener is `127.0.0.1:47831`. The server and desktop share a workspace version. Use a separate database and an unused port if running both.
 
