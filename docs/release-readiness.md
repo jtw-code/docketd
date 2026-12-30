@@ -1,27 +1,6 @@
 # Release readiness
 
-## v0.1.2 for Apple Silicon
-
-This private Mac release uses an ad hoc signature and manual DMG updates. It has no Apple notarization or production updater key. The release tag identifies the exact source even if an earlier local build displayed the same version number.
-
-- Create projects from the toolbar, the ticket editor or MCP. New installations start with no projects.
-- Use dark mode, Markdown preview, target versions, reciprocal ticket links, and dedicated links for GitHub commits, branches and pull requests.
-- Search partial words or write DQL queries, save views and build dashboards. A stale edit shows an error and leaves the editor open so you can copy your changes before retrying.
-- Local MCP stays on `http://127.0.0.1:47831/mcp` with no credentials. For remote work, configure an authenticated server and give each person and each owned agent separate credentials. A desktop can keep both local and remote workspaces. [Review the tool contract and client settings](mcp.md).
-- Before installing, export each local database and [back up each server](backup.md). Keep a stopped copy of the old data directory and the old installer. SQLite upgrades to schema 19, and new exports use JSON version 11. The previous binary may be unable to read either. Review [compatibility](compatibility.md) and [recovery](recovery.md). Local credentials need separate handling.
-
-## Before making the repository public
-
-A read-only review on 2026-12-28 found a private repository with Actions disabled. The old workflow ran on pushes and referenced Apple signing secrets on tagged Mac builds. It was removed at `b95d941`. Keep it disabled. Five prior runs were listed with no retained Actions artifacts. Two runs returned six log files each and three returned empty archives. A pattern scan of the available log files found no likely private keys, access tokens or credential-bearing URLs.
-
-A scan of reachable Git history through `30f9e43` covered 45 commits and 636 file blobs. Matches for embedded HTTP credentials were negative tests with synthetic URLs. This limited screen cannot clear private identifiers, binary contents, deleted refs, unreturned logs or all possible credential formats. Before changing visibility, review the final history, release notes and binary contents, confirm the rights to distribute dependencies and branding, and revoke any exposed credentials. Keep secrets out of source, logs, generated reports and release assets.
-
-| Existing Mac release | Asset size | Required disposition |
-| --- | ---: | --- |
-| `mac-v0.1.0` | 6,014,351 bytes | Retire the installer. Its updater calls an authenticated GitHub CLI. No further releases should use the `mac-v` prefix. |
-| `v0.1.1` | 4,084,615 bytes | Retain a private recovery copy. Review or retire the personal ad hoc installer before public distribution. |
-
-GitHub SHA-256 metadata matched both local build copies. This establishes which files to review. It does not establish trust. Preserve an authorized offline recovery copy and remove obsolete release assets only after maintainer review. Check the resulting asset list and visibility before announcing downloads.
+Before publishing, check the source, logs, release notes and artifacts for secrets. Confirm that you can distribute the bundled dependencies and branding.
 
 ## Signing and bootstrap
 
@@ -44,6 +23,8 @@ Use clean snapshots with synthetic data and no personal OS account or GitHub ses
 
 ## Exercise a bad update
 
+Before upgrading, export each local database and [back up each server](backup.md). Keep the previous installer and copy the data directory while the app is stopped. Older versions may be unable to read a migrated database or a new export. Review [compatibility](compatibility.md) and [desktop recovery](recovery.md) before testing a rollback.
+
 Start with **Later** and cancellation while downloading. Repeat with networking disabled, no target, a malformed manifest, mismatched keys, altered metadata, corrupted payload and a truncated download. The old app must remain usable with its version and data intact. With a valid update, hold a pending write and verify that installation waits. Confirm an install only after writes finish. Reconnect desktop and MCP clients after restart and inspect the saved data.
 
 For a faulty release, withdraw its latest designation and stop advertising its assets. Check what the anonymous latest URL actually returns. Keep affected systems offline from the update channel if necessary. Preserve backups, logs and package hashes. Prepare a higher patch version from corrected source, sign and verify all platforms again, then promote it after approval. Never replace bytes under a used tag or force an application downgrade over migrated data.
@@ -53,10 +34,6 @@ For manual recovery, quit fully and preserve the whole data directory. Reinstall
 ## Development evidence
 
 The [Docker suites](testing.md) cover anonymous and shared access, named agents, proxy and OIDC routes, backup, restore and server replacement. [Load results](load.md) include search and dashboard timing during concurrent writes. Desktop tests with simulated responses check cancellation, pending writes and failures. The Rust tests consume a signed fixture from the release assembler, with only disposable public keys retained. These checks leave the native installation, credential store, update and rollback tests above open.
-
-### Apple Silicon packaging sample
-
-The local verification build from `238fed680e08795cb76a09d2002e270e38e5a3bd` passed the bundle version check, ad hoc signature verification and `hdiutil verify`. The executable was 14,663,040 bytes. The app occupied 14,380 KiB on disk and the compressed DMG was 6,104,257 bytes. SHA-256 for this specific DMG was `81e558c1c4ee604468da141863ba3207e32ef879f01031bc78c334c2c4a17f6d`. This package has no notarization or installation test and must stay private.
 
 ### Linux development sample
 
