@@ -2,11 +2,23 @@
 
 For headless deployments, see the [server backup, verification and restore commands](backup.md).
 
-Before upgrading, pause writers and use **Settings → Local backup → Export JSON**. Keep the export outside the [data directory](https://github.com/jtw-code/docketed/blob/v0.1.3/README.md#storage-and-recovery). It includes every project, ticket, research note, source URL, commit reference, relationship, saved view, identity and saved retry request. Treat it as private. Desktop preferences and application binaries are separate.
+Before upgrading, pause writers and use **Settings → Local backup → Export JSON**. Keep the export outside the [data directory](#desktop-data). It includes every project, ticket, research note, source URL, commit reference, relationship, saved view, identity and saved retry request. Treat it as private. Desktop preferences and application binaries are separate.
+
+## Desktop data
+
+The desktop stores local tickets in `tickets.sqlite3` and saved workspace profiles in `workspaces.json`. Credentials live in the operating system’s credential store.
+
+| Platform | Data directory |
+| --- | --- |
+| macOS | `~/Library/Application Support/dev.docketed.desktop` |
+| Windows | `%LOCALAPPDATA%\dev.docketed.desktop` |
+| Linux | `$XDG_DATA_HOME/dev.docketed.desktop` or `~/.local/share/dev.docketed.desktop` |
+
+Releases through v0.1.3 used `dev.docketd.desktop`. The renamed app has its own directory and credential service. It starts empty on first launch. Keep a copy of the original directory and quit the old app before opening docketed. To bring over local tickets with a [JSON export](#restore-a-json-export), restore into an empty workspace and reconnect remote accounts separately. Keep the original database for records excluded from the export.
 
 ## If startup fails
 
-1. Stop clients and quit docketd completely. Closing the window leaves the app running. Use **Settings → Quit docketd** or the menu bar's quit action.
+1. Stop clients and quit docketed completely. Closing the window leaves the app running. Use **Settings → Quit docketed** or the menu bar's quit action.
 2. Keep a copy of the whole data directory, including any `tickets.sqlite3-wal` and `tickets.sqlite3-shm` files alongside `tickets.sqlite3`. Never mix files from different snapshots.
 3. If the schema version is unsupported, install a release that supports that version. Do not edit SQLite's `user_version` or the version in a JSON archive. Changing the number can make an incompatible file appear valid.
 4. If an upgrade was interrupted, fix the underlying problem (for example, insufficient disk space) and reopen with the same release. All pending SQLite schema steps and their version updates commit in one transaction. SQLite rolls back any unfinished transaction on recovery.
@@ -14,10 +26,10 @@ Before upgrading, pause writers and use **Settings → Local backup → Export J
 
 ## Restore a JSON export
 
-1. Pause clients, including agents and proxies. Restore requires an empty destination and does not merge projects. To recover on the same machine, quit docketd, then rename the old data directory and keep it intact.
-2. Launch docketd. Before creating any projects, saved views or identities, choose **Settings → Local backup → Restore…** and select the export. A failed restore rolls back all inserted records and search index changes. Retry with a compatible backup.
+1. Pause clients, including agents and proxies. Restore requires an empty destination and does not merge projects. To recover on the same machine, quit docketed, then rename the old data directory and keep it intact.
+2. Launch docketed. Before creating any projects, saved views or identities, choose **Settings → Local backup → Restore…** and select the export. A failed restore rolls back all inserted records and search index changes. Retry with a compatible backup.
 3. Verify project names, recent tickets, relationships and history. Search for a distinctive phrase from a research note to check the rebuilt index. Resume clients only when the restored data is correct. Changes made after the export are absent.
-4. To return to the previous directory, quit docketd, move the restored directory aside, and put the saved directory back under its original name. Use a release compatible with that database.
+4. To return to the previous directory, quit docketed, move the restored directory aside, and put the saved directory back under its original name. Use a release compatible with that database.
 
 ## Format compatibility
 

@@ -1,7 +1,7 @@
 {
   "productName": "docketed",
   "version": "0.1.4",
-  "identifier": "dev.docketd.desktop",
+  "identifier": "dev.docketed.desktop",
   "build": {
     "frontendDist": "../dist",
     "beforeDevCommand": "npm run build",

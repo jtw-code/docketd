@@ -16,7 +16,7 @@ const VAULT_ERROR: &str = "Cannot access the OS credential store. Unlock it and 
 struct SystemVault;
 impl SystemVault {
     fn entry(slot: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new("app.docketd.workspace", slot).map_err(|_| VAULT_ERROR.into())
+        keyring::Entry::new("app.docketed.workspace", slot).map_err(|_| VAULT_ERROR.into())
     }
 }
 impl Vault for SystemVault {

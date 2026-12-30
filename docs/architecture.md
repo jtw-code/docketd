@@ -10,7 +10,7 @@ The workspace root owns the Cargo version, release profile and lockfile. Every R
 
 ## Boundaries
 
-The desktop in `src-tauri` and the headless entry point in `apps/server` own configuration and runtime lifetimes. The desktop keeps identifier `dev.docketd.desktop`, its existing Tauri local data directory, `tickets.sqlite3` and the fixed loopback MCP endpoint. It opens SQLite directly. The server chooses a provider at startup.
+The desktop in `src-tauri` and the headless entry point in `apps/server` own configuration and runtime lifetimes. The desktop keeps identifier `dev.docketed.desktop`, its existing Tauri local data directory, `tickets.sqlite3` and the fixed loopback MCP endpoint. It opens SQLite directly. The server chooses a provider at startup.
 
 Both use the application service in `docketed-storage`. The desktop explicitly selects a pinned `docketed-client` for each request. Embedded calls supply a local human context. Remote requests check API version and capabilities before sending operations. The server authenticates each HTTP or MCP request and derives the actor, owner and permissions. Blocking provider calls run outside async request tasks. The anonymous desktop MCP listener is confined to the embedded workspace. A paired route selects a separately issued agent credential from the OS vault. Workspace names, URLs and IDs alone cannot authorize an operation.
 

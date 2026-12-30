@@ -8,7 +8,7 @@ The [earlier desktop releases](compatibility.md) predate the standalone server a
 
 ## Create a local ticket
 
-1. Open the installed desktop app. For a first install on Apple Silicon, use a trusted release DMG and drag docketed into Applications. See the [installation and release notes](https://github.com/jtw-code/docketed/blob/v0.1.3/README.md#install-and-update-on-this-mac) before upgrading.
+1. Open the installed desktop app. For a first install on Apple Silicon, use a trusted release DMG and drag docketed into Applications. Before upgrading, [back up your tickets](recovery.md).
 2. In **Local**, select **+ New project**. Enter a name and a permanent prefix of 1–12 letters, such as `APP`. Select **Create project**. A fresh workspace has no default project.
 3. Select **+ New ticket**, choose the project, enter a title and select **Save ticket**. The first ticket in a new APP project is `APP-1`. Search for its ID to open it.
 4. Use **Edit** to change the Markdown body. To record a finding without changing the body, add a `research` note with optional source URLs. When moving to **Done**, you can record a repository, commit hash and optional branch.
