@@ -12,3 +12,9 @@ src-tauri/gen/
 *.sqlite3*
 src-tauri/icons/android/
 src-tauri/icons/ios/
+
+# Local planning and handoff notes
+/PLAN.md
+/plan.md
+/HANDOFF.md
+/handoff.md
