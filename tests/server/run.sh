@@ -5,7 +5,6 @@ test -d node_modules/@modelcontextprotocol/sdk || {
   echo "Install the locked JavaScript dependencies with npm ci first." >&2
   exit 1
 }
-sh tests/server/compose-project.sh
 COMPOSE_PROJECT_NAME="docketed-lifecycle-$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
 export COMPOSE_PROJECT_NAME
 compose() {
