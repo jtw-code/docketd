@@ -1,6 +1,6 @@
 # Optional Grafana dashboard
 
-[Download the Docketd dashboard JSON](../deploy/monitoring/docketd.json) and use it with an existing Prometheus data source. The server runs independently of both Prometheus and Grafana. The dashboard requires no additional Grafana plugins.
+[Download the docketed dashboard JSON](../deploy/monitoring/docketd.json) and use it with an existing Prometheus data source. The server runs independently of both Prometheus and Grafana. The dashboard requires no additional Grafana plugins.
 
 ## Connect Prometheus
 
@@ -46,6 +46,6 @@ Rates need at least two scrapes. Idle intervals may have no latency values. A mi
 
 ## Test the integration
 
-After `npm ci`, run `tests/grafana/run.sh` with Docker Compose available. The script creates a disposable project with no published ports. It starts Docketd alone, checks `/health`, `/ready` and `/metrics`, then starts Prometheus and Grafana on the internal test network. A synthetic workload exercises authenticated HTTP and MCP calls, errors, conflicts and database operations.
+After `npm ci`, run `tests/grafana/run.sh` with Docker Compose available. The script creates a disposable project with no published ports. It starts docketed alone, checks `/health`, `/ready` and `/metrics`, then starts Prometheus and Grafana on the internal test network. A synthetic workload exercises authenticated HTTP and MCP calls, errors, conflicts and database operations.
 
 The test reads the provisioned dashboard from Grafana, expands its variables for the test instance and queries every panel through Grafana’s Prometheus data source. It requires a positive observation for each query. The fixture uses anonymous Viewer access solely inside that temporary network. The script removes the containers, network and data volumes on exit.

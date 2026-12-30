@@ -2,7 +2,7 @@
 
 For headless deployments, see the [server backup, verification and restore commands](backup.md).
 
-Before upgrading, pause writers and use **Settings → Local backup → Export JSON**. Keep the export outside the [data directory](https://github.com/jtw-code/docketd/blob/v0.1.3/README.md#storage-and-recovery). It includes every project, ticket, research note, source URL, commit reference, relationship, saved view, identity and saved retry request. Treat it as private. Desktop preferences and application binaries are separate.
+Before upgrading, pause writers and use **Settings → Local backup → Export JSON**. Keep the export outside the [data directory](https://github.com/jtw-code/docketed/blob/v0.1.3/README.md#storage-and-recovery). It includes every project, ticket, research note, source URL, commit reference, relationship, saved view, identity and saved retry request. Treat it as private. Desktop preferences and application binaries are separate.
 
 ## If startup fails
 

@@ -1,8 +1,10 @@
-# docketd implementation plan
+# docketed implementation plan
 
 December 28, 2026
 
-docketd is a local desktop issue tracker for you and your coding agents. The app keeps tickets on the machine, exposes ticket operations over MCP, and puts active work and review requests one click away in the menu bar or system tray.
+This is the original implementation plan. See the [README](README.md) and [architecture guide](docs/architecture.md) for the current project.
+
+docketed is a local desktop issue tracker for you and your coding agents. The app keeps tickets on the machine, exposes ticket operations over MCP, and puts active work and review requests one click away in the menu bar or system tray.
 
 The first usable release should let an agent record a ticket, find it later by searching its notes, and update it. The human should see that update, open the evidence, and mark the ticket reviewed. That workflow should work on macOS, Linux, and Windows with the same ticket and MCP behavior.
 
@@ -13,7 +15,7 @@ Use Tauri 2 with a small TypeScript interface and a Rust backend. The applicatio
 ```mermaid
 flowchart LR
     UI[Tray and ticket window] -->|Tauri commands| Core[Rust ticket operations]
-    Agent[Coding agent] -->|Local Streamable HTTP| MCP[MCP tools in docketd]
+    Agent[Coding agent] -->|Local Streamable HTTP| MCP[MCP tools in docketed]
     MCP --> Core
     Core --> DB[(Embedded database)]
     Core -->|Post-commit event| UI
@@ -49,7 +51,7 @@ Use **SQLite with rusqlite and FTS5** if the pinned NookDB Rust API cannot perfo
 
 Allow a request ID on creates and note appends so clients can retry after a dropped response without duplicating work. Record the request ID and result in the same commit. Emit a ticket-changed event to the UI after a successful write.
 
-Bind only to `127.0.0.1:47831`. Keep Host and Origin checks. Support direct and proxied Streamable HTTP without credentials. Show the URL, connection status, risk of unrestricted local access and URL-only registration instructions. Track authentication for multiple users and proxy deployments separately in the docketd backlog. Test registering a real MCP client, opening a session while the window is hidden, and reconnecting after an app restart. [MCP transport rules](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) · [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+Bind only to `127.0.0.1:47831`. Keep Host and Origin checks. Support direct and proxied Streamable HTTP without credentials. Show the URL, connection status, risk of unrestricted local access and URL-only registration instructions. Track authentication for multiple users and proxy deployments separately in the docketed backlog. Test registering a real MCP client, opening a session while the window is hidden, and reconnecting after an app restart. [MCP transport rules](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) · [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
 ## Desktop experience
 
@@ -71,8 +73,8 @@ The current build uses manual DMG replacement. Ship one more manually installed 
 
 ### Hosting and trust
 
-- Use the existing `jtw-code/docketd` repo. Before switching visibility, review the complete Git history, workflows, logs, and old release assets for sensitive data. Retire the legacy `mac-v0.1.0` installer that used GitHub CLI. Make the repository public as a separate release preparation step.
-- Each stable [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) owns a generated `latest.json` asset. Configure a single anonymous HTTPS endpoint at `https://github.com/jtw-code/docketd/releases/latest/download/latest.json`. Keep the generator and tests in source control. Avoid a separate manifest commit on main.
+- Use the existing `jtw-code/docketed` repo. Before switching visibility, review the complete Git history, workflows, logs, and old release assets for sensitive data. Retire the legacy `mac-v0.1.0` installer that used GitHub CLI. Make the repository public as a separate release preparation step.
+- Each stable [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) owns a generated `latest.json` asset. Configure a single anonymous HTTPS endpoint at `https://github.com/jtw-code/docketed/releases/latest/download/latest.json`. Keep the generator and tests in source control. Avoid a separate manifest commit on main.
 - Generate a Tauri signing key pair once. Embed only the public key in the app. Back up the private key securely offline and load it locally from the maintainer’s secure storage only during signing. Never put signing secrets in the client, repository, pull request jobs or logs. If the signing key is lost, distribute a manually verified replacement build with a new key.
 - Keep platform signing separate. Public Mac builds need Developer ID signing and notarization. Windows releases need Authenticode signing. Use Tauri updater signatures for every supported update payload.
 

@@ -14,7 +14,7 @@ import unittest
 
 VERSION = "1.2.3"
 TAG = "v" + VERSION
-URL = "https://github.com/jtw-code/docketd"
+URL = "https://github.com/jtw-code/docketed"
 SCRIPT = Path("/source/scripts/release/assemble.py")
 PLATFORMS = {
     "darwin-aarch64": "docketd-1.2.3-darwin-aarch64.app.tar.gz",
@@ -156,6 +156,7 @@ version="1.2.3"
         plan = runpy.run_path(str(self.script))["draft_command"](TAG, self.commit, names)
         self.assertEqual(plan[:4], ["gh", "release", "create", TAG])
         self.assertIn("--draft", plan)
+        self.assertEqual(plan[plan.index("--repo") + 1], URL.removeprefix("https://"))
         self.assertEqual(plan[plan.index("--target") + 1], self.commit)
         self.assertEqual(set(plan[-len(names):]), names)
 

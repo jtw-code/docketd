@@ -1,4 +1,6 @@
-# Contributing to docketd
+# Contributing to docketed
+
+The repository is now [jtw-code/docketed](https://github.com/jtw-code/docketed). If your checkout still uses the old GitHub address, update its remote with `git remote set-url origin https://github.com/jtw-code/docketed.git` for HTTPS or `git remote set-url origin git@github.com:jtw-code/docketed.git` for SSH.
 
 The workspace root owns the Cargo version, release profile and lockfile. Every Rust package inherits that version. The native build still writes to `src-tauri/target`. Keep npm, the Tauri bundle and Cargo on the same version.
 

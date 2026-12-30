@@ -1,4 +1,4 @@
-# Docketd Query Language (DQL)
+# Docketed Query Language (DQL)
 
 Use DQL in advanced search or pass a `dql` string to the MCP tool `search_tickets`. Each query returns tickets. Replace `APP` with your project prefix.
 

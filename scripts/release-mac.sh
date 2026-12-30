@@ -10,7 +10,7 @@ fi
 version=$(node -p "require('./package.json').version")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Expected a stable version."
 tag="v$version"
-repo=jtw-code/docketd
+repo=jtw-code/docketed
 commit=$(git rev-parse HEAD)
 check_source() {
   [[ -z $(git status --porcelain) && $(git rev-parse HEAD) == "$commit" ]] || fail "Commit changes before building a release."

@@ -1,6 +1,6 @@
 # Give each person their own Codex connection
 
-This guide covers the credential changes on the development branch. Existing installations keep their current behavior until upgraded. Local tickets still work without enrollment. Each shared workspace has its own policy and identities.
+This guide covers workspace credentials in v0.1.3. Existing installations keep their current behavior until upgraded. Local tickets still work without enrollment. Each shared workspace has its own policy and identities.
 
 ## Set up a shared workspace
 
@@ -15,7 +15,7 @@ Switch to the intended workspace and project. Open **Settings → My agents → 
 
 | Choice | What to do | What stays online |
 | --- | --- | --- |
-| Direct · OAuth | Start `codex mcp login docketd_team` with the [configuration below](#configure-codex). | Codex host and server |
+| Direct · OAuth | Start `codex mcp login docketed_team` with the [configuration below](#configure-codex). | Codex host and server |
 | Personal MCPProxy · OAuth | Start upstream login on your own [dedicated registration](#configure-mcpproxy). | Codex host, proxy and server |
 | Managed MCPProxy · OAuth | Have the operator prepare a dedicated registration bound to your owner and agent IDs. Initiate login on that route. | Codex host, proxy and server |
 | Direct · manual token | Store the one-time secret in your client’s secure store. Use it only with this workspace's `/mcp` endpoint. | Codex host and server |
@@ -23,7 +23,7 @@ Switch to the intended workspace and project. Open **Settings → My agents → 
 
 For OAuth, enter the **connection request** from the browser page you opened. Choose explicit projects, write access and an end date. The current project is selected initially, with writes off. Review the client, owner, instance, scope and callback destination. Approve only a request you initiated. Keep the browser tab open until it returns to the client. Requests expire after five minutes. The client has one minute to redeem a returned code.
 
-Before writing, call `whoami` through the chosen route. With proxy direct routing, use the registration's prefixed tool, for example `alice__whoami`. Choose **Verify route** for that approval and enter the public `credential_id`. Docketd checks that a credential that has been used is active, belongs to that owner and agent, and chains to the selected approval. Review the returned projects and write permission. An optional planned end time checks whether the approval lasts through the job. Proxy tokens have separate deadlines that only the proxy knows. If an access token rotates while checking, repeat `whoami`.
+Before writing, call `whoami` through the chosen route. With proxy direct routing, use the registration's prefixed tool, for example `alice__whoami`. Choose **Verify route** for that approval and enter the public `credential_id`. docketed checks that a credential that has been used is active, belongs to that owner and agent, and chains to the selected approval. Review the returned projects and write permission. An optional planned end time checks whether the approval lasts through the job. Proxy tokens have separate deadlines that only the proxy knows. If an access token rotates while checking, repeat `whoami`.
 
 Stop if the actor is human, the owner or approval differs, or a project is missing. A correct check describes the route at that moment. Keep routes restricted even after verification. If a tool is locked, have the operator review it before proceeding. Do not bypass quarantine.
 
@@ -71,24 +71,24 @@ agent_id = "REPLACE_WITH_BOB_AGENT_ID"
 
 For an upstream named `bob`, configure its [OAuth callback base](https://docs.mcpproxy.app/features/oauth-authentication/) as `https://proxy.example.org`. Forward only the exact callback path above to the proxy's main listener, preserving the query. Do not expose the proxy management API. Confirm callback support and access restrictions before deployment. A proxy administrator with custody of upstream credentials can act as those agents. Use distinct restricted routes and secure the proxy’s token storage and encryption key. Managed HTTPS is a pilot until verified with the actual ingress and operator setup.
 
-Restart after registration changes. Removing or changing a registration revokes its grants. Changing the issuer revokes the previous registrations’ grants. Incomplete authorizations must restart. Docketd advertises protected resource metadata at `/.well-known/oauth-protected-resource/mcp` and authorization metadata at `/.well-known/oauth-authorization-server`. It supports authorization code with S256 PKCE, state, the single `mcp` scope, resource `https://tickets.example.org/mcp` and rotating refresh tokens. Dynamic client registration is unavailable. Access tokens work on `/mcp` only. Reusing a spent refresh token revokes its family. Serialize refresh requests and repeat authorization if the replacement was lost.
+Restart after registration changes. Removing or changing a registration revokes its grants. Changing the issuer revokes the previous registrations’ grants. Incomplete authorizations must restart. docketed advertises protected resource metadata at `/.well-known/oauth-protected-resource/mcp` and authorization metadata at `/.well-known/oauth-authorization-server`. It supports authorization code with S256 PKCE, state, the single `mcp` scope, resource `https://tickets.example.org/mcp` and rotating refresh tokens. Dynamic client registration is unavailable. Access tokens work on `/mcp` only. Reusing a spent refresh token revokes its family. Serialize refresh requests and repeat authorization if the replacement was lost.
 
 ## Configure Codex
 
 Add this entry to `~/.codex/config.toml` on the agent host. Match the port, callback and client ID exactly. Use the [Codex OAuth settings](https://developers.openai.com/codex/config-reference/) and a protected credential store. Codex 0.180.0 discovered the resource itself in the isolated test. Setting `oauth_resource` explicitly sent duplicate fields.
 
 ```toml
-[mcp_servers.docketd_team]
+[mcp_servers.docketed_team]
 url = "https://tickets.example.org/mcp"
 scopes = ["mcp"]
 
-[mcp_servers.docketd_team.oauth]
+[mcp_servers.docketed_team.oauth]
 client_id = "codex-office"
 callback_port = 54803
 callback_url = "http://127.0.0.1:54803/oauth/callback"
 ```
 
-Start `codex mcp login docketd_team`. Open its authorization page in a browser that can reach the registered callback. For a manual connection use the [bearer example](mcp.md#configure-codex) with an agent credential.
+Start `codex mcp login docketed_team`. Open its authorization page in a browser that can reach the registered callback. For a manual connection use the [bearer example](mcp.md#configure-codex) with an agent credential.
 
 ## Configure MCPProxy
 

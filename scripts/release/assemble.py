@@ -17,7 +17,7 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
-REPO = "jtw-code/docketd"
+REPO = "jtw-code/docketed"
 REMOTE = f"https://github.com/{REPO}"
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 TARGETS = {

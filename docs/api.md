@@ -124,7 +124,7 @@ Only an [OIDC-configured server](oidc.md) exposes these routes. Requests use HTT
 | POST `/api/v1/oidc/start` | Returns a five-minute `flow` and a private `secret`. Keep the secret in native memory. |
 | GET `/api/v1/oidc/authorize?flow=…` | Open in the system browser on the workspace origin. Sets a short-lived Secure, HttpOnly cookie before redirecting to the provider. |
 | GET `/api/v1/oidc/callback` | Provider redirect only. The browser shows a single-use handoff code after verification. |
-| POST `/api/v1/oidc/finish` | Submit `flow`, `secret` and the handoff `code`. Returns a separate docketd session `secret` to use as a bearer credential. Verify `whoami` before saving. |
+| POST `/api/v1/oidc/finish` | Submit `flow`, `secret` and the handoff `code`. Returns a separate docketed session `secret` to use as a bearer credential. Verify `whoami` before saving. |
 | POST `/api/v1/oidc/cancel` | Submit `flow` and `secret` to discard the attempt. Returns 204. |
 
 Use `sign_out` with a browser session to end it. Repeat browser authorization to renew. The normal token rotation and child session APIs cannot extend a browser session.

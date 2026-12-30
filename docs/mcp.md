@@ -1,11 +1,11 @@
 # Connect an MCP agent
 
-Docketd uses Streamable HTTP. Each connection targets exactly one workspace. Start with `list_workspaces`, `whoami` and `list_projects` before writing. Check the human owner, agent ID and allowed projects. Two workspaces can both have a ticket called `TEAM-1`.
+docketed uses Streamable HTTP. Each connection targets exactly one workspace. Start with `list_workspaces`, `whoami` and `list_projects` before writing. Check the human owner, agent ID and allowed projects. Two workspaces can both have a ticket called `TEAM-1`.
 
 | Connection | URL | What the client sends |
 | --- | --- | --- |
 | Local desktop | `http://127.0.0.1:47831/mcp` | No authorization header |
-| Direct to an authenticated server | `https://tickets.example.com/mcp` | A Docketd agent token or valid session |
+| Direct to an authenticated server | `https://tickets.example.com/mcp` | A docketed agent token or valid session |
 | Remote through the desktop | `http://127.0.0.1:47831/mcp/{workspace}` | The local pairing secret for this profile and agent |
 | MCPProxy in direct routing mode | `http://127.0.0.1:8080/mcp/all` in this example | A proxy agent token restricted to one registration |
 
@@ -15,14 +15,14 @@ Use [TLS](tls.md) beyond loopback. Keep each secret out of URLs, tickets, logs a
 
 For automatic renewal, use [registered OAuth for Codex and MCPProxy](credentials.md). The examples below cover Local, pairing and static bearer credentials.
 
-Add the connections you need to `~/.codex/config.toml`. Give each one a distinct name. Supply each referenced environment variable to the Codex process through your secret manager or launcher. Its value is the raw secret without the `Bearer` prefix. Restart Codex after changing the environment. See the [official Codex MCP configuration](https://developers.openai.com/codex/mcp/) for the Streamable HTTP options.
+Add the connections you need to `~/.codex/config.toml`. Give each one a distinct name. The names in these examples are suggestions. If you already have a working connection, keep its name and credentials. Supply each referenced environment variable to the Codex process through your secret manager or launcher. Its value is the raw secret without the `Bearer` prefix. Restart Codex after changing the environment. See the [official Codex MCP configuration](https://developers.openai.com/codex/mcp/) for the Streamable HTTP options.
 
 ### Local tickets
 
 Start the desktop app. **Settings → Start at login** keeps the same address available after sign-in.
 
 ```toml
-[mcp_servers.docketd_local]
+[mcp_servers.docketed_local]
 url = "http://127.0.0.1:47831/mcp"
 ```
 
@@ -32,25 +32,25 @@ This route always uses the embedded database, even while the desktop displays a 
 
 1. Have an administrator [create a human and grant access](administration.md), for example a member grant for TEAM.
 2. In **People and agents**, create a distinct agent for that person, such as Codex with instance “Work laptop”. Use another instance or owner for each agent whose history should be distinguishable.
-3. In **Manage access → Credentials**, issue a named token for the agent, select TEAM, choose an expiration and enable writes only if needed. Save the one-time secret as `DOCKETD_TEAM_TOKEN` in the Codex environment.
+3. In **Manage access → Credentials**, issue a named token for the agent, select TEAM, choose an expiration and enable writes only if needed. Save the one-time secret as `DOCKETED_TEAM_TOKEN` in the Codex environment.
 4. Replace the example host with the server's public address.
 
 ```toml
-[mcp_servers.docketd_team]
+[mcp_servers.docketed_team]
 url = "https://tickets.example.com/mcp"
-bearer_token_env_var = "DOCKETD_TEAM_TOKEN"
+bearer_token_env_var = "DOCKETED_TEAM_TOKEN"
 ```
 
 The effective projects are the intersection of the token limits and the owner's current grant. A viewer grant or read-only token prevents writes. Agents cannot administer the server or create remote projects. A human credential attributes calls to the person, so reserve it for the human client.
 
 ### Remote tickets through the desktop
 
-[Connect the desktop workspace](workspaces.md) with your personal credential. Choose **Settings → Pair MCP agent** for that workspace. Enter a dedicated upstream agent token owned by the connected person. Copy the displayed URL and save the newly generated local secret before closing. Use that local secret for `DOCKETD_PAIRED_TOKEN`. Replace the example UUID with the one in the displayed URL.
+[Connect the desktop workspace](workspaces.md) with your personal credential. Choose **Settings → Pair MCP agent** for that workspace. Enter a dedicated upstream agent token owned by the connected person. Copy the displayed URL and save the newly generated local secret before closing. Use that local secret for `DOCKETED_PAIRED_TOKEN`. Replace the example UUID with the one in the displayed URL.
 
 ```toml
-[mcp_servers.docketd_paired]
+[mcp_servers.docketed_paired]
 url = "http://127.0.0.1:47831/mcp/08a9fad0-3e61-4065-89aa-a9a9ea71ad04"
-bearer_token_env_var = "DOCKETD_PAIRED_TOKEN"
+bearer_token_env_var = "DOCKETED_PAIRED_TOKEN"
 ```
 
 The desktop stores the upstream agent token in the OS credential store. It retains a digest of the local secret in the profile. One profile can pair several distinct agents, each with its own local secret. The local secret is shown once and works across requests and restarts while the pairing and upstream credential remain valid. Keep the desktop running. The bridge checks the upstream identity on each request and forwards operations to the remote workspace.
@@ -59,7 +59,7 @@ Use **Disconnect** in the pairing dialog to remove a pairing before replacing it
 
 ## Give each MCPProxy client a distinct identity
 
-For two people using Codex, create two Docketd agents and two upstream tokens. Configure two [MCPProxy upstreams](https://docs.mcpproxy.app/configuration/upstream-servers/) with separate authorization headers. This configuration fragment uses keyring references. Each entry stores the complete header value, including `Bearer ` followed by that agent's Docketd secret.
+For two people using Codex, create two docketed agents and two upstream tokens. Configure two [MCPProxy upstreams](https://docs.mcpproxy.app/configuration/upstream-servers/) with separate authorization headers. This configuration fragment uses keyring references. Each entry stores the complete header value, including `Bearer ` followed by that agent's docketed secret.
 
 ```json
 {
@@ -71,14 +71,14 @@ For two people using Codex, create two Docketd agents and two upstream tokens. C
       "url": "https://tickets.example.com/mcp",
       "protocol": "http",
       "enabled": true,
-      "headers": { "Authorization": "${keyring:DOCKETD_ALICE_HEADER}" }
+      "headers": { "Authorization": "${keyring:DOCKETED_ALICE_HEADER}" }
     },
     {
       "name": "bob",
       "url": "https://tickets.example.com/mcp",
       "protocol": "http",
       "enabled": true,
-      "headers": { "Authorization": "${keyring:DOCKETD_BOB_HEADER}" }
+      "headers": { "Authorization": "${keyring:DOCKETED_BOB_HEADER}" }
     }
   ]
 }
@@ -87,14 +87,14 @@ For two people using Codex, create two Docketd agents and two upstream tokens. C
 Issue separate [proxy agent tokens](https://docs.mcpproxy.app/features/agent-tokens/) with `allowed_servers: ["alice"]` and `allowed_servers: ["bob"]` respectively. Restrict each token's tool permissions as needed. On Alice's machine, supply her proxy token to Codex.
 
 ```toml
-[mcp_servers.docketd_proxy]
+[mcp_servers.docketed_proxy]
 url = "http://127.0.0.1:8080/mcp/all"
-bearer_token_env_var = "DOCKETD_PROXY_TOKEN"
+bearer_token_env_var = "DOCKETED_PROXY_TOKEN"
 ```
 
 Alice should see `alice__whoami` and Bob should see `bob__whoami`. Each should see only their own registration's tools. When MCPProxy runs alongside the desktop, a registration can instead use the pairing URL and matching **local** secret. Loopback refers to the proxy's own network environment.
 
-Docketd identifies the actor using the upstream credential. Sharing a registration gives all its clients the same attribution, permissions and retry history even when they have distinct proxy tokens. Client display names carry no authority. Leave identity headers such as `X-Actor-Id` unset. See the [tested MCPProxy topology](mcpproxy.md).
+docketed identifies the actor using the upstream credential. Sharing a registration gives all its clients the same attribution, permissions and retry history even when they have distinct proxy tokens. Client display names carry no authority. Leave identity headers such as `X-Actor-Id` unset. See the [tested MCPProxy topology](mcpproxy.md).
 
 ## Check the workspace and caller
 
@@ -164,9 +164,9 @@ Omit both fields to leave the PR unchanged. Supply `target_branch` alone to reta
 
 ## Renew sessions and handle failures
 
-Authenticated Docketd MCP validates credentials on every request. An MCP transport session ID never substitutes for a bearer credential. Reinitialize after losing a local or proxy transport session. When a token rotates, replace it at the component that holds it and reconnect. Revocation and expiration also invalidate existing access.
+Authenticated docketed MCP validates credentials on every request. An MCP transport session ID never substitutes for a bearer credential. Reinitialize after losing a local or proxy transport session. When a token rotates, replace it at the component that holds it and reconnect. Revocation and expiration also invalidate existing access.
 
-A custom client may use short-lived Docketd sessions. Send JSON to `POST /api/v1/auth` over the [server API](api.md#provisioning). These actions are outside the MCP tool set.
+A custom client may use short-lived docketed sessions. Send JSON to `POST /api/v1/auth` over the [server API](api.md#provisioning). These actions are outside the MCP tool set.
 
 | JSON body | Bearer credential | Result |
 | --- | --- | --- |
@@ -187,7 +187,7 @@ A delegated `whoami` response includes `approval.id`, `approval.expires_at` and 
 | Invalid arguments or DQL | Check the advertised schema and `validate_query`. Direct JSON operations return HTTP 400. |
 | Response lost after a write | Retry `create_ticket` and `add_note` with the identical payload and original `request_id`. For other writes reread the affected records first. |
 
-Use a distinct request ID of up to 128 bytes for every logical creation or note. Both tools share a retry namespace per principal. Reusing an ID with different input fails. Client-side retries remain tied to that principal after token rotation. Proxies may return a protocol error before a request reaches Docketd.
+Use a distinct request ID of up to 128 bytes for every logical creation or note. Both tools share a retry namespace per principal. Reusing an ID with different input fails. Client-side retries remain tied to that principal after token rotation. Proxies may return a protocol error before a request reaches docketed.
 
 ## Reproduce the checks in Docker
 

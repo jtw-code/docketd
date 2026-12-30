@@ -1,4 +1,4 @@
-# Testing docketd
+# Testing docketed
 
 Install JavaScript dependencies with `npm ci`. With Docker running and the Compose plugin available, use one command from the checkout.
 
@@ -6,7 +6,7 @@ Install JavaScript dependencies with `npm ci`. With Docker running and the Compo
 npm test
 ```
 
-`npm run smoke` and the test step in `npm run release:mac` use the same suite. Neither launches the desktop application. Leave your installed docketd, MCP registrations and projects as they are.
+`npm run smoke` and the test step in `npm run release:mac` use the same suite. Neither launches the desktop application. Leave your installed app, MCP registrations and projects as they are.
 
 ## What runs
 
