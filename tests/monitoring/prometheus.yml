@@ -2,6 +2,6 @@ global:
   scrape_interval: 1s
   scrape_timeout: 900ms
 scrape_configs:
-  - job_name: docketd
+  - job_name: docketed
     static_configs:
       - targets: ["monitor-server:9091"]

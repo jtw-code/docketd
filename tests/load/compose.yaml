@@ -17,7 +17,7 @@ x-client: &client
   working_dir: /source
   entrypoint: [node, tests/load/check.mjs]
   environment:
-    DOCKETD_LOAD_TEST: ${COMPOSE_PROJECT_NAME}
+    DOCKETED_LOAD_TEST: ${COMPOSE_PROJECT_NAME}
   volumes:
     - ./node_modules:/source/node_modules:ro
     - ./tests/load:/source/tests/load:ro

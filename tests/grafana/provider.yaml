@@ -1,6 +1,6 @@
 apiVersion: 1
 providers:
-  - name: Docketd
+  - name: Docketed
     type: file
     options:
-      path: /etc/docketd-dashboards
+      path: /etc/docketed-dashboards

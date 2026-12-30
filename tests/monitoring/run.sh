@@ -5,7 +5,7 @@ test -d node_modules/@modelcontextprotocol/sdk || {
   echo "Run npm ci first." >&2
   exit 1
 }
-project=$(node -p "'docketd-monitor-' + require('node:crypto').randomBytes(12).toString('hex')")
+project=$(node -p "'docketed-monitor-' + require('node:crypto').randomBytes(12).toString('hex')")
 echo "Running isolated monitoring checks in $project"
 compose() {
   docker compose --env-file /dev/null -f compose.test.yaml -f tests/monitoring/compose.yaml -p "$project" "$@"

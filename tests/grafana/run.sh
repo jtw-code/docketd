@@ -5,7 +5,7 @@ test -d node_modules/@modelcontextprotocol/sdk || {
   echo "Run npm ci first." >&2
   exit 1
 }
-project="docketd-monitor-$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
+project="docketed-monitor-$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
 compose() {
   docker compose --env-file /dev/null -p "$project" -f compose.test.yaml \
     -f tests/monitoring/compose.yaml -f tests/grafana/compose.yaml "$@"

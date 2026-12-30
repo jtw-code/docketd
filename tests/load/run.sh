@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 test -d node_modules/eventsource-parser || { echo "Run npm ci first." >&2; exit 1; }
-project=$(node -p "'docketd-load-' + require('node:crypto').randomBytes(12).toString('hex')")
+project=$(node -p "'docketed-load-' + require('node:crypto').randomBytes(12).toString('hex')")
 echo "Running isolated load and recovery contracts in $project"
 compose() {
   docker compose --env-file /dev/null -f compose.test.yaml -f tests/load/compose.yaml -p "$project" "$@"

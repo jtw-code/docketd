@@ -5,7 +5,7 @@ test -d node_modules/eventsource-parser || {
   echo "Run npm ci first." >&2
   exit 1
 }
-project=$(node -p "'docketd-proxy-' + require('node:crypto').randomBytes(12).toString('hex')")
+project=$(node -p "'docketed-proxy-' + require('node:crypto').randomBytes(12).toString('hex')")
 echo "Running isolated MCPProxy contracts in $project"
 compose() {
   docker compose --env-file /dev/null -f compose.test.yaml -f tests/events/compose.yaml -f tests/mcpproxy/compose.yaml -p "$project" "$@"

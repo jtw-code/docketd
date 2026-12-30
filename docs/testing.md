@@ -59,7 +59,7 @@ The original 15 suites passed together at `9f2b43f` and `eb09c9b`. Earlier testi
 The security matrix also runs `bash tests/delegation/run.sh`. It uses a fresh TLS server, two members with agents named Codex, MCPProxy 0.79.1 and Codex 0.180.0. The isolated Codex app server uses a disposable profile and no model turn. Check the two different agent IDs, four authors, scoped reads and writes, replay handling, restart and automatic renewal. The default run waits 81 seconds for 75-second access tokens. For a longer unattended exercise, run the following on an isolated runner.
 
 ```sh
-DOCKETD_SOAK_CYCLES=360 bash tests/delegation/run.sh
+DOCKETED_SOAK_CYCLES=360 bash tests/delegation/run.sh
 ```
 
 This runs for at least eight hours. The default run tests expiry boundaries only. The real proxy fixture uses a loopback callback for one owner and an owner-bound HTTPS callback through a disposable TLS forwarder for the other. Test the deployed ingress, proxy token storage and downstream expiry before enabling a central service.

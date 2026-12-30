@@ -7,7 +7,7 @@ Use one of two network layouts for the standalone server. In both cases, enroll 
 This TOML example serves MCP at `https://tickets.example.net:8443/mcp`. Give the server a certificate whose DNS subject alternative name includes the client-facing hostname.
 
 ```toml
-database = "/var/lib/docketd/tickets.sqlite3"
+database = "/var/lib/docketed/tickets.sqlite3"
 bind = "0.0.0.0:8443"
 allowed_hosts = ["tickets.example.net:8443"]
 auth = "required"
@@ -17,7 +17,7 @@ tls_key_file = "/run/secrets/server-key.pem"
 
 Supply the leaf certificate first, followed by any intermediate certificates in PEM format. Use a matching, unencrypted PEM private key. Keep it outside the repository and mount it read-only for the server account. Use a private directory and restrict key access to that account, UID 10001 in the reference container. Install the root certificate on clients when using a private certificate authority.
 
-The equivalent settings are `--tls-cert-file` and `--tls-key-file` or `DOCKETD_TLS_CERT_FILE` and `DOCKETD_TLS_KEY_FILE`. Both paths are required for HTTPS. An incomplete pair, malformed PEM or mismatched key stops startup. The server loads files at startup using [axum-server’s Rustls configuration](https://docs.rs/axum-server/0.9.2/axum_server/tls_rustls/struct.RustlsConfig.html#method.from_pem_file). The configured [Rustls provider supports TLS 1.2 and 1.3](https://docs.rs/axum-server/0.9.2/axum_server/#cargo-features).
+The equivalent settings are `--tls-cert-file` and `--tls-key-file` or `DOCKETED_TLS_CERT_FILE` and `DOCKETED_TLS_KEY_FILE`. Both paths are required for HTTPS. An incomplete pair, malformed PEM or mismatched key stops startup. The server loads files at startup using [axum-server’s Rustls configuration](https://docs.rs/axum-server/0.9.2/axum_server/tls_rustls/struct.RustlsConfig.html#method.from_pem_file). The configured [Rustls provider supports TLS 1.2 and 1.3](https://docs.rs/axum-server/0.9.2/axum_server/#cargo-features).
 
 For rotation, provision the new matching chain and key together, restart the process or recreate the container, and confirm a fresh client connection with normal certificate verification enabled. Retain the previous valid pair until the new deployment passes. The reference Compose network has no published ports. Mount the files and arrange connectivity within your deployment before switching the client URL.
 
@@ -28,14 +28,14 @@ The proxy can terminate client TLS and forward HTTP to a dedicated private liste
 For a proxy on the same host, bind the backend to loopback and opt in with `trusted_proxy`. Omit the backend TLS pair in this layout.
 
 ```toml
-database = "/var/lib/docketd/tickets.sqlite3"
+database = "/var/lib/docketed/tickets.sqlite3"
 bind = "127.0.0.1:47831"
 trusted_proxy = "127.0.0.1"
 allowed_hosts = ["tickets.example.net:8443"]
 auth = "required"
 ```
 
-Use `--trusted-proxy IP` or `DOCKETD_TRUSTED_PROXY` for the same setting. In separate containers, set the value to the proxy’s actual source IP as seen by the backend, and use a private bind address reachable from that proxy. Give the proxy a stable IP or update this setting after any IP change. The check uses the immediate TCP peer. Other peers are rejected even if their headers claim to come from the proxy. Processes sharing the same source address also share that network trust, so keep credential checks enabled.
+Use `--trusted-proxy IP` or `DOCKETED_TRUSTED_PROXY` for the same setting. In separate containers, set the value to the proxy’s actual source IP as seen by the backend, and use a private bind address reachable from that proxy. Give the proxy a stable IP or update this setting after any IP change. The check uses the immediate TCP peer. Other peers are rejected even if their headers claim to come from the proxy. Processes sharing the same source address also share that network trust, so keep credential checks enabled.
 
 Proxy requirements include the following.
 

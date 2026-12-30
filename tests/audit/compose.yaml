@@ -38,7 +38,7 @@ services:
     read_only: true
     working_dir: /source
     environment:
-      DOCKETD_AUDIT_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_AUDIT_TEST: ${COMPOSE_PROJECT_NAME}
     volumes:
       - audit-enrollment:/enrollment:ro
       - audit-snapshot:/snapshot

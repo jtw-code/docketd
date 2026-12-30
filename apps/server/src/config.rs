@@ -33,7 +33,8 @@ docketed-server restore ARCHIVE [--config PATH] [--database NEW_FILE]
   -h, --help                      Print this help
   -V, --version                   Print the server version
 
-CLI options override DOCKETD_* environment variables and TOML settings.
+CLI options override DOCKETED_* environment variables and TOML settings.
+Legacy DOCKETD_* variables are accepted. Set only one spelling per option.
 See docs/server.md for credential references and deployment limitations.";
 
 #[derive(Default, Deserialize)]
@@ -154,10 +155,18 @@ impl Layer {
     ) -> Result<(Option<PathBuf>, Self)> {
         let mut layer = Self::default();
         let mut config = None;
+        let mut seen = std::collections::HashSet::new();
         for (key, value) in vars {
-            let Some(name) = key.strip_prefix("DOCKETD_") else {
+            let Some(name) = key
+                .strip_prefix("DOCKETED_")
+                .or_else(|| key.strip_prefix("DOCKETD_"))
+            else {
                 continue;
             };
+            ensure!(
+                seen.insert(name.to_ascii_uppercase()),
+                "Set only one of DOCKETED_{name} and DOCKETD_{name}"
+            );
             match name {
                 "CONFIG" => config = Some(value.into()),
                 "ALLOWED_HOSTS" => {
@@ -168,7 +177,7 @@ impl Layer {
                     layer.allow_unauthenticated = Some(
                         value
                             .parse()
-                            .context("DOCKETD_ALLOW_UNAUTHENTICATED requires true or false")?,
+                            .context("ALLOW_UNAUTHENTICATED requires true or false")?,
                     )
                 }
                 _ => layer.set(&name.to_ascii_lowercase(), value)?,
@@ -299,7 +308,7 @@ impl Settings {
             allowed_hosts.extend(https);
         }
         let database = database
-            .context("Supply a database file with --database PATH, TOML or DOCKETD_DATABASE")?;
+            .context("Supply a database file with --database PATH, TOML or DOCKETED_DATABASE")?;
         let path = database.to_string_lossy();
         ensure!(
             !path.trim().is_empty() && path != ":memory:" && !path.starts_with("file:"),
@@ -324,13 +333,16 @@ impl Settings {
     pub fn load(args: Vec<String>) -> Result<Self> {
         let (cli_path, cli) = Layer::cli(args)?;
         let vars = env::vars_os()
-            .filter(|(k, _)| k.to_string_lossy().starts_with("DOCKETD_"))
+            .filter(|(k, _)| {
+                let k = k.to_string_lossy();
+                k.starts_with("DOCKETED_") || k.starts_with("DOCKETD_")
+            })
             .map(|(k, v)| {
                 Ok((
                     k.into_string().ok().context("Invalid environment key")?,
                     v.into_string()
                         .ok()
-                        .context("DOCKETD_* values must be valid UTF-8")?,
+                        .context("Server environment values must be valid UTF-8")?,
                 ))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -356,6 +368,33 @@ mod tests {
             Layer::environment(vars.iter().map(|(k, v)| (k.to_string(), v.to_string())))?;
         let (_, cli) = Layer::cli(args.iter().map(|s| s.to_string()))?;
         Settings::resolve([file, env, cli])
+    }
+
+    #[test]
+    fn old_and_new_deployment_settings_cannot_silently_override_one_another() {
+        let s = settings(
+            "",
+            &[("DOCKETD_DATABASE", "db"), ("DOCKETED_PORT", "47899")],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(s.database, PathBuf::from("db"));
+        assert_eq!(s.bind.port(), 47899);
+        let mut pair = [
+            ("DOCKETD_DATABASE", "private"),
+            ("DOCKETED_DATABASE", "other"),
+        ];
+        for _ in 0..2 {
+            let error = settings("", &pair, &[]).err().unwrap().to_string();
+            assert!(error.contains("only one") && !error.contains("private"));
+            pair.reverse();
+        }
+        assert!(settings(
+            "",
+            &[("DOCKETED_DATABASE", "db"), ("DOCKETED_TYP0", "x")],
+            &[]
+        )
+        .is_err());
     }
 
     #[test]

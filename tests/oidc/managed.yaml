@@ -1,5 +1,5 @@
 services:
   oidc-server:
     environment:
-      DOCKETD_OAUTH_CONFIG: /conf/clients.toml
+      DOCKETED_OAUTH_CONFIG: /conf/clients.toml
     command: [/conf/managed.toml]

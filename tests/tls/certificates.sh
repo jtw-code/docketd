@@ -4,10 +4,10 @@ set -eu
 umask 077
 chown 10001:10001 /enrollment
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-  -subj /CN=DocketdTestRoot -days 1 -addext basicConstraints=critical,CA:TRUE \
+  -subj /CN=DocketedTestRoot -days 1 -addext basicConstraints=critical,CA:TRUE \
   -keyout root.key -out /roots/root.pem
 chmod 444 /roots/root.pem
-openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=DocketdTestIssuer \
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=DocketedTestIssuer \
   -keyout issuer.key -out issuer.csr
 printf 'basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n' > issuer.ext
 openssl x509 -req -in issuer.csr -CA /roots/root.pem -CAkey root.key -set_serial 10 \

@@ -30,7 +30,7 @@ services:
     read_only: true
     working_dir: /source
     environment:
-      DOCKETD_ACCESS_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_ACCESS_TEST: ${COMPOSE_PROJECT_NAME}
     volumes:
       - enrollment:/enrollment:ro
       - ./node_modules:/source/node_modules:ro

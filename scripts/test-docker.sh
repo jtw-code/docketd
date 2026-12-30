@@ -6,7 +6,7 @@ if [[ ! -d node_modules/@modelcontextprotocol/sdk || ! -f node_modules/.bin/tsc 
   echo "Install the locked JavaScript dependencies with npm ci first." >&2
   exit 1
 fi
-project=$(node -p "'docketd-test-' + require('node:crypto').randomBytes(12).toString('hex')")
+project=$(node -p "'docketed-test-' + require('node:crypto').randomBytes(12).toString('hex')")
 echo "Running isolated tests in $project"
 compose() {
   docker compose --env-file /dev/null -f compose.test.yaml -p "$project" "$@"

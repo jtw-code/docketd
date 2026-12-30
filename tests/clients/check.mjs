@@ -151,7 +151,7 @@ async function exercise(fixture, route, call) {
 
 async function sdkCalls(fixture) {
   stage = "MCP SDK";
-  const client = new Client({ name: "docketd-sdk-contract", version: "1" });
+  const client = new Client({ name: "docketed-sdk-contract", version: "1" });
   try {
     await client.connect(
       new StreamableHTTPClientTransport(new URL(direct), {
@@ -181,7 +181,7 @@ async function sdkCalls(fixture) {
 }
 async function run() {
   check(
-    /^docketd-clients-[a-f0-9]{24}$/.test(process.env.DOCKETD_CLIENTS_TEST),
+    /^docketed-clients-[a-f0-9]{24}$/.test(process.env.DOCKETED_CLIENTS_TEST),
     "use tests/clients/run.sh",
   );
   const fixture = JSON.parse(readFileSync("/credentials/scoped.json", "utf8"));

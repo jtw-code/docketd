@@ -5,7 +5,7 @@ test -d node_modules/@modelcontextprotocol/sdk || {
   echo "Install the locked JavaScript dependencies with npm ci first." >&2
   exit 1
 }
-COMPOSE_PROJECT_NAME="docketd-tls-$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
+COMPOSE_PROJECT_NAME="docketed-tls-$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
 export COMPOSE_PROJECT_NAME
 compose() {
   deploy/compose.sh -f tests/tls/compose.yaml "$@"

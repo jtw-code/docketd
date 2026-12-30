@@ -4,13 +4,13 @@ The embedded desktop runs the local MCP endpoint. The standalone server offers M
 
 ## Enrollment
 
-Start with the server stopped. These commands assume `docketd-server` is on your PATH and both parent directories already exist and are writable by the operator. See the [server build paths](server.md#run-the-binary). This example creates a new human administrator and generates an initial bearer credential in a **new** file. Keep the file outside the database directory, backups, logs and version control.
+Start with the server stopped. These commands assume `docketed-server` is on your PATH and both parent directories already exist and are writable by the operator. See the [server build paths](server.md#run-the-binary). This example creates a new human administrator and generates an initial bearer credential in a **new** file. Keep the file outside the database directory, backups, logs and version control.
 
 ```sh
 umask 077
-docketd-server enroll --database /var/lib/docketd/tickets.sqlite3 \
-  --admin-name Alice --auth-token-file /run/secrets/docketd-initial
-docketd-server --database /var/lib/docketd/tickets.sqlite3 --auth required
+docketed-server enroll --database /var/lib/docketed/tickets.sqlite3 \
+  --admin-name Alice --auth-token-file /run/secrets/docketed-initial
+docketed-server --database /var/lib/docketed/tickets.sqlite3 --auth required
 ```
 
 Use a private writable directory for the enrollment file. The command refuses re-enrollment and refuses to overwrite existing files. A failed enrollment can leave an unused output file. The running server needs only the enrolled database. Record the secret in protected storage and remove the temporary handoff when ready. The initial credential has no expiration. Rotate or revoke it once another administrator has durable access. Retain a recovery path before the final expiring administrator credential expires. If all access is lost, [restore a portable backup to a fresh database](backup.md), enroll an administrator and reissue grants and credentials. There is no password reset or credential export.

@@ -13,16 +13,16 @@ services:
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
     volumes:
       - ./tests/grafana/datasource.yaml:/etc/grafana/provisioning/datasources/prometheus.yaml:ro
-      - ./tests/grafana/provider.yaml:/etc/grafana/provisioning/dashboards/docketd.yaml:ro
-      - ./deploy/monitoring:/etc/docketd-dashboards:ro
+      - ./tests/grafana/provider.yaml:/etc/grafana/provisioning/dashboards/docketed.yaml:ro
+      - ./deploy/monitoring:/etc/docketed-dashboards:ro
 
   grafana-client:
     image: node:22-bookworm-slim
     networks: [test]
     read_only: true
     environment:
-      DOCKETD_MONITOR_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_MONITOR_TEST: ${COMPOSE_PROJECT_NAME}
     volumes:
       - ./tests/grafana/check.mjs:/check.mjs:ro
-      - ./deploy/monitoring/docketd.json:/dashboard.json:ro
+      - ./deploy/monitoring/docketed.json:/dashboard.json:ro
     entrypoint: ["node", "/check.mjs"]

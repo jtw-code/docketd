@@ -114,7 +114,7 @@ async function tokens() {
   save("/credentials/scoped.json", data);
 }
 async function run() {
-  if (!/^docketd-clients-[0-9a-f]{24}$/.test(process.env.DOCKETD_EVENTS_TEST))
+  if (!/^docketed-clients-[0-9a-f]{24}$/.test(process.env.DOCKETED_EVENTS_TEST))
     throw Error("Use tests/clients/run.sh");
   if (process.argv[2] === "seed") return seed();
   if (process.argv[2] === "tokens") return tokens();

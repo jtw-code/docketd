@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 test -d node_modules/@modelcontextprotocol/sdk || { echo "Run npm ci first."; exit 1; }
-project=$(node -p "'docketd-delegation-'+require('node:crypto').randomBytes(12).toString('hex')")
+project=$(node -p "'docketed-delegation-'+require('node:crypto').randomBytes(12).toString('hex')")
 echo "$project"
 compose() { docker compose --env-file /dev/null -p "$project" -f compose.test.yaml -f tests/oidc/compose.yaml -f tests/delegation/compose.yaml --profile oidc "$@"; }
 cleanup() { compose down --volumes --remove-orphans; }
@@ -29,4 +29,4 @@ compose restart oidc-server
 compose up -d --no-deps proxy
 task probe trial
 compose restart oidc-server proxy
-task probe restart "${DOCKETD_SOAK_CYCLES:-1}"
+task probe restart "${DOCKETED_SOAK_CYCLES:-1}"

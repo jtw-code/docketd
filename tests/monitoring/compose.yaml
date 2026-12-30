@@ -28,7 +28,7 @@ services:
     read_only: true
     working_dir: /source
     environment:
-      DOCKETD_MONITOR_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_MONITOR_TEST: ${COMPOSE_PROJECT_NAME}
     volumes:
       - data:/data
       - monitor-secret:/enrollment:ro

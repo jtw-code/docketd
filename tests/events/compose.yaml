@@ -28,7 +28,7 @@ services:
     read_only: true
     working_dir: /source
     environment:
-      DOCKETD_EVENTS_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_EVENTS_TEST: ${COMPOSE_PROJECT_NAME}
     volumes:
       - enrollment:/enrollment:ro
       - signals:/signals

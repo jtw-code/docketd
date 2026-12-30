@@ -638,7 +638,7 @@ async function trial() {
 }
 try {
   check(
-    /^docketd-delegation-[a-f0-9]{24}$/.test(process.env.DOCKETD_LAB),
+    /^docketed-delegation-[a-f0-9]{24}$/.test(process.env.DOCKETED_LAB),
     "use run.sh",
   );
   if (phase === "config") config();

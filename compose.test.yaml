@@ -60,7 +60,7 @@ services:
     networks: [test]
     working_dir: /source
     environment:
-      DOCKETD_TEST_RUN: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_TEST_RUN: ${COMPOSE_PROJECT_NAME}
     volumes:
       - frontend:/source/dist
       - ./node_modules:/source/node_modules:ro

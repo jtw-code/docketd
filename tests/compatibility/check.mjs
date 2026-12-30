@@ -24,7 +24,7 @@ const common = [
   "update_ticket",
   "add_note",
 ];
-const identity = { name: "docketd-smoke", version: "1" };
+const identity = { name: "docketed-smoke", version: "1" };
 const project = { prefix: "EXP", name: "Exports" };
 const original = {
   title: "Export retry",
@@ -311,8 +311,8 @@ async function missingTools() {
 
 async function run() {
   check(
-    /^docketd-compatibility-[0-9a-f]{24}$/.test(
-      process.env.DOCKETD_EVENTS_TEST,
+    /^docketed-compatibility-[0-9a-f]{24}$/.test(
+      process.env.DOCKETED_EVENTS_TEST,
     ),
     "use tests/compatibility/run.sh",
   );

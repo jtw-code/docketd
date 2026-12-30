@@ -410,7 +410,7 @@ async function contracts(admin, s, restart) {
 }
 async function run() {
   check(
-    /^docketd-proxy-[0-9a-f]{24}$/.test(process.env.DOCKETD_EVENTS_TEST),
+    /^docketed-proxy-[0-9a-f]{24}$/.test(process.env.DOCKETED_EVENTS_TEST),
     "use tests/mcpproxy/run.sh",
   );
   const admin = await poll(async () => {

@@ -2,18 +2,18 @@
 
 Choose **Local** for tickets and agents on one computer. Use a **remote workspace** for a team that needs named users, separate agent credentials and project permissions. Both can appear in one desktop window. Projects, ticket IDs and backups belong to one workspace.
 
-The project is now called **docketed**. In v0.1.3 the app is still called `docketd` and the server command is `docketd-server`. Keep your existing data directory and MCP connections.
+Upgrading from `docketd` v0.1.3? See [how to keep your local history](recovery.md) or [upgrade a server](server.md#run-with-docker-compose). Keep your existing MCP connections.
 
 The [earlier desktop releases](compatibility.md) predate the standalone server and remote workspaces. Check your installed version in **Settings**. Keep development builds and test data in a [disposable environment](testing.md).
 
 ## Create a local ticket
 
-1. Open the installed desktop app. For a first install on Apple Silicon, use a trusted release DMG and drag docketd into Applications. See the [installation and release notes](https://github.com/jtw-code/docketed/blob/v0.1.3/README.md#install-and-update-on-this-mac) before upgrading.
+1. Open the installed desktop app. For a first install on Apple Silicon, use a trusted release DMG and drag docketed into Applications. See the [installation and release notes](https://github.com/jtw-code/docketed/blob/v0.1.3/README.md#install-and-update-on-this-mac) before upgrading.
 2. In **Local**, select **+ New project**. Enter a name and a permanent prefix of 1–12 letters, such as `APP`. Select **Create project**. A fresh workspace has no default project.
 3. Select **+ New ticket**, choose the project, enter a title and select **Save ticket**. The first ticket in a new APP project is `APP-1`. Search for its ID to open it.
 4. Use **Edit** to change the Markdown body. To record a finding without changing the body, add a `research` note with optional source URLs. When moving to **Done**, you can record a repository, commit hash and optional branch.
 
-Closing the window leaves the local MCP listener running. Reopen the app from the tray or menu bar. **Settings → Start at login** is optional. Use **Settings → Quit docketd** to stop the listener.
+Closing the window leaves the local MCP listener running. Reopen the app from the tray or menu bar. **Settings → Start at login** is optional. Use **Settings → Quit docketed** to stop the listener.
 
 ## Connect a local agent
 
@@ -35,16 +35,16 @@ This example uses an isolated, **unauthenticated** SQLite workspace. Anyone on i
 From the repository root with Docker Compose and BuildKit available, run the following in one shell. The project name selects a separate network and data volume. Choose an unused name for a fresh workspace.
 
 ```sh
-export COMPOSE_PROJECT_NAME="docketd-demo-$$"
+export COMPOSE_PROJECT_NAME="docketed-demo-$$"
 deploy/compose.sh up --build -d
 deploy/compose.sh logs server
-deploy/compose.sh exec server docketd-server --version
+deploy/compose.sh exec server docketed-server --version
 ```
 
 Wait for the `listening` log event. Check the [HTTP API](api.md) from a temporary client on the same network. A fresh workspace returns `{"items":[]}`.
 
 ```sh
-docker run --rm --network "${COMPOSE_PROJECT_NAME}_docketd" node:22-bookworm-slim \
+docker run --rm --network "${COMPOSE_PROJECT_NAME}_docketed" node:22-bookworm-slim \
   node --input-type=module -e '
     const response = await fetch("http://server:47831/api/v1/operations", {
       method: "POST",

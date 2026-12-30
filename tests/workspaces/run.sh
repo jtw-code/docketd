@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-project="docketd-workspaces-$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
+project="docketed-workspaces-$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
 compose() {
   docker compose --env-file /dev/null -f compose.test.yaml -p "$project" "$@"
 }

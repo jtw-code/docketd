@@ -5,8 +5,8 @@ import { DqlDraft } from "../dist/dql.js";
 import { checkLinks } from "./links.mjs";
 import { afterRestart, connect, makeProxy, seed, toolsFor } from "./mcp.mjs";
 
-const run = process.env.DOCKETD_TEST_RUN;
-assert.match(run, /^docketd-test-[0-9a-f]{24}$/);
+const run = process.env.DOCKETED_TEST_RUN;
+assert.match(run, /^docketed-test-[0-9a-f]{24}$/);
 const phase = process.argv[2];
 assert.ok(phase === "seed" || phase === "verify");
 const url = new URL("http://server:47831/mcp");

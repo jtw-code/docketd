@@ -1,6 +1,6 @@
 # Isolated Compose network only. No host ports are published.
 provider = "sqlite"
-database = "/var/lib/docketd/tickets.sqlite3"
+database = "/var/lib/docketed/tickets.sqlite3"
 bind = "0.0.0.0"
 port = 47831
 allowed_hosts = ["server:47831"]

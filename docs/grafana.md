@@ -1,6 +1,6 @@
 # Optional Grafana dashboard
 
-[Download the docketed dashboard JSON](../deploy/monitoring/docketd.json) and use it with an existing Prometheus data source. The server runs independently of both Prometheus and Grafana. The dashboard requires no additional Grafana plugins.
+[Download the docketed dashboard JSON](../deploy/monitoring/docketed.json) and use it with an existing Prometheus data source. The server runs independently of both Prometheus and Grafana. The dashboard requires no additional Grafana plugins.
 
 ## Connect Prometheus
 
@@ -14,7 +14,7 @@ Add a job to the existing Prometheus `scrape_configs` list and reload Prometheus
 
 ```yaml
 scrape_configs:
-  - job_name: docketd
+  - job_name: docketed
     scrape_interval: 15s
     metrics_path: /metrics
     static_configs:
@@ -25,9 +25,9 @@ scrape_configs:
 
 ## Import and select instances
 
-1. Confirm that `up{job="docketd"}` returns 1 for each target in Prometheus. Check the management address, firewall and scrape path if the target is down.
+1. Confirm that `up{job="docketed"}` returns 1 for each target in Prometheus. Check the management address, firewall and scrape path if the target is down.
 2. In Grafana, configure a Prometheus data source whose scrape interval matches the job. The dashboard uses [Grafana’s rate interval](https://grafana.com/docs/grafana/latest/datasources/prometheus/template-variables/#use-__rate_interval) for counter and histogram queries.
-3. Use [Grafana’s dashboard import](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/import-dashboards/) to upload `deploy/monitoring/docketd.json`. The dashboard UID is `docketd-server`. Use a different UID on import if you want to keep another copy.
+3. Use [Grafana’s dashboard import](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/import-dashboards/) to upload `deploy/monitoring/docketed.json`. The dashboard UID is `docketed-server`. Use a different UID on import if you want to keep another copy.
 4. Select the **Prometheus** data source at the top of the dashboard. Use **Instance** to select one scrape target, several targets, or all targets. The dashboard reads Prometheus’s `instance` label and has no hard-coded target or data source UID.
 
 ## Read the panels

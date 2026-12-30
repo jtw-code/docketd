@@ -76,7 +76,7 @@ async function deniedCredential(secret) {
 }
 
 async function withSdk(secret, run) {
-  const client = new Client({ name: "docketd-access-test", version: "1" });
+  const client = new Client({ name: "docketed-access-test", version: "1" });
   const transport = new StreamableHTTPClientTransport(new URL(base + "/mcp"), {
     requestInit: { headers: { Authorization: "Bearer " + secret } },
   });
@@ -112,7 +112,7 @@ async function withSdk(secret, run) {
 
 async function ready() {
   check(
-    /^docketd-access-[0-9a-f]{24}$/.test(process.env.DOCKETD_ACCESS_TEST),
+    /^docketed-access-[0-9a-f]{24}$/.test(process.env.DOCKETED_ACCESS_TEST),
     "use tests/access/run.sh",
   );
   for (let i = 0; i < 100; i++) {

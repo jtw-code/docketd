@@ -25,7 +25,7 @@ services:
     read_only: true
     tmpfs: [/tmp]
     environment:
-      DOCKETD_BRIDGE_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_BRIDGE_TEST: ${COMPOSE_PROJECT_NAME}
     logging:
       driver: none
     volumes:

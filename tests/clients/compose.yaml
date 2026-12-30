@@ -34,7 +34,7 @@ services:
     working_dir: /source
     tmpfs: [/tmp]
     environment:
-      DOCKETD_CLIENTS_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_CLIENTS_TEST: ${COMPOSE_PROJECT_NAME}
     volumes:
       - ./tests/clients:/source/tests/clients:ro
       - ./node_modules:/source/node_modules:ro

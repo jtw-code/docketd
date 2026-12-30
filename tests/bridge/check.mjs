@@ -391,7 +391,7 @@ async function contracts(admin) {
 }
 async function run() {
   check(
-    /^docketd-bridge-[0-9a-f]{24}$/.test(process.env.DOCKETD_EVENTS_TEST),
+    /^docketed-bridge-[0-9a-f]{24}$/.test(process.env.DOCKETED_EVENTS_TEST),
     "use tests/bridge/run.sh",
   );
   if (phase === "ready") {
