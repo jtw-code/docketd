@@ -1,6 +1,6 @@
 # Give each person their own Codex connection
 
-This guide covers workspace credentials in v0.1.3. Existing installations keep their current behavior until upgraded. Local tickets still work without enrollment. Each shared workspace has its own policy and identities.
+Existing v0.1.3 connections can keep their server address, OAuth registration, callback URLs and credentials when you upgrade to docketed. Local tickets still work without enrollment. Each shared workspace has its own policy and identities.
 
 ## Set up a shared workspace
 

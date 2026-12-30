@@ -40,7 +40,7 @@ async function codexCalls(fixture) {
   options.env.TEST_PROXY = fixture.proxied.token;
   stage = "Codex registration";
   for (const [name, url, env] of [
-    ["direct", direct, "TEST_DIRECT"],
+    ["docketed", direct, "TEST_DIRECT"],
     ["proxied", viaProxy, "TEST_PROXY"],
   ]) {
     invoke(
@@ -57,7 +57,7 @@ async function codexCalls(fixture) {
         stage = "Codex " + server;
         const call = (name, args = {}) =>
           invokeTool(
-            server,
+            server === "direct" ? "docketed" : server,
             (server === "proxied" ? "docketd__" : "") + name,
             args,
           );

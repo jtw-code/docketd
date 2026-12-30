@@ -4,6 +4,8 @@ This is optional on the standalone server. The local desktop database and the or
 
 ## Configure the provider
 
+Keep your existing client ID, issuer, redirect URI and key files when you upgrade. The example uses the previous client ID `docketd` so it also works with an existing registration.
+
 1. [Enroll a local administrator](api.md#enrollment). Keep its non-expiring recovery credential in a separate, protected store. [Enable HTTPS](tls.md) directly or terminate HTTPS at the configured trusted proxy. Use the same external origin for the desktop connection and the browser callback. Register its exact authority in `allowed_hosts`, including `:443` for standard HTTPS.
 2. Register a confidential web client with the issuer. Enable authorization code, client secret Basic authentication, [PKCE S256](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1) and query response mode. Register exactly `https://tickets.example.org/api/v1/oidc/callback`, replacing the origin with your own. Use no wildcard. Require signed ID tokens using RS256 or ES256 and this client as the sole audience. Include a top-level JSON array of group names in the ID token. Optionally include `preferred_username` for display.
 3. Put the secret in a separate file readable by the service account. Provide the policy below in a TOML file. Set `oidc_config` in the main server TOML, `DOCKETED_OIDC_CONFIG` in the environment or `--oidc-config /etc/docketed/oidc.toml` on the command line. Set `auth = "required"`. Restart to apply changes.

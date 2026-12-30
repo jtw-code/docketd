@@ -75,6 +75,7 @@ async function seed() {
     routing_mode: "direct",
     mcpServers: [
       {
+        // Carry the v0.1.3 registration and its token allowlist through the rename.
         name: "docketd",
         url: base + "/mcp",
         protocol: "http",

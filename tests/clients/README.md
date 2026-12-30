@@ -19,6 +19,8 @@ Only image pulls and dependency preparation need network access. The test client
 | MCP Inspector CLI           | docketed directly                | Alice's Inspector |
 | MCP SDK                     | docketed directly                | Bob's SDK         |
 
+The direct connection uses the new name `docketed`. MCPProxy keeps an existing registration named `docketd`, including its token restriction and `docketd__` tool prefix. Both connect to the same renamed server.
+
 One Codex process uses two [MCP registrations](https://developers.openai.com/codex/mcp), each configured with a different bearer-token environment variable. The proxied registration gets a proxy token restricted to one upstream. The suite speaks the [Codex app-server protocol](https://developers.openai.com/codex/app-server) over stdio. It initializes the app server, starts an ephemeral thread and calls MCP tools through `mcpServer/tool/call`. It sends no model prompt, starts no model turn and requires no OpenAI login. This tests tool interoperability only. It does not measure model tool selection or run Codex Desktop.
 
 The [Inspector CLI](https://modelcontextprotocol.io/docs/tools/inspector/cli) uses a temporary config file with mode 0600, keeping authorization headers out of command arguments. A denied read must produce exit code 5 and the expected structured access error. The SDK opens its own streamable HTTP session.

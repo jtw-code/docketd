@@ -235,6 +235,7 @@ async fn callback(
     let code = random::<16>()?;
     let mut flows = login.active()?;
     let pending = flows.get_mut(&flow).ok_or(Failure)?;
+    // The v0.1.3 desktop listens on this path. Keep mixed-version logins working.
     let handoff=pending.port.map(|port|format!(r#"<meta http-equiv="refresh" content="1;url=http://127.0.0.1:{port}/docketd/{flow}/{code}">"#)).unwrap_or_default();
     pending.device = device;
     pending.stage = Stage::Ready {
