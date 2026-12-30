@@ -1,5 +1,5 @@
 [package]
-name = "docketd-core"
+name = "docketed-core"
 version.workspace = true
 edition = "2021"
 

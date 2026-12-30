@@ -10,7 +10,7 @@ use axum::{
     routing::{get, post},
     Form, Json, Router,
 };
-use docketd_storage::auth::{AuthStore, OAuth, Registration};
+use docketed_storage::auth::{AuthStore, OAuth, Registration};
 use openidconnect::{PkceCodeChallenge, PkceCodeVerifier};
 use reqwest::Url;
 use serde::Deserialize;
@@ -128,7 +128,7 @@ async fn run(s: &Server, op: OAuth) -> Result<Value, Error> {
         .await
         .map_err(|_| BAD)?
         .map_err(|e| {
-            if e.is::<docketd_storage::auth::MembershipUnavailable>() {
+            if e.is::<docketed_storage::auth::MembershipUnavailable>() {
                 Error("temporarily_unavailable")
             } else {
                 GRANT
@@ -154,9 +154,9 @@ fn valid_id(s: &str) -> bool {
 }
 fn page(request: &str, client: &str) -> Html<String> {
     Html(format!(
-        r#"<!doctype html><html lang=en><meta charset=utf-8><title>Connect to docketd</title>
+        r#"<!doctype html><html lang=en><meta charset=utf-8><title>Connect to docketed</title>
 <meta http-equiv="refresh" content="3;url=/oauth/ready?request={request}">
-<h1>Approve {client} in docketd</h1><p>Only continue if you started this connection yourself.</p>
+<h1>Approve {client} in docketed</h1><p>Only continue if you started this connection yourself.</p>
 <p>Open Settings → My agents → Connect. Select OAuth and enter this single-use request.</p><code>{request}</code>
 <p>Keep this page open. It will return to your client after approval. This request expires in five minutes.</p></html>"#
     ))

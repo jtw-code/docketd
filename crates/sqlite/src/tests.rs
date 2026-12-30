@@ -1,12 +1,12 @@
-use docketd_storage::Provider;
+use docketed_storage::Provider;
 use std::path::Path;
 fn provider(path: &Path) -> Box<dyn Provider> {
     Box::new(super::SqliteStore::open(path).unwrap())
 }
 #[path = "../../storage/conformance/mod.rs"]
 mod conformance;
-use docketd_core::{model::Operation, Caller};
-use docketd_storage::Service as Store;
+use docketed_core::{model::Operation, Caller};
+use docketed_storage::Service as Store;
 fn open(path: &Path) -> Store {
     Store::new(provider(path), |_| {})
 }

@@ -7,11 +7,11 @@ default-members = ["apps/server", "crates/*"]
 version = "0.1.3"
 
 [workspace.dependencies]
-docketd-core = { path = "crates/core" }
-docketd-query = { path = "crates/query" }
-docketd-storage = { path = "crates/storage" }
-docketd-sqlite = { path = "crates/sqlite" }
-docketd-mcp = { path = "crates/mcp" }
+docketed-core = { path = "crates/core" }
+docketed-query = { path = "crates/query" }
+docketed-storage = { path = "crates/storage" }
+docketed-sqlite = { path = "crates/sqlite" }
+docketed-mcp = { path = "crates/mcp" }
 anyhow = "1"
 serde = {version = "1", features = ["derive"]}
 serde_json = "1"

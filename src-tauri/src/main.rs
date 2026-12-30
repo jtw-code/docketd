@@ -2,10 +2,10 @@
 mod updater;
 mod workspaces;
 use anyhow::Context;
-use docketd_core::{evidence, model};
-use docketd_mcp as mcp;
-use docketd_sqlite::SqliteStore;
-use docketd_storage::Service;
+use docketed_core::{evidence, model};
+use docketed_mcp as mcp;
+use docketed_sqlite::SqliteStore;
+use docketed_storage::Service;
 use std::{fs, io::Write, net::SocketAddr, sync::Arc};
 use tauri::{
     menu::{Menu, MenuItem},
@@ -24,7 +24,7 @@ async fn ticket(
 ) -> Result<serde_json::Value, String> {
     #[cfg(debug_assertions)]
     if matches!(&operation, model::Operation::SearchTickets(_)) {
-        if let Some(path) = std::env::var_os("DOCKETD_TEST_DIR") {
+        if let Some(path) = std::env::var_os("DOCKETED_TEST_DIR") {
             let _ = fs::write(
                 std::path::PathBuf::from(path).join("ready"),
                 std::process::id().to_string(),
@@ -37,7 +37,7 @@ async fn ticket(
         .run(operation)
         .await
         .map_err(|e| match e {
-            docketd_client::Error::Conflict(_) if edit => {
+            docketed_client::Error::Conflict(_) if edit => {
                 "This ticket has changed since you opened it. Reopen the ticket and try again."
                     .into()
             }
@@ -57,18 +57,18 @@ async fn archive(
     store: State<'_, Arc<Service>>,
     restore: bool,
 ) -> Result<bool, String> {
-    let file = app.dialog().file().add_filter("Docket JSON", &["json"]);
+    let file = app.dialog().file().add_filter("docketed JSON", &["json"]);
     let path = if restore {
         file.blocking_pick_file()
     } else {
-        file.set_file_name("docketd.json").blocking_save_file()
+        file.set_file_name("docketed.json").blocking_save_file()
     };
     let Some(path) = path else { return Ok(false) };
     let path = path.into_path().map_err(|e| e.to_string())?;
     (|| -> anyhow::Result<bool> {
         if restore {
             let archive=serde_json::from_reader(fs::File::open(path)?).context(
-                "Could not decode archive. Keep the file intact and use a compatible docketd release or restore an earlier backup. See docs/recovery.md."
+                "Could not decode archive. Keep the file intact and use a compatible docketed release or restore an earlier backup. See docs/recovery.md."
             )?;
             store.restore(archive)?;
         } else {
@@ -90,7 +90,7 @@ fn show(app: &AppHandle) {
         let _ = w.show();
         let _ = w.emit("window-visibility", true);
         // Automated webview checks should not steal keyboard input from the desktop.
-        if !cfg!(debug_assertions) || std::env::var_os("DOCKETD_TEST_DIR").is_none() {
+        if !cfg!(debug_assertions) || std::env::var_os("DOCKETED_TEST_DIR").is_none() {
             let _ = w.set_focus();
         }
     }
@@ -136,9 +136,9 @@ fn login_start(app: AppHandle, enabled: Option<bool>) -> Result<bool, String> {
 }
 fn endpoint_address() -> SocketAddr {
     #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os("DOCKETD_TEST_DIR") {
+    if let Some(path) = std::env::var_os("DOCKETED_TEST_DIR") {
         assert_eq!(
-            std::env::var("DOCKETD_DISPOSABLE_VM").as_deref(),
+            std::env::var("DOCKETED_DISPOSABLE_VM").as_deref(),
             Ok("1"),
             "Native smoke requires a disposable VM"
         );
@@ -146,7 +146,7 @@ fn endpoint_address() -> SocketAddr {
             std::path::Path::new(&path).is_absolute(),
             "Expected an absolute smoke test directory"
         );
-        let port: u16 = std::env::var("DOCKETD_TEST_PORT")
+        let port: u16 = std::env::var("DOCKETED_TEST_PORT")
             .expect("Expected a test port")
             .parse()
             .expect("Invalid test port");
@@ -200,7 +200,7 @@ fn main() {
             updater::setup(app.handle());
             let dir = app.path().app_local_data_dir()?;
             #[cfg(debug_assertions)]
-            let dir = if let Some(smoke) = std::env::var_os("DOCKETD_TEST_DIR") {
+            let dir = if let Some(smoke) = std::env::var_os("DOCKETED_TEST_DIR") {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     for line in std::io::stdin().lines() {
@@ -261,13 +261,13 @@ fn main() {
             };
             fs::create_dir_all(&dir)?;
             let review = MenuItem::with_id(app, "reviews", "In review", true, None::<&str>)?;
-            let open = MenuItem::with_id(app, "open", "Open docketd", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit docketd", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "Open docketed", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit docketed", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &review, &quit])?;
             let handle = app.handle().clone();
             let item = review.clone();
             let provider = SqliteStore::open(&dir.join("tickets.sqlite3"))?;
-            if docketd_storage::auth::AuthStore::enrolled(&provider)? {
+            if docketed_storage::auth::AuthStore::enrolled(&provider)? {
                 return Err("Open an enrolled workspace through its authenticated server".into());
             }
             let store = Arc::new(Service::new(Box::new(provider), move |event| {
@@ -277,7 +277,7 @@ fn main() {
             review.set_text(format!("In review ({})", store.reviews()?))?;
             let registry = workspaces::Registry::new(
                 dir.join("workspaces.json"),
-                docketd_client::Client::embedded(store.clone()),
+                docketed_client::Client::embedded(store.clone()),
             );
             let result = tauri::async_runtime::block_on(mcp::start_desktop(
                 store.clone(),
@@ -290,7 +290,7 @@ fn main() {
                 Err(e) => (None, Some(e.to_string())),
             };
             #[cfg(debug_assertions)]
-            if !failed && std::env::var_os("DOCKETD_TEST_DIR").is_some() {
+            if !failed && std::env::var_os("DOCKETED_TEST_DIR").is_some() {
                 fs::write(dir.join("listening"), std::process::id().to_string())?;
             }
             app.manage(Endpoint {
@@ -337,7 +337,7 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("Failed to start docketd")
+        .expect("Failed to start docketed")
         .run(|_app, _event| {
             // User-initiated exits (including Command-Q) go through the same
             // draft guard. Programmatic exits after confirmation have a code.

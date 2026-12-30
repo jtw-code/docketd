@@ -2,9 +2,9 @@
 //! None of these commands start an HTTP listener or accept a caller identity.
 use crate::config::{DatabaseProvider, Settings};
 use anyhow::{bail, ensure, Context, Result};
-use docketd_core::model::Archive;
-use docketd_sqlite::SqliteStore;
-use docketd_storage::ArchiveStore;
+use docketed_core::model::Archive;
+use docketed_sqlite::SqliteStore;
+use docketed_storage::ArchiveStore;
 use std::{
     fs::{self, File},
     io::{BufReader, BufWriter, ErrorKind, Write},

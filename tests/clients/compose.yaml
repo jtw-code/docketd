@@ -9,7 +9,7 @@ services:
           mkdir -p /build/cargo/registry
           cp -R /seed/index /seed/cache /build/cargo/registry/
         fi
-        cargo build --locked --package docketd-server
+        cargo build --locked --package docketed-server
   tools:
     image: node:22-bookworm-slim
     networks: [prepare]

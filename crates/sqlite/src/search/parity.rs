@@ -1,7 +1,7 @@
 //! Compare to the original one-row-per-ticket FTS5 ranking and excerpts.
 //! The reference index is constructed only by this test.
 use super::*;
-use docketd_storage::ArchiveStore;
+use docketed_storage::ArchiveStore;
 use serde_json::json;
 
 type Ranked = (i64, String, f64, i64);
@@ -166,7 +166,7 @@ fn deep_history_is_incremental_scoped_and_recoverable() -> Result<()> {
             group_by: None,
         };
         for (field, n) in [("text", 1), ("note.text", 0)] {
-            let q = docketd_query::parse(&format!("{field} ~ '\"1000 cobaltbeacon\"'"))?;
+            let q = docketed_query::parse(&format!("{field} ~ '\"1000 cobaltbeacon\"'"))?;
             assert_eq!(aggregate(&db, a.clone(), Some(q), None)?[0].count, n);
         }
         assert_eq!(changes, db.total_changes());
@@ -189,7 +189,7 @@ fn history_budget_refuses_partial_results_and_recovers() -> Result<()> {
         (q.clone(), None),
         (
             serde_json::from_value(json!({}))?,
-            Some(docketd_query::parse("text ~ proxy")?),
+            Some(docketed_query::parse("text ~ proxy")?),
         ),
     ] {
         let scope = ["DOC".to_string()];

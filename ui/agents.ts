@@ -344,7 +344,7 @@ export function openAgents(
             "p",
             !available || !fits
               ? "Get a new approval before continuing."
-              : "For MCPProxy, check your downstream token separately. Its expiry is unknown to docketd.",
+              : "For MCPProxy, check your downstream token separately. Its expiry is unknown to docketed.",
           ),
           button("Done", load),
         );

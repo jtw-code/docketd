@@ -3,7 +3,7 @@
 #[path = "lifecycle.rs"]
 mod lifecycle;
 use anyhow::{anyhow, ensure, Context, Result};
-use docketd_storage::auth::{OidcLogin, Role};
+use docketed_storage::auth::{OidcLogin, Role};
 pub(super) use lifecycle::DeviceToken;
 use openidconnect::{
     core::*, AccessTokenHash, AdditionalClaims, AuthorizationCode, AuthorizationCodeHash, Client,
@@ -210,7 +210,7 @@ impl Provider {
         if rustls::crypto::CryptoProvider::get_default().is_none() {
             #[allow(
                 deprecated,
-                reason = "Keep the same provider as axum-server TLS and docketd-client"
+                reason = "Keep the same provider as axum-server TLS and docketed-client"
             )]
             let _ = rustls::crypto::ring::default_provider().install_default();
         }

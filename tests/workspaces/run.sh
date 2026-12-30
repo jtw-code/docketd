@@ -27,4 +27,4 @@ compose "${prepare[@]}" prepare
 # The units container has network_mode: none. Its two server processes and
 # the client share only that container's private loopback interface.
 compose run --rm --no-deps -T -e "WORKSPACES_DOCKER_RUN_ID=$project" units \
-  cargo test --locked --offline -p docketd-client --test workspaces -- --ignored
+  cargo test --locked --offline -p docketed-client --test workspaces -- --ignored

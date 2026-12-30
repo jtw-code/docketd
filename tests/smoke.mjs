@@ -14,9 +14,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
-if (process.env.DOCKETD_DISPOSABLE_VM !== "1" || process.argv.length !== 2) {
+if (process.env.DOCKETED_DISPOSABLE_VM !== "1" || process.argv.length !== 2) {
   throw Error(
-    "Native smoke requires a disposable GUI VM and DOCKETD_DISPOSABLE_VM=1. Use npm test for isolated Docker tests.",
+    "Native smoke requires a disposable GUI VM and DOCKETED_DISPOSABLE_VM=1. Use npm test for isolated Docker tests.",
   );
 }
 async function testPort() {
@@ -31,7 +31,7 @@ async function testPort() {
 const port = await testPort();
 const url = new URL("http://127.0.0.1:" + port + "/mcp");
 const proxy = makeProxy(url);
-const dir = mkdtempSync(join(tmpdir(), "docketd-test-"));
+const dir = mkdtempSync(join(tmpdir(), "docketed-test-"));
 let child, client;
 const mac = process.platform === "darwin";
 if (mac) mkdirSync(join(dir, "Library"));
@@ -55,7 +55,7 @@ async function dockPolicy(expected) {
 }
 async function testLogin() {
   if (!mac) return;
-  const plist = join(dir, "Library", "LaunchAgents", "docketd.plist");
+  const plist = join(dir, "Library", "LaunchAgents", "docketed.plist");
   assert.equal(existsSync(plist), false);
   for (const enabled of [true, false]) {
     child.stdin.write("login\n");
@@ -78,7 +78,7 @@ async function measure(phase) {
   assert.equal((await once(probe, "exit"))[0], 0);
 }
 async function launch() {
-  child = spawn("src-tauri/target/debug/docketd", ["--hidden"], {
+  child = spawn("src-tauri/target/debug/docketed", ["--hidden"], {
     env: {
       ...process.env,
       HOME: dir,
@@ -88,8 +88,8 @@ async function launch() {
       XDG_DATA_HOME: join(dir, "data"),
       XDG_CONFIG_HOME: join(dir, "config"),
       XDG_CACHE_HOME: join(dir, "cache"),
-      DOCKETD_TEST_PORT: String(port),
-      DOCKETD_TEST_DIR: dir,
+      DOCKETED_TEST_PORT: String(port),
+      DOCKETED_TEST_DIR: dir,
     },
     stdio: ["pipe", "inherit", "inherit"],
   });

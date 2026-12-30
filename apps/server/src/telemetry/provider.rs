@@ -2,8 +2,8 @@
 //! neither arguments nor values and delegates all transactions intact.
 use super::metrics;
 use anyhow::Result;
-use docketd_core::{model::*, Conflict};
-use docketd_storage::{
+use docketed_core::{model::*, Conflict};
+use docketed_storage::{
     auth::{Access, AuthStore, Manage, OidcLogin},
     ArchiveStore, IdentityRepository, Outcome, ProjectRepository, TicketRepository,
     TransactionalWriter, ViewRepository,
@@ -42,11 +42,11 @@ observe!(TicketRepository {
     target_versions(scope:Option<&[String]>)->Vec<String>;
     reviews()->i64;
     detail(lookup:Lookup)->Detail;
-    search(search:Search,query:Option<docketd_query::Query>,scope:Option<&[String]>)->Vec<Hit>;
-    aggregate(aggregate:Aggregate,query:Option<docketd_query::Query>,scope:Option<&[String]>)->Vec<Bucket>;
+    search(search:Search,query:Option<docketed_query::Query>,scope:Option<&[String]>)->Vec<Hit>;
+    aggregate(aggregate:Aggregate,query:Option<docketed_query::Query>,scope:Option<&[String]>)->Vec<Bucket>;
 });
 observe!(TransactionalWriter {
-    record(access:&Access,activity:&docketd_storage::audit::Activity,outcome:&'static str)->();
+    record(access:&Access,activity:&docketed_storage::audit::Activity,outcome:&'static str)->();
     write(operation:Operation,access:&Access)->Outcome;
 });
 observe!(ArchiveStore {
@@ -54,9 +54,9 @@ observe!(ArchiveStore {
     restore(archive:Archive)->i64;
 });
 observe!(AuthStore {
-    oauth(op:docketd_storage::auth::OAuth)->Value;
-    oidc_sync(op:docketd_storage::auth::SyncAction)->();
-    oidc_jobs(devices:bool)->Vec<docketd_storage::auth::SyncJob>;
+    oauth(op:docketed_storage::auth::OAuth)->Value;
+    oidc_sync(op:docketed_storage::auth::SyncAction)->();
+    oidc_jobs(devices:bool)->Vec<docketed_storage::auth::SyncJob>;
     configure_oidc(issuer:Option<&str>,enforced:bool)->();
     oidc_login(login:OidcLogin,request_id:Option<u128>)->Value;
     enrolled()->bool;

@@ -9,8 +9,8 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
-use docketd_core::{model::Operation, Caller, Conflict};
-use docketd_storage::{
+use docketed_core::{model::Operation, Caller, Conflict};
+use docketed_storage::{
     auth::{Access, AuthStore, Forbidden, Manage},
     fault, Service,
 };
@@ -38,7 +38,7 @@ fn unauthorized() -> Response {
     let mut response = error(StatusCode::UNAUTHORIZED, "Invalid or missing credential");
     response.headers_mut().insert(
         header::WWW_AUTHENTICATE,
-        header::HeaderValue::from_static("Bearer realm=\"docketd\""),
+        header::HeaderValue::from_static("Bearer realm=\"docketed\""),
     );
     response
 }
@@ -131,7 +131,7 @@ async fn gate(
             .await
         {
             Ok(Ok(access)) => access,
-            Ok(Err(e)) if e.is::<docketd_storage::auth::MembershipUnavailable>() => {
+            Ok(Err(e)) if e.is::<docketed_storage::auth::MembershipUnavailable>() => {
                 return error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Waiting for a directory check",
@@ -245,7 +245,7 @@ pub(crate) fn router(
     service: Arc<Service>,
     auth: Arc<dyn AuthStore>,
     shutdown: CancellationToken,
-    changes: tokio::sync::broadcast::Sender<docketd_storage::Change>,
+    changes: tokio::sync::broadcast::Sender<docketed_storage::Change>,
     oidc: Router,
     issuer: Option<String>,
 ) -> Router {
@@ -281,7 +281,7 @@ pub(crate) fn router(
                 .route("/api/v1/events", get(crate::events::subscribe))
                 .with_state(events),
         )
-        .merge(docketd_mcp::server_router(
+        .merge(docketed_mcp::server_router(
             service,
             api.port,
             api.hosts.clone(),

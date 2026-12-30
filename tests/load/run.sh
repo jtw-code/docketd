@@ -67,7 +67,7 @@ worker restart
 # Recover into a private, initially empty volume. Interrupt the first import
 # once its staging WAL is present, then retry the exact same destination.
 compose run --rm --no-deps -T operator sh -ec '
-  server=/build/target/debug/docketd-server
+  server=/build/target/debug/docketed-server
   archive=/recovery/backup.json
   database=/recovery/restored.db
   timeout 30 "$server" backup "$archive" --database /data/load.db

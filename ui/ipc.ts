@@ -27,7 +27,7 @@ function mutates(cmd: string, args?: object) {
 export async function invoke<T>(cmd: string, args?: object): Promise<T> {
   const write = mutates(cmd, args);
   if (write && leaving)
-    throw Error("Docketd is preparing to close. Try again if you cancel.");
+    throw Error("Docketed is preparing to close. Try again if you cancel.");
   if (write) writes++;
   try {
     return await window.__TAURI__.core.invoke<T>(cmd, args);

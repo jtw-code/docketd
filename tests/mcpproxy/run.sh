@@ -44,7 +44,7 @@ compose "${prepare[@]}" prepare sh -ec '
     mkdir -p /build/cargo/registry
     cp -R /seed/index /seed/cache /build/cargo/registry/
   fi
-  cargo build --locked --package docketd-server
+  cargo build --locked --package docketed-server
 '
 compose up -d --no-deps events-server
 client() {

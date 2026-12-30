@@ -1,7 +1,7 @@
 //! Stable principals. Ownership is immutable, while labels and availability
 //! may change without altering any historical references.
 use anyhow::{bail, ensure, Context, Result};
-use docketd_core::{
+use docketed_core::{
     model::{Identity, SaveIdentity},
     required, Caller, Conflict,
 };
@@ -196,7 +196,7 @@ pub(super) fn restore(db: &Connection, archive: &[Identity], version: u32) -> Re
 mod tests {
     use super::*;
     use crate::SqliteStore;
-    use docketd_storage::ArchiveStore;
+    use docketed_storage::ArchiveStore;
     use serde_json::json;
     use std::path::Path;
 

@@ -1,4 +1,4 @@
-// Bare owner/repo is the shorthand used by docketd. Only expand that form
+// Bare owner/repo is the shorthand used by docketed. Only expand that form
 // or a recognized GitHub clone URL, never an arbitrary remote.
 export function githubRepository(value: string) {
   const match =

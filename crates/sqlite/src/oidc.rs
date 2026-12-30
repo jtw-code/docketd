@@ -108,7 +108,7 @@ pub(super) fn check(
     // A manually issued token or its child cannot stand in for a human login.
     ensure!(agent != (credential.kind == "oidc"), INVALID);
     if binding.managed && binding.lease <= time {
-        bail!(docketd_storage::auth::MembershipUnavailable);
+        bail!(docketed_storage::auth::MembershipUnavailable);
     }
     ensure!(binding.lease > time, INVALID);
     Ok(Some(

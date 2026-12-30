@@ -2,7 +2,7 @@
 //! Loading or restoring a view must not parse its DQL or execute a search.
 use crate::identities;
 use anyhow::{bail, ensure, Context, Result};
-use docketd_core::{
+use docketed_core::{
     model::{Operation, SavedView},
     required, Conflict,
 };
@@ -61,7 +61,7 @@ pub(super) fn validate_recipients(
     let mut seen = HashSet::new();
     for id in recipients {
         ensure!(
-            id != owner && id != docketd_core::Caller::DEFAULT_OWNER && seen.insert(id),
+            id != owner && id != docketed_core::Caller::DEFAULT_OWNER && seen.insert(id),
             "Choose distinct people other than yourself and Default User"
         );
         let person = identities::get(db, id)?;
@@ -237,8 +237,8 @@ pub(super) fn write(db: &Connection, op: Operation, owner: &str) -> Result<Value
 mod tests {
     use super::*;
     use crate::SqliteStore;
-    use docketd_core::model::{DeleteView, SaveView};
-    use docketd_storage::ArchiveStore;
+    use docketed_core::model::{DeleteView, SaveView};
+    use docketed_storage::ArchiveStore;
     use std::path::Path;
 
     fn save(
@@ -267,7 +267,7 @@ mod tests {
         let person = |name: &str| {
             identities::save(
                 &db,
-                docketd_core::model::SaveIdentity {
+                docketed_core::model::SaveIdentity {
                     id: None,
                     expected_revision: None,
                     name: name.into(),
@@ -329,7 +329,7 @@ mod tests {
         write(
             &*store.connection()?,
             save("Triage", None, None, true),
-            docketd_core::Caller::DEFAULT_OWNER,
+            docketed_core::Caller::DEFAULT_OWNER,
         )?;
         let mut backup = store.export()?;
         // A view written by an older client can contain unsupported DQL.

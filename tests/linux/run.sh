@@ -7,7 +7,7 @@ test -x node_modules/.bin/tsc || { echo "Run npm ci first." >&2; exit 1; }
 commit=$(git rev-parse --verify 'HEAD^{commit}')
 echo "Linux desktop smoke at $commit"
 volume=$(docker volume create)
-image=docketd-linux-smoke-${volume:0:16}
+image=docketed-linux-smoke-${volume:0:16}
 cleanup() {
   local status=$?
   trap - EXIT
@@ -38,12 +38,12 @@ docker run "${base[@]}" "${seed[@]}" -e CARGO_HOME=/lab/cargo -e RUSTUP_HOME=/la
 isolated=("${base[@]}" --network none -v "$PWD/node_modules:/lab/source/node_modules:ro")
 docker run "${isolated[@]}" -e CARGO_HOME=/lab/cargo -e RUSTUP_HOME=/lab/rustup -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_BUILD_JOBS=3 "$image" sh -ec '
   node node_modules/typescript/bin/tsc && node build.mjs
-  cargo test --offline --locked -p docketd
-  cargo build --offline --locked -p docketd
+  cargo test --offline --locked -p docketed
+  cargo build --offline --locked -p docketed
   uname -m
-  stat -c "Debug executable %s bytes" src-tauri/target/debug/docketd'
+  stat -c "Debug executable %s bytes" src-tauri/target/debug/docketed'
 docker run "${isolated[@]}" --user nobody:nogroup --read-only --cap-drop ALL \
-  --tmpfs /tmp:exec,mode=1777 --shm-size=256m -e HOME=/tmp -e DOCKETD_DISPOSABLE_VM=1 \
+  --tmpfs /tmp:exec,mode=1777 --shm-size=256m -e HOME=/tmp -e DOCKETED_DISPOSABLE_VM=1 \
   -e WEBKIT_DISABLE_DMABUF_RENDERER=1 -e LIBGL_ALWAYS_SOFTWARE=1 \
   -e IDLE_PROBE=/lab/source/tests/linux/idle.mjs "$image" \
   dbus-run-session -- xvfb-run -a node tests/smoke.mjs

@@ -2,11 +2,11 @@
 //! and the one-time response to issuance. Metadata reads never select a digest.
 use super::{identities, SqliteStore};
 use anyhow::{bail, ensure, Context, Result};
-use docketd_core::{
+use docketed_core::{
     model::{Actor, Identity, SaveIdentity},
     required, Caller,
 };
-use docketd_storage::auth::{Access, AuthStore, Forbidden, Manage, OidcLogin, Role};
+use docketed_storage::auth::{Access, AuthStore, Forbidden, Manage, OidcLogin, Role};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -220,7 +220,7 @@ fn effective(db: &Connection, c: &Credential) -> Result<Access> {
     } else {
         Role::Member
     };
-    use docketd_storage::auth::ApprovalInfo;
+    use docketed_storage::auth::ApprovalInfo;
     let approval = if agent {
         db.query_row(
             "SELECT grant_id,expires_at,client IS NOT NULL FROM delegations
@@ -271,7 +271,7 @@ fn effective(db: &Connection, c: &Credential) -> Result<Access> {
 
 pub(super) fn recheck(db: &Connection, access: &Access) -> Result<()> {
     let Some(id) = access.credential_id.as_ref() else {
-        ensure!(!enrolled(db)?, docketd_storage::auth::Forbidden);
+        ensure!(!enrolled(db)?, docketed_storage::auth::Forbidden);
         return Ok(());
     };
     let current = effective(db, &credential(db, id)?)?;
@@ -338,7 +338,7 @@ fn authenticate(db: &Connection, secret: &str) -> Result<(Credential, Access)> {
         .optional()?
         .context(INVALID)?;
     let access = effective(db, &c).map_err(|err| {
-        if err.is::<docketd_storage::auth::MembershipUnavailable>() {
+        if err.is::<docketed_storage::auth::MembershipUnavailable>() {
             err
         } else {
             anyhow::anyhow!(INVALID)
@@ -448,7 +448,7 @@ fn manage(db: &Connection, current: &Credential, access: &Access, op: Manage) ->
             ensure!(current.kind != "token", "Expected a session");
             return revoke(db, &current.id);
         }
-        _ => ensure!(access.admin(), docketd_storage::auth::Forbidden),
+        _ => ensure!(access.admin(), docketed_storage::auth::Forbidden),
     }
     let result = match op {
         Manage::SearchAudit { filter } | Manage::ExportAudit { filter } => {
@@ -584,13 +584,13 @@ impl SqliteStore {
 }
 
 impl AuthStore for SqliteStore {
-    fn oauth(&self, op: docketd_storage::auth::OAuth) -> Result<Value> {
+    fn oauth(&self, op: docketed_storage::auth::OAuth) -> Result<Value> {
         self.auth_transaction(|db| oauth::run(db, op))
     }
-    fn oidc_sync(&self, op: docketd_storage::auth::SyncAction) -> Result<()> {
+    fn oidc_sync(&self, op: docketed_storage::auth::SyncAction) -> Result<()> {
         self.auth_transaction(|db| renewal::sync(db, op))
     }
-    fn oidc_jobs(&self, devices: bool) -> Result<Vec<docketd_storage::auth::SyncJob>> {
+    fn oidc_jobs(&self, devices: bool) -> Result<Vec<docketed_storage::auth::SyncJob>> {
         self.auth_transaction(|db| renewal::jobs(db, devices))
     }
     fn configure_oidc(&self, issuer: Option<&str>, enforced: bool) -> Result<()> {
@@ -699,7 +699,7 @@ impl AuthStore for SqliteStore {
             request_id,
             action,
             id,
-            docketd_storage::audit::Activity::cause(result.as_ref().err()),
+            docketed_storage::audit::Activity::cause(result.as_ref().err()),
         )?;
         tx.commit()?;
         result
@@ -709,7 +709,7 @@ impl AuthStore for SqliteStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use docketd_storage::ArchiveStore;
+    use docketed_storage::ArchiveStore;
     use std::path::Path;
 
     include!("oidc_tests.rs");

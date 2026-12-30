@@ -2,7 +2,7 @@
 //! fields, error messages, display names or file paths into these records.
 use super::SqliteStore;
 use anyhow::{ensure, Result};
-use docketd_storage::{
+use docketed_storage::{
     audit::{Activity, AuditFilter},
     auth::{Access, Manage},
 };
@@ -161,11 +161,11 @@ mod tests {
     use super::*;
     #[test]
     fn audit_failure_rolls_back_a_mutation_and_restore_starts_fresh() -> Result<()> {
-        use docketd_core::{
+        use docketed_core::{
             model::{Operation, Project},
             Caller,
         };
-        use docketd_storage::{ArchiveStore, TransactionalWriter};
+        use docketed_storage::{ArchiveStore, TransactionalWriter};
         let store = SqliteStore::open(std::path::Path::new(":memory:"))?;
         let mut access = Access::local(Caller::Agent.into());
         access.request_id = Some(42);

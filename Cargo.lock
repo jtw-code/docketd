@@ -1143,16 +1143,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "docketd"
+name = "docketed"
 version = "0.1.3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "docketd-client",
- "docketd-core",
- "docketd-mcp",
- "docketd-sqlite",
- "docketd-storage",
+ "docketed-client",
+ "docketed-core",
+ "docketed-mcp",
+ "docketed-sqlite",
+ "docketed-storage",
  "getrandom 0.4.4",
  "keyring",
  "minisign-verify",
@@ -1173,13 +1173,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "docketd-client"
+name = "docketed-client"
 version = "0.1.3"
 dependencies = [
  "axum",
- "docketd-core",
- "docketd-sqlite",
- "docketd-storage",
+ "docketed-core",
+ "docketed-sqlite",
+ "docketed-storage",
  "reqwest",
  "rustls",
  "serde",
@@ -1191,7 +1191,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "docketd-core"
+name = "docketed-core"
 version = "0.1.3"
 dependencies = [
  "anyhow",
@@ -1203,15 +1203,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "docketd-mcp"
+name = "docketed-mcp"
 version = "0.1.3"
 dependencies = [
  "anyhow",
  "axum",
- "docketd-client",
- "docketd-core",
- "docketd-sqlite",
- "docketd-storage",
+ "docketed-client",
+ "docketed-core",
+ "docketed-sqlite",
+ "docketed-storage",
  "rmcp",
  "serde_json",
  "sha2 0.11.3",
@@ -1220,27 +1220,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "docketd-query"
+name = "docketed-query"
 version = "0.1.3"
 dependencies = [
  "chrono",
- "docketd-core",
+ "docketed-core",
  "semver",
  "serde",
 ]
 
 [[package]]
-name = "docketd-server"
+name = "docketed-server"
 version = "0.1.3"
 dependencies = [
  "anyhow",
  "axum",
  "axum-server",
- "docketd-core",
- "docketd-mcp",
- "docketd-query",
- "docketd-sqlite",
- "docketd-storage",
+ "docketed-core",
+ "docketed-mcp",
+ "docketed-query",
+ "docketed-sqlite",
+ "docketed-storage",
  "futures-util",
  "getrandom 0.4.4",
  "openidconnect",
@@ -1259,13 +1259,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "docketd-sqlite"
+name = "docketed-sqlite"
 version = "0.1.3"
 dependencies = [
  "anyhow",
- "docketd-core",
- "docketd-query",
- "docketd-storage",
+ "docketed-core",
+ "docketed-query",
+ "docketed-storage",
  "getrandom 0.4.4",
  "rusqlite",
  "semver",
@@ -1276,12 +1276,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "docketd-storage"
+name = "docketed-storage"
 version = "0.1.3"
 dependencies = [
  "anyhow",
- "docketd-core",
- "docketd-query",
+ "docketed-core",
+ "docketed-query",
  "serde",
  "serde_json",
 ]

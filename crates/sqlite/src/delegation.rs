@@ -1,7 +1,7 @@
 //! Member operations are deliberately separate from workspace administration.
 //! All mutations share the authentication transaction and its redacted audit.
 use super::*;
-use docketd_storage::auth::AccessPolicy;
+use docketed_storage::auth::AccessPolicy;
 
 pub(super) fn policy(db: &Connection) -> Result<AccessPolicy> {
     let raw: String = db.query_row("SELECT policy FROM access_policy", [], |r| r.get(0))?;

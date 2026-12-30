@@ -1,5 +1,5 @@
-use docketd_core::model::Identity;
-use docketd_query::{parse_for, Expr, Field, Op, Predicate, Value};
+use docketed_core::model::Identity;
+use docketed_query::{parse_for, Expr, Field, Op, Predicate, Value};
 
 fn directory() -> Vec<Identity> {
     [

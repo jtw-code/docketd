@@ -119,7 +119,7 @@ impl BrowserSignIn {
                 if valid { receive(code); }
                 (if valid {StatusCode::OK} else {StatusCode::BAD_REQUEST},
                 [(header::CACHE_CONTROL, "no-store"),(header::REFERRER_POLICY,"no-referrer")],
-                if valid {"Return to docketd to confirm your workspace. You can close this tab."} else {"Invalid return. Use the code from the original sign-in page."})
+                if valid {"Return to docketed to confirm your workspace. You can close this tab."} else {"Invalid return. Use the code from the original sign-in page."})
             }
         }));
         let (stop, done) = tokio::sync::oneshot::channel();

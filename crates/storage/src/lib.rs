@@ -3,7 +3,7 @@ pub mod audit;
 pub mod auth;
 use anyhow::{ensure, Context, Result};
 use auth::{Access, Forbidden};
-use docketd_core::{model::*, Caller, Conflict};
+use docketed_core::{model::*, Caller, Conflict};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -29,13 +29,13 @@ pub trait TicketRepository {
     fn search(
         &self,
         search: Search,
-        query: Option<docketd_query::Query>,
+        query: Option<docketed_query::Query>,
         scope: Option<&[String]>,
     ) -> Result<Vec<Hit>>;
     fn aggregate(
         &self,
         aggregate: Aggregate,
-        query: Option<docketd_query::Query>,
+        query: Option<docketed_query::Query>,
         scope: Option<&[String]>,
     ) -> Result<Vec<Bucket>>;
 }
@@ -110,7 +110,7 @@ pub fn fault(error: &anyhow::Error) -> Value {
     if let Some(Conflict(revision)) = error.downcast_ref::<Conflict>() {
         value["current_revision"] = json!(revision);
     }
-    if let Some(diagnostic) = error.downcast_ref::<docketd_query::Diagnostic>() {
+    if let Some(diagnostic) = error.downcast_ref::<docketed_query::Diagnostic>() {
         value["start"] = json!(diagnostic.start);
         value["end"] = json!(diagnostic.end);
     }
@@ -280,14 +280,14 @@ impl Service {
                 Ok(json!(detail))
             }
             ValidateQuery(a) => Ok(
-                match docketd_query::parse_for(&a.dql, &actor.owner_id, &users()?) {
+                match docketed_query::parse_for(&a.dql, &actor.owner_id, &users()?) {
                     Ok(_) => json!({"valid":true}),
                     Err(e) => json!({"valid":false,"error":e.message,"start":e.start,"end":e.end}),
                 },
             ),
             AggregateTickets(a) => {
                 let query = if let Some(dql) = &a.search.dql {
-                    Some(docketd_query::parse_for(dql, &actor.owner_id, &users()?)?)
+                    Some(docketed_query::parse_for(dql, &actor.owner_id, &users()?)?)
                 } else {
                     None
                 };
@@ -295,7 +295,7 @@ impl Service {
             }
             SearchTickets(s) => {
                 let query = if let Some(dql) = &s.dql {
-                    Some(docketd_query::parse_for(dql, &actor.owner_id, &users()?)?)
+                    Some(docketed_query::parse_for(dql, &actor.owner_id, &users()?)?)
                 } else {
                     None
                 };
@@ -320,7 +320,7 @@ impl Service {
                         .filter_map(|widget| widget.search.as_ref())
                     {
                         if let Some(dql) = &search.dql {
-                            docketd_query::parse_for(dql, &actor.owner_id, &directory)?;
+                            docketed_query::parse_for(dql, &actor.owner_id, &directory)?;
                         }
                     }
                 }
@@ -330,7 +330,7 @@ impl Service {
                     input.search.limit = None;
                     input.search.offset = None;
                     if let Some(dql) = input.search.dql.as_deref() {
-                        docketd_query::parse_for(dql, &actor.owner_id, &users()?)?;
+                        docketed_query::parse_for(dql, &actor.owner_id, &users()?)?;
                     }
                 }
                 let publish = self.publish.lock().unwrap_or_else(|e| e.into_inner());

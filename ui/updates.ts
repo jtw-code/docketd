@@ -30,10 +30,10 @@ export async function showUpdates(
   mac: boolean,
 ) {
   const generation = ++serial;
-  const heading = text("h3", "docketd " + version);
+  const heading = text("h3", "docketed " + version);
   root.replaceChildren(heading);
   const manual = mac
-    ? "For a manual update, quit docketd and replace the app in Applications using a trusted DMG. Your tickets stay on this Mac."
+    ? "For a manual update, quit docketed and replace the app in Applications using a trusted DMG. Your tickets stay on this Mac."
     : "Install a trusted package for your platform. Back up your tickets before updating.";
   if (mac) root.append(text("p", manual));
   // Reading local availability is distinct from contacting the release feed.
@@ -94,7 +94,7 @@ async function offer(
   dialog.setAttribute("aria-labelledby", "releaseTitle");
   const row = text("div");
   row.className = "dialog-title";
-  const title = text("h2", "Update docketd to " + release.version);
+  const title = text("h2", "Update docketed to " + release.version);
   title.id = "releaseTitle";
   const close = button("×", () => dismiss());
   close.className = "close dismiss";
@@ -130,7 +130,7 @@ async function offer(
       close.disabled = later.disabled = true;
       meter.hidden = true;
       status.textContent =
-        "Installing the verified update. Docketd will restart.";
+        "Installing the verified update. Docketed will restart.";
       return;
     }
     if (cancelling || installing) return;

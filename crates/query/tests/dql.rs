@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use docketd_query::{parse, parse_at, Expr, Field, Op, Order, Predicate, Query, Value};
+use docketed_query::{parse, parse_at, Expr, Field, Op, Order, Predicate, Query, Value};
 
 fn predicate(query: Query) -> Predicate {
     let Some(Expr::Predicate(p)) = query.filter else {

@@ -295,7 +295,7 @@ async function configure(mode: "test" | "save") {
         });
     if (mode === "test") {
       error.textContent =
-        "Connected · docketd " +
+        "Connected · docketed " +
         result.capabilities.version +
         " · User " +
         result.access.actor.id +

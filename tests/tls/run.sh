@@ -41,7 +41,7 @@ compose run --rm --no-deps -T client node tests/tls/client.mjs seed
 compose exec -T server sh -ec '
   printf "invalid-private-content" >/tmp/invalid.pem
   for key in /keys/wrong-key.pem /tmp/invalid.pem /keys/server.pem; do
-    if timeout 5 docketd-server --database /tmp/unused.sqlite3 --tls-cert-file /keys/chain.pem --tls-key-file "$key" 2>/tmp/error; then exit 1; fi
+    if timeout 5 docketed-server --database /tmp/unused.sqlite3 --tls-cert-file /keys/chain.pem --tls-key-file "$key" 2>/tmp/error; then exit 1; fi
     if [ "$key" = /keys/server.pem ]; then
       grep -qi "bind.*127.0.0.1:47831" /tmp/error
     else

@@ -1,9 +1,9 @@
 mod bridge;
 use axum::{http::request::Parts, Router};
 pub use bridge::{desktop_router, local_digest, Bridge};
-use docketd_core::{model::*, Caller};
-use docketd_storage::auth::Access;
-use docketd_storage::{fault, Service};
+use docketed_core::{model::*, Caller};
+use docketed_storage::auth::Access;
+use docketed_storage::{fault, Service};
 use rmcp::handler::server::tool::Extension;
 use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -47,9 +47,11 @@ impl Tools {
                 } else {
                     value
                 }),
-                Err(docketd_client::Error::Conflict(revision)) => CallToolResult::structured_error(
-                    json!({"error":"Revision conflict","current_revision":revision}),
-                ),
+                Err(docketed_client::Error::Conflict(revision)) => {
+                    CallToolResult::structured_error(
+                        json!({"error":"Revision conflict","current_revision":revision}),
+                    )
+                }
                 Err(error) => CallToolResult::structured_error(json!({"error":error.to_string()})),
             };
         }
@@ -69,7 +71,7 @@ impl Tools {
         .await;
         if let Some(observer) = parts.extensions.get::<ToolObserver>() {
             let failed = !matches!(&result, Ok(Ok(_)));
-            let conflict = matches!(&result, Ok(Err(e)) if e.is::<docketd_core::Conflict>());
+            let conflict = matches!(&result, Ok(Err(e)) if e.is::<docketed_core::Conflict>());
             (observer.0)(start.elapsed(), failed, conflict);
         }
         match result {

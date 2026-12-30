@@ -8,8 +8,8 @@ use axum::{
     response::{IntoResponse, Response},
     Router,
 };
-use docketd_client::Client;
-use docketd_storage::Service;
+use docketed_client::Client;
+use docketed_storage::Service;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,

@@ -1,4 +1,4 @@
-use docketd_core::model::GroupBy;
+use docketed_core::model::GroupBy;
 
 // The search CTE emits exactly one row per matched ticket. Relationships,
 // labels, notes and activity are all tested using EXISTS.
@@ -23,7 +23,7 @@ mod tests {
     use super::super::{aggregate, search, tests::store};
     use super::*;
     use anyhow::Result;
-    use docketd_core::model::{Aggregate, Search};
+    use docketed_core::model::{Aggregate, Search};
     use rusqlite::Connection;
     use serde_json::{json, Value};
 
@@ -37,7 +37,7 @@ mod tests {
         let query = search
             .dql
             .as_deref()
-            .map(docketd_query::parse)
+            .map(docketed_query::parse)
             .transpose()?;
         let buckets = aggregate(db, Aggregate { search, group_by }, query, scope)?;
         Ok(json!(buckets
@@ -60,7 +60,7 @@ mod tests {
             json!({"query":"missing"}),
         ] {
             let mut s: Search = serde_json::from_value(filters.clone())?;
-            let query = s.dql.as_deref().map(docketd_query::parse).transpose()?;
+            let query = s.dql.as_deref().map(docketed_query::parse).transpose()?;
             s.limit = Some(100);
             let rows = search(&db, s, query, None)?;
             let mut paged = filters.clone();
@@ -104,8 +104,8 @@ mod tests {
             json!([[null, 0]])
         );
         let s: Search = serde_json::from_value(filters)?;
-        assert!(search(&db, s.clone(), Some(docketd_query::parse(q)?), Some(&[]))?.is_empty());
-        let hits = search(&db, s, Some(docketd_query::parse(q)?), Some(&app))?;
+        assert!(search(&db, s.clone(), Some(docketed_query::parse(q)?), Some(&[]))?.is_empty());
+        let hits = search(&db, s, Some(docketed_query::parse(q)?), Some(&app))?;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id, "APP-2");
         db.execute(

@@ -10,7 +10,7 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
-use docketd_storage::auth::{AuthStore, OidcLogin};
+use docketed_storage::auth::{AuthStore, OidcLogin};
 use provider::{Challenge, Provider};
 use serde::Deserialize;
 use serde_json::json;
@@ -61,7 +61,7 @@ impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         (
             StatusCode::BAD_REQUEST,
-            "Sign-in expired, cancelled or denied. Return to docketd and start again.",
+            "Sign-in expired, cancelled or denied. Return to docketed and start again.",
         )
             .into_response()
     }
@@ -243,7 +243,7 @@ async fn callback(
     };
     let clear =
         format!("__Host-docketd-{flow}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
-    let page=Html(format!("<!doctype html><html lang=en><meta charset=utf-8>{handoff}<title>Return to docketd</title><h1>Return to docketd</h1><p>If the app does not return automatically, paste this single-use code into the desktop app where you started sign-in.</p><p><code>{code}</code></p><p>Never send this code to anyone. If you did not start sign-in, close this page.</p></html>"));
+    let page=Html(format!("<!doctype html><html lang=en><meta charset=utf-8>{handoff}<title>Return to docketed</title><h1>Return to docketed</h1><p>If the app does not return automatically, paste this single-use code into the desktop app where you started sign-in.</p><p><code>{code}</code></p><p>Never send this code to anyone. If you did not start sign-in, close this page.</p></html>"));
     Ok(([(header::SET_COOKIE, clear)], page).into_response())
 }
 
@@ -347,7 +347,7 @@ mod tests {
             issuer: "issuer".into(),
             subject: "alice".into(),
             name: "Alice".into(),
-            role: Some(docketd_storage::auth::Role::Member),
+            role: Some(docketed_storage::auth::Role::Member),
             provision: true,
             issued_at: 1,
             expires_at: 2,

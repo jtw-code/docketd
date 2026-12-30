@@ -18,17 +18,17 @@ services:
         mkdir -p crates/sqlite/tests
         cp tests/compatibility/client.rs crates/client/tests/compatibility.rs
         cp tests/compatibility/storage.rs crates/sqlite/tests/compatibility.rs
-        cargo build --locked -p docketd-server
-        cargo test --locked --no-run -p docketd-client -p docketd-sqlite
+        cargo build --locked -p docketed-server
+        cargo test --locked --no-run -p docketed-client -p docketed-sqlite
   units:
     command:
       - sh
       - -ec
       - |
         cd /build/current
-        cargo test --locked --offline -p docketd-client -p docketd-sqlite --test compatibility
-        cargo test --locked --offline -p docketd-client --test client incompatible_servers
-        cargo test --locked --offline -p docketd-client -p docketd-sqlite --lib migrations::tests
+        cargo test --locked --offline -p docketed-client -p docketed-sqlite --test compatibility
+        cargo test --locked --offline -p docketed-client --test client incompatible_servers
+        cargo test --locked --offline -p docketed-client -p docketed-sqlite --lib migrations::tests
   anonymous:
     image: rust:1-slim
     read_only: true
@@ -40,7 +40,7 @@ services:
       - build:/build:ro
     command:
       [
-        /build/target/debug/docketd-server,
+        /build/target/debug/docketed-server,
         --allow-unauthenticated,
         --bind,
         "127.0.0.1:47832",

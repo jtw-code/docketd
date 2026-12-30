@@ -1,11 +1,11 @@
-// Compiled inside the disposable docketd-sqlite integration-test target.
+// Compiled inside the disposable docketed-sqlite integration-test target.
 use anyhow::Result;
-use docketd_core::{
+use docketed_core::{
     model::{Archive, Operation},
     Caller,
 };
-use docketd_sqlite::SqliteStore;
-use docketd_storage::{ArchiveStore, Service};
+use docketed_sqlite::SqliteStore;
+use docketed_storage::{ArchiveStore, Service};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::path::Path;

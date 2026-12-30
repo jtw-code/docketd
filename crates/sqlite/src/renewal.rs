@@ -2,7 +2,7 @@
 //! Recheck binding, freshness, revocation and ordering when committing them.
 use super::*;
 use crate::audit;
-use docketd_storage::auth::{SyncAction, SyncJob};
+use docketed_storage::auth::{SyncAction, SyncJob};
 
 pub(super) fn jobs(db: &Connection, devices: bool) -> Result<Vec<SyncJob>> {
     if devices {

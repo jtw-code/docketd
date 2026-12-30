@@ -1,7 +1,7 @@
 //! Attribution is populated by the service's trusted caller, never by patches.
 use super::{all, append, identities};
 use anyhow::{ensure, Result};
-use docketd_core::{
+use docketed_core::{
     model::{Activity, Actor, Note, Ticket},
     Caller,
 };

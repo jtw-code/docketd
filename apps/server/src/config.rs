@@ -8,11 +8,11 @@ use std::{
 };
 
 pub const USAGE: &str = "\
-docketd-server [--config PATH] [OPTIONS]
-docketd-server enroll --database FILE --auth-token-file NEW_FILE --admin-name NAME
-docketd-server backup ARCHIVE [--config PATH] [--database SOURCE]
-docketd-server verify ARCHIVE
-docketd-server restore ARCHIVE [--config PATH] [--database NEW_FILE]
+docketed-server [--config PATH] [OPTIONS]
+docketed-server enroll --database FILE --auth-token-file NEW_FILE --admin-name NAME
+docketed-server backup ARCHIVE [--config PATH] [--database SOURCE]
+docketed-server verify ARCHIVE
+docketed-server restore ARCHIVE [--config PATH] [--database NEW_FILE]
 
   --database PATH                 Required SQLite database file
   --provider sqlite               Runtime provider (default sqlite)
@@ -180,7 +180,7 @@ impl Layer {
 
 impl Settings {
     fn resolve(layers: impl IntoIterator<Item = Layer>) -> Result<Self> {
-        let mut bind: SocketAddr = docketd_mcp::ADDRESS.parse()?;
+        let mut bind: SocketAddr = docketed_mcp::ADDRESS.parse()?;
         let mut provider = "sqlite".to_string();
         let mut database = None;
         let mut allow_unauthenticated = false;

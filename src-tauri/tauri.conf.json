@@ -1,5 +1,5 @@
 {
-  "productName": "docketd",
+  "productName": "docketed",
   "version": "0.1.3",
   "identifier": "dev.docketd.desktop",
   "build": {
@@ -11,7 +11,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "docketd",
+        "title": "docketed",
         "visible": false,
         "width": 1080,
         "height": 740,

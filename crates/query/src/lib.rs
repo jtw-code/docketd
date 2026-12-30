@@ -8,7 +8,7 @@ mod parser;
 use std::{fmt, time::SystemTime};
 
 use chrono::{DateTime, Utc};
-use docketd_core::model::Identity;
+use docketed_core::model::Identity;
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
