@@ -1,7 +1,7 @@
 apiVersion: 1
 datasources:
-  - name: Docketd test metrics
-    uid: docketd-test
+  - name: Docketed test metrics
+    uid: docketed-test
     type: prometheus
     url: http://monitor-prometheus:9090
     access: proxy

@@ -3,14 +3,14 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 assert.match(
-  process.env.DOCKETD_MONITOR_TEST,
-  /^docketd-monitor-[0-9a-f]{24}$/,
+  process.env.DOCKETED_MONITOR_TEST,
+  /^docketed-monitor-[0-9a-f]{24}$/,
 );
 const dashboard = JSON.parse(readFileSync("/dashboard.json", "utf8"));
 const grafana = "http://grafana:3000/api";
 const prometheus = "http://monitor-prometheus:9090/api/v1";
 const management = "http://monitor-server:9091";
-const source = { type: "prometheus", uid: "docketd-test" };
+const source = { type: "prometheus", uid: "docketed-test" };
 
 async function waitFor(probe, label) {
   let lastError;
@@ -71,7 +71,7 @@ async function baseline() {
   const ds = await query(grafana + "/datasources/uid/" + source.uid);
   assert.equal(ds.type, source.type);
   await waitFor(
-    () => sample("docketd_http_requests_total"),
+    () => sample("docketed_http_requests_total"),
     "first scrape before traffic",
   );
   console.log("Provisioned dashboard and Prometheus baseline ready.");
@@ -85,7 +85,7 @@ async function verify() {
     "datasource",
   );
   const metric = await waitFor(
-    () => sample("docketd_conflicts_total > 0"),
+    () => sample("docketed_conflicts_total > 0"),
     "scrape after the monitoring load fixture",
   );
   const instance = metric.metric.instance;

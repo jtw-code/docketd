@@ -12,9 +12,9 @@ mod search;
 mod tests;
 mod views;
 use anyhow::{ensure, Context, Result};
-use docketd_core::{model::*, *};
-use docketd_storage::auth::{Access, Forbidden};
-use docketd_storage::{
+use docketed_core::{model::*, *};
+use docketed_storage::auth::{Access, Forbidden};
+use docketed_storage::{
     ArchiveStore, IdentityRepository, Outcome, ProjectRepository, TicketRepository,
     TransactionalWriter, ViewRepository,
 };
@@ -484,7 +484,7 @@ impl TicketRepository for SqliteStore {
     fn aggregate(
         &self,
         aggregate: Aggregate,
-        query: Option<docketd_query::Query>,
+        query: Option<docketed_query::Query>,
         scope: Option<&[String]>,
     ) -> Result<Vec<Bucket>> {
         search::aggregate(&*self.connection()?, aggregate, query, scope)
@@ -492,7 +492,7 @@ impl TicketRepository for SqliteStore {
     fn search(
         &self,
         s: Search,
-        query: Option<docketd_query::Query>,
+        query: Option<docketed_query::Query>,
         scope: Option<&[String]>,
     ) -> Result<Vec<Hit>> {
         search(&*self.connection()?, s, query, scope)
@@ -515,7 +515,7 @@ impl TransactionalWriter for SqliteStore {
     fn record(
         &self,
         access: &Access,
-        activity: &docketd_storage::audit::Activity,
+        activity: &docketed_storage::audit::Activity,
         outcome: &'static str,
     ) -> Result<()> {
         let mut db = self.connection()?;
@@ -533,7 +533,7 @@ impl TransactionalWriter for SqliteStore {
     }
     fn write(&self, op: Operation, access: &Access) -> Result<Outcome> {
         access.authorize(&op)?;
-        let activity = docketd_storage::audit::Activity::from_operation(&op);
+        let activity = docketed_storage::audit::Activity::from_operation(&op);
         let caller = &access.actor;
         let request = op.request_key(caller)?;
         let mut db = self.connection()?;

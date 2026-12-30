@@ -13,7 +13,7 @@ use axum::{
     routing::get,
     Router,
 };
-use docketd_storage::{auth::Access, Service};
+use docketed_storage::{auth::Access, Service};
 use std::{
     net::SocketAddr,
     sync::{Arc, OnceLock},
@@ -30,7 +30,7 @@ pub(crate) fn init(level: &str, format: &str) -> Result<()> {
         .context("Expected trace, debug, info, warn, error or off")?;
     // Do not enable framework traces: HTTP and MCP libraries may include
     // untrusted headers, methods, URIs or payloads in their debug events.
-    let allowed = filter_fn(move |meta| meta.target() == "docketd" && *meta.level() <= level);
+    let allowed = filter_fn(move |meta| meta.target() == "docketed" && *meta.level() <= level);
     let fmt = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stdout)
         .with_ansi(false)
@@ -85,7 +85,7 @@ pub(crate) async fn http(mut request: Request, next: Next) -> Response {
     request.extensions_mut().insert(actor.clone());
     let mut bytes = [0u8; 16];
     if getrandom::fill(&mut bytes).is_err() {
-        tracing::error!(target:"docketd",event="request_id_unavailable");
+        tracing::error!(target:"docketed",event="request_id_unavailable");
         return Response::builder()
             .status(StatusCode::SERVICE_UNAVAILABLE)
             .body(Default::default())
@@ -95,7 +95,7 @@ pub(crate) async fn http(mut request: Request, next: Next) -> Response {
     request.extensions_mut().insert(Correlation(id));
     if route == "mcp" {
         let tool_actor = actor.clone();
-        let observer = docketd_mcp::ToolObserver(Arc::new(move |duration, failed, conflict| {
+        let observer = docketed_mcp::ToolObserver(Arc::new(move |duration, failed, conflict| {
             metrics::mcp(duration, failed);
             let outcome = if conflict {
                 "conflict"
@@ -106,7 +106,7 @@ pub(crate) async fn http(mut request: Request, next: Next) -> Response {
             };
             let actor_id = tool_actor.0.get().map(String::as_str);
             tracing::info!(
-                target: "docketd", event = "mcp_tool", request_id = %format_args!("{id:032x}"),
+                target: "docketed", event = "mcp_tool", request_id = %format_args!("{id:032x}"),
                 actor_id, outcome, duration_ms = duration.as_secs_f64() * 1000.0
             );
         }));
@@ -125,7 +125,7 @@ pub(crate) async fn http(mut request: Request, next: Next) -> Response {
     macro_rules! report {
         ($level:expr, $outcome:literal) => {
             tracing::event!(
-                target: "docketd", $level, event = "http_request", request_id, actor_id,
+                target: "docketed", $level, event = "http_request", request_id, actor_id,
                 route, status = status.as_u16(), outcome = $outcome,
                 duration_ms = elapsed.as_secs_f64() * 1000.0
             );
@@ -160,7 +160,7 @@ async fn ready(State(state): State<Readiness>) -> (StatusCode, &'static str) {
     match tokio::time::timeout(Duration::from_secs(1), probe).await {
         Ok(Ok(Ok(_))) => (StatusCode::OK, "ready\n"),
         _ => {
-            tracing::warn!(target:"docketd",event="storage_not_ready");
+            tracing::warn!(target:"docketed",event="storage_not_ready");
             (StatusCode::SERVICE_UNAVAILABLE, "not ready\n")
         }
     }
@@ -183,14 +183,14 @@ pub(crate) async fn start_management(
             service,
             permit: Arc::new(Semaphore::new(1)),
         });
-    tracing::info!(target:"docketd",event="management_listening",address=%listener.local_addr()?);
+    tracing::info!(target:"docketed",event="management_listening",address=%listener.local_addr()?);
     tokio::spawn(async move {
         if axum::serve(listener, app)
             .with_graceful_shutdown(shutdown.cancelled_owned())
             .await
             .is_err()
         {
-            tracing::error!(target:"docketd",event="management_listener_failed");
+            tracing::error!(target:"docketed",event="management_listener_failed");
         }
     });
     Ok(())

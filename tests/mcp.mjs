@@ -25,7 +25,7 @@ export function makeProxy(url) {
 }
 
 export async function connect(endpoint) {
-  const client = new Client({ name: "docketd-smoke", version: "1" });
+  const client = new Client({ name: "docketed-smoke", version: "1" });
   await client.connect(new StreamableHTTPClientTransport(endpoint));
   return client;
 }

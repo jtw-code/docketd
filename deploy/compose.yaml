@@ -1,15 +1,15 @@
 services:
   server:
-    image: docketd-server:${DOCKETD_VERSION:?Use deploy/compose.sh to set the workspace version}
+    image: docketed-server:${DOCKETED_VERSION:?Use deploy/compose.sh to set the workspace version}
     build:
       context: ..
       dockerfile: Dockerfile.server
       args:
-        VERSION: ${DOCKETD_VERSION}
-    networks: [docketd]
+        VERSION: ${DOCKETED_VERSION}
+    networks: [docketed]
     volumes:
-      - data:/var/lib/docketd
-      - ./server.toml:/etc/docketd/server.toml:ro
+      - data:/var/lib/docketed
+      - ./server.toml:/etc/docketed/server.toml:ro
     restart: unless-stopped
     stop_grace_period: 30s
     read_only: true
@@ -18,7 +18,7 @@ services:
     security_opt: [no-new-privileges:true]
 
 networks:
-  docketd:
+  docketed:
     internal: true
 volumes:
   data:

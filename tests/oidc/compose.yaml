@@ -9,7 +9,7 @@ services:
           mkdir -p /build/cargo/registry
           cp -R /seed/index /seed/cache /build/cargo/registry/
         fi
-        cargo build --locked --package docketd-server
+        cargo build --locked --package docketed-server
   roots:
     profiles: [oidc]
     image: rust:1-slim
@@ -76,7 +76,7 @@ services:
       - -ec
       - |
         umask 077
-        server=/build/target/debug/docketd-server
+        server=/build/target/debug/docketed-server
         if ! test -e /enrollment/admin; then
           chmod 700 /enrollment
           "$$server" enroll --database /data/test.db --auth-token-file /enrollment/admin --admin-name Operator
@@ -93,7 +93,7 @@ services:
     read_only: true
     working_dir: /source
     environment:
-      DOCKETD_OIDC_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_OIDC_TEST: ${COMPOSE_PROJECT_NAME}
       NODE_EXTRA_CA_CERTS: /roots/root.pem
     volumes:
       - ./tests/oidc:/source/tests/oidc:ro

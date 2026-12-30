@@ -318,7 +318,7 @@ async function run() {
 
 try {
   check(
-    /^docketd-events-[0-9a-f]{24}$/.test(process.env.DOCKETD_EVENTS_TEST) &&
+    /^docketed-events-[0-9a-f]{24}$/.test(process.env.DOCKETED_EVENTS_TEST) &&
       ["first", "restart"].includes(phase),
     "use tests/events/run.sh",
   );
@@ -332,7 +332,7 @@ try {
       ? error.message
       : "(unexpected transport or payload)",
   );
-  if (phase === "first" && process.env.DOCKETD_EVENTS_TEST)
+  if (phase === "first" && process.env.DOCKETED_EVENTS_TEST)
     writeFileSync("/signals/failed", "");
   process.exitCode = 1;
 } finally {

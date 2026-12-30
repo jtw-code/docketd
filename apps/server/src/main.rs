@@ -10,14 +10,14 @@ mod tls;
 
 use anyhow::{Context, Result};
 use config::{DatabaseProvider, Settings};
-use docketd_storage::{auth::AuthStore, Service};
+use docketed_storage::{auth::AuthStore, Service};
 use std::{env, future::IntoFuture, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-fn open_provider(settings: &Settings) -> Result<Arc<docketd_sqlite::SqliteStore>> {
+fn open_provider(settings: &Settings) -> Result<Arc<docketed_sqlite::SqliteStore>> {
     match settings.provider {
         DatabaseProvider::Sqlite => Ok(Arc::new(
-            docketd_sqlite::SqliteStore::open(&settings.database).with_context(|| {
+            docketed_sqlite::SqliteStore::open(&settings.database).with_context(|| {
                 format!(
                     "Cannot open SQLite database {}",
                     settings.database.display()
@@ -44,7 +44,7 @@ fn shutdown_signal() -> Result<impl std::future::Future<Output = ()>> {
 fn shutdown_signal() -> Result<impl std::future::Future<Output = ()>> {
     Ok(async {
         if tokio::signal::ctrl_c().await.is_err() {
-            tracing::error!(target:"docketd",event="signal_error");
+            tracing::error!(target:"docketed",event="signal_error");
         }
     })
 }
@@ -69,7 +69,7 @@ async fn main() -> Result<()> {
             return Ok(());
         }
         Some("--version" | "-V") => {
-            println!("docketd-server {}", env!("CARGO_PKG_VERSION"));
+            println!("docketed-server {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         _ => {}
@@ -112,7 +112,7 @@ async fn main() -> Result<()> {
         issuer,
     )
     .layer(axum::middleware::from_fn(telemetry::http));
-    tracing::info!(target:"docketd",event="listening",%address,authenticated=enrolled,tls=tls.is_some());
+    tracing::info!(target:"docketed",event="listening",%address,authenticated=enrolled,tls=tls.is_some());
     if let Some(config) = tls {
         return tls::serve(listener, router, config, signal, sessions).await;
     }
@@ -128,7 +128,7 @@ async fn main() -> Result<()> {
         result = &mut server => return Ok(result?),
         _ = signal => {}
     }
-    tracing::info!(target:"docketd",event="draining");
+    tracing::info!(target:"docketed",event="draining");
     stop.cancel();
     // Give ordinary requests time to respond before ending long-lived SSE
     // sessions. Tokio waits for started spawn_blocking storage workers when
@@ -139,7 +139,7 @@ async fn main() -> Result<()> {
     sessions.cancel();
     match tokio::time::timeout(Duration::from_secs(3), server).await {
         Ok(result) => result?,
-        Err(_) => tracing::warn!(target:"docketd",event="drain_timeout"),
+        Err(_) => tracing::warn!(target:"docketed",event="drain_timeout"),
     }
     Ok(())
 }

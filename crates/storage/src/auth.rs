@@ -1,8 +1,8 @@
 //! Only trusted boundaries construct access contexts. They cannot be deserialized
 //! from an operation submitted by a client.
 use anyhow::Result;
-use docketd_core::model::{Actor, Dashboard, Identity, SavedView, Search};
-use docketd_query::{Expr, Field, Value as Literal};
+use docketed_core::model::{Actor, Dashboard, Identity, SavedView, Search};
+use docketed_query::{Expr, Field, Value as Literal};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -56,7 +56,7 @@ impl Access {
         self.role == Role::Admin
             && self.projects.is_none()
             && self.write
-            && self.actor.origin == docketd_core::Caller::Human
+            && self.actor.origin == docketed_core::Caller::Human
     }
     pub fn can_read(&self, project: &str) -> bool {
         self.projects
@@ -286,7 +286,7 @@ impl Access {
     pub fn can_share_views(&self) -> bool {
         self.can_write()
             && self.projects.is_none()
-            && self.actor.origin == docketd_core::Caller::Human
+            && self.actor.origin == docketed_core::Caller::Human
     }
     pub fn view_visible(&self, view: &SavedView, visible: &[Identity]) -> bool {
         self.shared_with_caller(&view.owner, &view.shared_with, visible)
@@ -344,7 +344,7 @@ impl Access {
             }
         }
         search.dql.as_deref().is_none_or(|dql| {
-            docketd_query::parse_for(dql, &self.actor.owner_id, visible).is_ok_and(|q| {
+            docketed_query::parse_for(dql, &self.actor.owner_id, visible).is_ok_and(|q| {
                 q.filter
                     .as_ref()
                     .is_none_or(|expr| self.view_expression_visible(expr))
@@ -369,8 +369,8 @@ impl Access {
             }),
         }
     }
-    pub fn authorize(&self, op: &docketd_core::model::Operation) -> Result<()> {
-        use docketd_core::model::Operation::*;
+    pub fn authorize(&self, op: &docketed_core::model::Operation) -> Result<()> {
+        use docketed_core::model::Operation::*;
         let allowed = match op {
             ListProjects | ListUsers | ListLabels | ListTargetVersions | SearchTickets(_)
             | AggregateTickets(_) | ValidateQuery(_) | ListSavedViews | RunSavedView(_)

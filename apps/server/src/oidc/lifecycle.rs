@@ -1,7 +1,7 @@
 //! The directory and device workers have independent clocks. Neither uses
 //! the other one's credential. Only verified observations reach storage.
 use super::*;
-use docketd_storage::auth::{AuthStore, SyncAction, SyncJob};
+use docketed_storage::auth::{AuthStore, SyncAction, SyncJob};
 use futures_util::{stream, StreamExt};
 use openidconnect::RefreshToken;
 use ring::aead::{Aad, LessSafeKey, Nonce as Iv, UnboundKey, AES_256_GCM};
@@ -195,7 +195,7 @@ impl Provider {
             tokio::spawn(async move {
                 loop {
                     if provider.sync_directory(&*auth).await.is_err() {
-                        tracing::warn!(target:"docketd",event="directory_unavailable");
+                        tracing::warn!(target:"docketed",event="directory_unavailable");
                     }
                     tokio::time::sleep(interval).await;
                 }

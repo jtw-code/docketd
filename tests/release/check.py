@@ -17,9 +17,9 @@ TAG = "v" + VERSION
 URL = "https://github.com/jtw-code/docketed"
 SCRIPT = Path("/source/scripts/release/assemble.py")
 PLATFORMS = {
-    "darwin-aarch64": "docketd-1.2.3-darwin-aarch64.app.tar.gz",
-    "windows-x86_64": "docketd-1.2.3-windows-x86_64-setup.exe",
-    "linux-x86_64": "docketd-1.2.3-linux-x86_64.AppImage",
+    "darwin-aarch64": "docketed-1.2.3-darwin-aarch64.app.tar.gz",
+    "windows-x86_64": "docketed-1.2.3-windows-x86_64-setup.exe",
+    "linux-x86_64": "docketed-1.2.3-linux-x86_64.AppImage",
 }
 
 
@@ -74,7 +74,7 @@ members=["apps/server","src-tauri","crates/*"]
 version="1.2.3"
 ''')
         lock = "version = 4\n"
-        for member, path in [("docketd-server", "apps/server"), ("docketd", "src-tauri"), ("lib", "crates/lib")]:
+        for member, path in [("docketed-server", "apps/server"), ("docketed", "src-tauri"), ("lib", "crates/lib")]:
             write(self.repo / path / "Cargo.toml", f'[package]\nname="{member}"\nversion.workspace=true\n')
             lock += f'[[package]]\nname="{member}"\nversion="1.2.3"\n'
         write(self.repo / "Cargo.lock", lock)
@@ -90,14 +90,14 @@ version="1.2.3"
             write(file, "synthetic updater " + target)
             self.sign(file)
             extension = ".exe" if "windows" in target else ""
-            write(self.inbox / ("docketd-server-1.2.3-" + target + extension), "synthetic server " + target)
-        write(self.inbox / "docketd-1.2.3-darwin-aarch64.dmg", "synthetic installer")
-        write(self.inbox / "docketd-1.2.3-linux-x86_64.deb", "synthetic package")
+            write(self.inbox / ("docketed-server-1.2.3-" + target + extension), "synthetic server " + target)
+        write(self.inbox / "docketed-1.2.3-darwin-aarch64.dmg", "synthetic installer")
+        write(self.inbox / "docketed-1.2.3-linux-x86_64.deb", "synthetic package")
         self.report = {
             "tag": TAG, "commit": self.commit, "pub_date": "2026-01-31T14:22:11Z",
             "notes": "Fixture release\nTwo lines of news.",
             "platforms": [{"target": t, "version": VERSION, "commit": self.commit,
-                           "server_version": "docketd-server 1.2.3", "verified": True} for t in PLATFORMS],
+                           "server_version": "docketed-server 1.2.3", "verified": True} for t in PLATFORMS],
             "sha256": {p.name: sha(p) for p in self.inbox.iterdir()},
         }
         self.image()
@@ -117,7 +117,7 @@ version="1.2.3"
         write(config, {"config": {"Labels": {"org.opencontainers.image.version": version,
                                               "org.opencontainers.image.revision": self.commit}}})
         write(manifest, {"schemaVersion": 2, "config": {"digest": "sha256:" + sha(config)}, "layers":[{}]})
-        self.report["image"] = "registry.example/docketd-server:1.2.3@sha256:" + sha(manifest)
+        self.report["image"] = "registry.example/docketed-server:1.2.3@sha256:" + sha(manifest)
 
     def attest(self):
         path = self.inbox / "release.json"
@@ -255,7 +255,7 @@ version="1.2.3"
             ("target", "linux-x86_64", "duplicate platform"),
             ("commit", "0" * 40, "native report"),
             ("verified", False, "native report"),
-            ("server_version", "docketd-server 0.1.2", "native report"),
+            ("server_version", "docketed-server 0.1.2", "native report"),
         ]:
             with self.subTest(field=field):
                 old = record[field]

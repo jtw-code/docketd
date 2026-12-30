@@ -1,11 +1,11 @@
-// Compiled inside the disposable docketd-client integration-test target.
+// Compiled inside the disposable docketed-client integration-test target.
 use axum::{
     routing::{get, post},
     Json, Router,
 };
-use docketd_client::{Client, Error};
-use docketd_core::{model::Operation, Caller};
-use docketd_storage::auth::Access;
+use docketed_client::{Client, Error};
+use docketed_core::{model::Operation, Caller};
+use docketed_storage::auth::Access;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 

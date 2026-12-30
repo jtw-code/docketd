@@ -1,6 +1,6 @@
 use super::{activity, all, append, load, Conflict};
 use anyhow::{ensure, Result};
-use docketd_core::model::{Actor, LinkChange, LinkedTicket, Note, Relation, TicketLink};
+use docketed_core::model::{Actor, LinkChange, LinkedTicket, Note, Relation, TicketLink};
 use rusqlite::{params, Connection, Row};
 use serde::Deserialize;
 use serde_json::{json, Value};

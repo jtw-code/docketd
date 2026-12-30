@@ -40,7 +40,7 @@ async function codexCalls(fixture) {
   options.env.TEST_PROXY = fixture.proxied.token;
   stage = "Codex registration";
   for (const [name, url, env] of [
-    ["direct", direct, "TEST_DIRECT"],
+    ["docketed", direct, "TEST_DIRECT"],
     ["proxied", viaProxy, "TEST_PROXY"],
   ]) {
     invoke(
@@ -57,7 +57,7 @@ async function codexCalls(fixture) {
         stage = "Codex " + server;
         const call = (name, args = {}) =>
           invokeTool(
-            server,
+            server === "direct" ? "docketed" : server,
             (server === "proxied" ? "docketd__" : "") + name,
             args,
           );
@@ -151,7 +151,7 @@ async function exercise(fixture, route, call) {
 
 async function sdkCalls(fixture) {
   stage = "MCP SDK";
-  const client = new Client({ name: "docketd-sdk-contract", version: "1" });
+  const client = new Client({ name: "docketed-sdk-contract", version: "1" });
   try {
     await client.connect(
       new StreamableHTTPClientTransport(new URL(direct), {
@@ -181,7 +181,7 @@ async function sdkCalls(fixture) {
 }
 async function run() {
   check(
-    /^docketd-clients-[a-f0-9]{24}$/.test(process.env.DOCKETD_CLIENTS_TEST),
+    /^docketed-clients-[a-f0-9]{24}$/.test(process.env.DOCKETED_CLIENTS_TEST),
     "use tests/clients/run.sh",
   );
   const fixture = JSON.parse(readFileSync("/credentials/scoped.json", "utf8"));

@@ -6,13 +6,13 @@ cd "$(dirname "$0")/../.."
 test -x node_modules/.bin/tsc || { echo "Install dependencies with npm ci first." >&2; exit 1; }
 commit=$(git rev-parse --verify 'HEAD^{commit}')
 echo "Checking committed snapshot $commit (uncommitted edits excluded)"
-dir=$(mktemp -d "${TMPDIR:-/tmp}/docketd-matrix.XXXXXXXX")
+dir=$(mktemp -d "${TMPDIR:-/tmp}/docketed-matrix.XXXXXXXX")
 build=""
 cleanup() {
   local status=$?
   trap - EXIT
   if [[ -n "$build" ]]; then docker volume rm "$build" >/dev/null || status=1; fi
-  if [[ -n "$dir" && "$dir" == */docketd-matrix.* ]]; then
+  if [[ -n "$dir" && "$dir" == */docketed-matrix.* ]]; then
     node -e 'require("node:fs").rmSync(process.argv[1],{force:true,recursive:true})' "$dir" || status=1
   fi
   exit "$status"

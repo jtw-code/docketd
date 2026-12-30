@@ -2,11 +2,11 @@
 //! using the reader's own visible views. Never store results or credentials.
 use crate::{auth, identities, views};
 use anyhow::{bail, ensure, Context, Result};
-use docketd_core::{
+use docketed_core::{
     model::{Dashboard, GroupBy, Operation, WidgetKind},
     required, Conflict,
 };
-use docketd_storage::auth::{Access, Forbidden};
+use docketed_storage::auth::{Access, Forbidden};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 

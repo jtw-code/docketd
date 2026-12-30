@@ -1,5 +1,5 @@
 use crate::{Client, Error, Result};
-use docketd_core::model::{LinkChange, Lookup, Operation, Relation, Search};
+use docketed_core::model::{LinkChange, Lookup, Operation, Relation, Search};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{btree_map::Entry, BTreeMap};

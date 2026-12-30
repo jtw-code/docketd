@@ -18,7 +18,7 @@ import {
 let stage = "provider startup";
 async function run() {
   check(
-    /^docketd-oidc-[0-9a-f]{24}$/.test(process.env.DOCKETD_OIDC_TEST),
+    /^docketed-oidc-[0-9a-f]{24}$/.test(process.env.DOCKETED_OIDC_TEST),
     "use tests/oidc/run.sh",
   );
   if (process.argv[2] !== "managed-outage") await discovery();
@@ -352,7 +352,7 @@ async function disable(member, admin) {
   return { id: agent.id, revoked: token.secret };
 }
 async function contracts(phase) {
-  stage = "Docketd startup";
+  stage = "Docketed startup";
   check(["enforced", "recovery"].includes(phase), "unknown test phase");
   const key = await readyAdmin();
   if (phase === "recovery") {

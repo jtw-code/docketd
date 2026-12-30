@@ -36,7 +36,7 @@ npm test
 npm run package:mac
 check_source
 if [[ ${1:-} == --draft ]]; then
-  gh release create "$tag" "src-tauri/target/release/bundle/dmg/docketd-$version-arm64.dmg" \
-    --repo "$repo" --target "$commit" --draft --title "docketd $version" \
+  gh release create "$tag" "src-tauri/target/release/bundle/dmg/docketed-$version-arm64.dmg" \
+    --repo "$repo" --target "$commit" --draft --title "docketed $version" \
     --notes "Available for Apple Silicon. Ad hoc signed without Apple notarization."
 fi

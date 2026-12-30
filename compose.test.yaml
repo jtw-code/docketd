@@ -32,7 +32,7 @@ services:
           cp -R /seed/index /seed/cache /build/cargo/registry/
         fi
         cargo test --locked --no-run
-        cargo build --locked --package docketd-server
+        cargo build --locked --package docketed-server
 
   units:
     <<: *rust
@@ -46,7 +46,7 @@ services:
       - build:/build:ro
       - data:/data
     command:
-      - /build/target/debug/docketd-server
+      - /build/target/debug/docketed-server
       - --bind
       - 0.0.0.0:47831
       - --database
@@ -60,7 +60,7 @@ services:
     networks: [test]
     working_dir: /source
     environment:
-      DOCKETD_TEST_RUN: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_TEST_RUN: ${COMPOSE_PROJECT_NAME}
     volumes:
       - frontend:/source/dist
       - ./node_modules:/source/node_modules:ro

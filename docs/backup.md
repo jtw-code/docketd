@@ -1,6 +1,6 @@
 # Server backup and recovery
 
-Run these local operator commands with the `docketd-server` binary. They do not open an HTTP listener or expose backup tools over MCP. For desktop exports and archive compatibility, see [Backup and recovery](recovery.md).
+Run these local operator commands with the `docketed-server` binary. They do not open an HTTP listener or expose backup tools over MCP. For desktop exports and archive compatibility, see [Backup and recovery](recovery.md).
 
 ## Permissions and contents
 
@@ -13,8 +13,8 @@ A portable JSON archive contains **all projects**, ticket bodies, target version
 Use the binary matching the currently running database schema. Pick a new archive filename for every export. Put the command and archive path first, followed by the [usual settings](server.md#configuration-reference). Supply `--database SOURCE` directly or select the source through TOML or environment.
 
 ```sh
-docketd-server backup /backups/before-upgrade.json --config /etc/docketd/server.toml
-docketd-server verify /backups/before-upgrade.json
+docketed-server backup /backups/before-upgrade.json --config /etc/docketed/server.toml
+docketed-server verify /backups/before-upgrade.json
 ```
 
 Backup opens the current SQLite schema read-only and exports one consistent transaction. No migration runs and a missing source fails. The operator also needs write access to record snapshot creation in the separate [audit history](audit.md) within the source database. Backup fails before publishing the file if the audit event cannot be written. The server can remain online. Pause writers first when the export must include all work up to an upgrade. Later writes require another export.
@@ -28,7 +28,7 @@ Backup opens the current SQLite schema read-only and exports one consistent tran
 3. Run the restore command.
 
    ```sh
-   docketd-server restore /backups/before-upgrade.json --database /var/lib/docketd/recovered.sqlite3
+   docketed-server restore /backups/before-upgrade.json --database /var/lib/docketed/recovered.sqlite3
    ```
 
    Restore loads an empty, private staging database, validates and commits the import, then closes SQLite before publishing the completed file. It refuses to overwrite even an empty existing file. An incompatible, malformed or incomplete import leaves the requested destination unused. Both backup and restore use private temporary files in the destination filesystem. After an abrupt process kill, check for abandoned temporary directories and protect them as private data.
@@ -37,8 +37,8 @@ Backup opens the current SQLite schema read-only and exports one consistent tran
 
    ```sh
    umask 077
-   docketd-server enroll --database /var/lib/docketd/recovered.sqlite3 \
-     --admin-name "Recovery administrator" --auth-token-file /run/secrets/docketd-recovery
+   docketed-server enroll --database /var/lib/docketed/recovered.sqlite3 \
+     --admin-name "Recovery administrator" --auth-token-file /run/secrets/docketed-recovery
    ```
 
 5. Point `database` at the new file. For shared use, require authentication and [TLS or a trusted proxy](tls.md) before starting it. Reconnect a trusted administrator. Review historical IDs and ownership. Restore grants for the right existing people and issue replacement credentials for each client and agent. Review [OIDC provisioning](oidc.md) separately. A new SSO sign-in cannot automatically reclaim a historical identity by display name.
@@ -50,7 +50,7 @@ Use a private `backups` directory with the permissions above, outside version co
 
 ```sh
 deploy/compose.sh run --rm --no-deps -v "${BACKUP_DIR:?}:/backups" server \
-  backup /backups/before-upgrade.json --config /etc/docketd/server.toml
+  backup /backups/before-upgrade.json --config /etc/docketed/server.toml
 deploy/compose.sh run --rm --no-deps -v "${BACKUP_DIR:?}:/backups:ro" server \
   verify /backups/before-upgrade.json
 ```
@@ -60,10 +60,10 @@ For recovery, stop the existing service and restore the verified archive into a 
 ```sh
 deploy/compose.sh stop server
 deploy/compose.sh run --rm --no-deps -v "${BACKUP_DIR:?}:/backups:ro" server \
-  restore /backups/before-upgrade.json --database /var/lib/docketd/recovered.sqlite3
+  restore /backups/before-upgrade.json --database /var/lib/docketed/recovered.sqlite3
 ```
 
-The sample Compose configuration allows anonymous access on an isolated network. For a shared server, enroll the restored database before startup, using a private writable mount for the new credential file. Set `auth = "required"`, remove `allow_unauthenticated`, and restore the deployment’s TLS or proxy settings. Set `database = "/var/lib/docketd/recovered.sqlite3"` in the mounted TOML. Start with `deploy/compose.sh up -d --force-recreate server`. Retain the previous file until the recovery checks pass.
+The sample Compose configuration allows anonymous access on an isolated network. For a shared server, enroll the restored database before startup, using a private writable mount for the new credential file. Set `auth = "required"`, remove `allow_unauthenticated`, and restore the deployment’s TLS or proxy settings. Set `database = "/var/lib/docketed/recovered.sqlite3"` in the mounted TOML. Start with `deploy/compose.sh up -d --force-recreate server`. Retain the previous file until the recovery checks pass.
 
 ## Verify the recovery procedure
 

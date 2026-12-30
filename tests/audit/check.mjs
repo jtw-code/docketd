@@ -69,7 +69,7 @@ const op = (secret, op, input, status) =>
 
 async function enrollment() {
   check(
-    /^docketd-audit-[0-9a-f]{24}$/.test(process.env.DOCKETD_AUDIT_TEST),
+    /^docketed-audit-[0-9a-f]{24}$/.test(process.env.DOCKETED_AUDIT_TEST),
     "use tests/audit/run.sh",
   );
   for (let i = 0; i < 100; i++) {

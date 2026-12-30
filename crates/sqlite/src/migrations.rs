@@ -1,6 +1,6 @@
 //! SQLite schema versions and portable JSON versions evolve independently.
 use anyhow::{ensure, Context, Result};
-use docketd_core::model::{Archive, Ticket};
+use docketed_core::model::{Archive, Ticket};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 pub(super) const ARCHIVE_VERSION: u32 = 11;
@@ -51,7 +51,7 @@ fn schema_version(db: &Connection) -> Result<usize> {
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
     ensure!(
         (0..=MIGRATIONS.len() as i64).contains(&version),
-        "Unsupported SQLite schema version {version} (supported 0–{}). Keep the data directory intact. Install a compatible docketd release or restore a backup into an empty installation. See docs/recovery.md.",
+        "Unsupported SQLite schema version {version} (supported 0–{}). Keep the data directory intact. Install a compatible docketed release or restore a backup into an empty installation. See docs/recovery.md.",
         MIGRATIONS.len()
     );
     Ok(version as usize)
@@ -70,7 +70,7 @@ impl super::SqliteStore {
         let version = schema_version(&db)?;
         ensure!(
             version == MIGRATIONS.len(),
-            "Backup requires SQLite schema {}, found {version}. Use the matching docketd release or upgrade a copy of the data directory first.",
+            "Backup requires SQLite schema {}, found {version}. Use the matching docketed release or upgrade a copy of the data directory first.",
             MIGRATIONS.len()
         );
         Ok(Self {
@@ -118,7 +118,7 @@ pub(super) fn ticket_sequence(ticket: &Ticket) -> Result<i64> {
 pub(super) fn validate_archive(a: &Archive) -> Result<()> {
     ensure!(
         (1..=ARCHIVE_VERSION).contains(&a.version),
-        "Unsupported archive version {} (supported 1–{ARCHIVE_VERSION}). Keep the original file and use a compatible docketd release or restore an earlier backup. See docs/recovery.md.",
+        "Unsupported archive version {} (supported 1–{ARCHIVE_VERSION}). Keep the original file and use a compatible docketed release or restore an earlier backup. See docs/recovery.md.",
         a.version
     );
     ensure!(
@@ -160,7 +160,7 @@ pub(super) fn validate_archive(a: &Archive) -> Result<()> {
 mod tests {
     use super::*;
     use crate::SqliteStore;
-    use docketd_storage::ArchiveStore;
+    use docketed_storage::ArchiveStore;
     use serde_json::json;
     use std::path::Path;
 

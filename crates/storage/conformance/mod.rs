@@ -1,6 +1,6 @@
 use super::provider;
-use docketd_core::{model::Operation, Caller};
-use docketd_storage::Service as Store;
+use docketed_core::{model::Operation, Caller};
+use docketed_storage::Service as Store;
 fn open(path: &Path) -> Store {
     Store::new(provider(path), |_| {})
 }
@@ -69,7 +69,7 @@ fn relevance_and_history() {
     assert_eq!(detail["notes"].as_array().unwrap().len(), 1);
     assert_eq!(db.reviews().unwrap(), 1);
     db.run(
-        Operation::Review(docketd_core::model::Review {
+        Operation::Review(docketed_core::model::Review {
             commit: None,
             id: "DKT-2".into(),
             text: "Verified".into(),
@@ -736,7 +736,7 @@ fn concurrent_writers_share_counters_receipts_and_revisions() {
             let mine=call(&connection,"create_ticket",json!({"title":format!("Task {i}"),"project":"DKT"})).unwrap();
             let result=call(&connection,"update_ticket",json!({"id":receipt["id"],"title":format!("Winner {i}"),"expected_revision":1,"status":"In review"}));
             if let Err(error)=&result {
-                assert_eq!(docketd_storage::fault(error)["current_revision"],2);
+                assert_eq!(docketed_storage::fault(error)["current_revision"],2);
             }
             (receipt,mine["id"].as_str().unwrap().to_owned(),result.is_ok())
         })
@@ -901,7 +901,7 @@ fn saved_views_keep_scope_sort_and_relative_dates_across_restarts_and_backups() 
     archive.saved_views[0].search.dql = Some("obsolete = 1".into());
     broken.restore(archive).unwrap();
     let error = call(&broken, "run_saved_view", run).unwrap_err();
-    assert_eq!(docketd_storage::fault(&error)["start"], 0);
+    assert_eq!(docketed_storage::fault(&error)["start"], 0);
     assert_eq!(
         broken.export().unwrap().saved_views[0]
             .search
@@ -915,7 +915,7 @@ fn saved_views_keep_scope_sort_and_relative_dates_across_restarts_and_backups() 
 
 #[test]
 fn explicit_view_shares_run_as_recipient_survive_restore_and_revoke() {
-    use docketd_core::model::Actor;
+    use docketed_core::model::Actor;
     let db = empty();
     add_project(&db);
     let person = |name: &str, owner: Option<&Actor>| {
@@ -1035,7 +1035,7 @@ fn explicit_view_shares_run_as_recipient_survive_restore_and_revoke() {
 
 #[test]
 fn dashboards_keep_only_definitions_and_respect_recipient_permissions() -> anyhow::Result<()> {
-    use docketd_core::model::Actor;
+    use docketed_core::model::Actor;
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let db = open(&path);
     let run = |db: &Store, actor: &Actor, op: &str, input: Value| {
@@ -1148,7 +1148,7 @@ fn dashboards_keep_only_definitions_and_respect_recipient_permissions() -> anyho
         run(&db, &alice, "save_dashboard", input.clone()),
     ] {
         assert_eq!(
-            docketd_storage::fault(&stale.unwrap_err())["current_revision"],
+            docketed_storage::fault(&stale.unwrap_err())["current_revision"],
             2
         );
     }
@@ -1193,7 +1193,7 @@ fn dashboards_keep_only_definitions_and_respect_recipient_permissions() -> anyho
 
 #[test]
 fn owned_agents_assignment_actor_history_and_personal_searches() {
-    use docketd_core::model::Actor;
+    use docketed_core::model::Actor;
     let db = empty();
     add_project(&db);
     let local = Actor::from(Caller::Human);

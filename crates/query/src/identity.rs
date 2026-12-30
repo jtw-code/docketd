@@ -1,5 +1,5 @@
 use crate::{lexer::Token, Diagnostic};
-use docketd_core::model::Identity;
+use docketed_core::model::Identity;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Directory<'a> {

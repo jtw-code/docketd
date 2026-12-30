@@ -6,8 +6,8 @@ mod reconnect;
 mod remote;
 mod workspaces;
 
-use docketd_core::{model::Operation, Caller};
-use docketd_storage::{auth::Access, Service};
+use docketed_core::{model::Operation, Caller};
+use docketed_storage::{auth::Access, Service};
 use serde_json::{json, Value};
 use std::{fmt, sync::Arc};
 
@@ -43,7 +43,7 @@ impl fmt::Display for Error {
         let message = match self {
             Self::InvalidEndpoint => "Use an HTTPS server origin without credentials, paths, query or fragment. HTTP requires a literal loopback address.",
             Self::InvalidCredential => "Expected a 64-character hexadecimal credential",
-            Self::Incompatible => "Incompatible docketd server. API v1 with operations and whoami is required.",
+            Self::Incompatible => "Incompatible docketed server. API v1 with operations and whoami is required.",
             Self::Unsupported(feature) => return write!(f, "This workspace does not support {feature}"),
             Self::Transport => "Cannot reach the workspace. Check its address, network and TLS certificate.",
             Self::Timeout => "Workspace request timed out. Check the current state before retrying a change.",
@@ -56,7 +56,7 @@ impl fmt::Display for Error {
             Self::Http(403) => "Access denied. Check workspace permissions and allowed hosts.",
             Self::Http(300..=399) => "Workspace redirects are disabled. Use the destination server origin.",
             Self::Http(status) => return write!(f,"Workspace request failed (HTTP {status})"),
-            Self::Conflict(revision) => return docketd_core::Conflict(*revision).fmt(f),
+            Self::Conflict(revision) => return docketed_core::Conflict(*revision).fmt(f),
             Self::Local(message) => message,
             Self::InvalidWorkspace => "Invalid workspace ID",
             Self::DuplicateWorkspace => "Workspace ID already registered",
@@ -103,7 +103,7 @@ impl Client {
                 tokio::task::spawn_blocking(move || service.run(operation, Caller::Human))
                     .await
                     .map_err(|_| Error::Local("Storage worker failed".into()))?
-                    .map_err(|e| match e.downcast_ref::<docketd_core::Conflict>() {
+                    .map_err(|e| match e.downcast_ref::<docketed_core::Conflict>() {
                         Some(conflict) => Error::Conflict(conflict.0),
                         None => Error::Local(e.to_string()),
                     })

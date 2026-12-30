@@ -1,6 +1,6 @@
 # Give each person their own Codex connection
 
-This guide covers workspace credentials in v0.1.3. Existing installations keep their current behavior until upgraded. Local tickets still work without enrollment. Each shared workspace has its own policy and identities.
+Existing v0.1.3 connections can keep their server address, OAuth registration, callback URLs and credentials when you upgrade to docketed. Local tickets still work without enrollment. Each shared workspace has its own policy and identities.
 
 ## Set up a shared workspace
 
@@ -45,7 +45,7 @@ Use **Sign out** for one browser device, **Revoke** in My agents for one connect
 
 ## Register MCP OAuth clients
 
-Set `oauth_config = "/etc/docketd/clients.toml"` in server TOML, `DOCKETD_OAUTH_CONFIG` or `--oauth-config`. Use an enrolled server with `auth = "required"` and TLS or a trusted TLS proxy. Forward `/.well-known/`, `/oauth/`, `/mcp` and `/api/v1/` to the same server with the public Host intact. Exclude query strings, headers and bodies from logs. Example client file follows.
+Set `oauth_config = "/etc/docketed/clients.toml"` in server TOML, `DOCKETED_OAUTH_CONFIG` or `--oauth-config`. Use an enrolled server with `auth = "required"` and TLS or a trusted TLS proxy. Forward `/.well-known/`, `/oauth/`, `/mcp` and `/api/v1/` to the same server with the public Host intact. Exclude query strings, headers and bodies from logs. Example client file follows.
 
 ```toml
 issuer = "https://tickets.example.org"

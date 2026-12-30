@@ -2,8 +2,8 @@
 //! selected by enum variants and generated parameter names enter SQL text.
 use crate::search;
 use anyhow::{bail, Result};
-use docketd_core::model::{Direction, Sort};
-use docketd_query::{Expr, Field, Op, Order, Predicate, Value};
+use docketed_core::model::{Direction, Sort};
+use docketed_query::{Expr, Field, Op, Order, Predicate, Value};
 use rusqlite::{types::Value as SqlValue, ToSql};
 
 pub(super) fn priority_rank(column: &str) -> String {

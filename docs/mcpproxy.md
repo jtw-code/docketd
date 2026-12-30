@@ -2,6 +2,8 @@
 
 docketed attributes each operation to the principal on the **upstream docketed credential**. A client name such as Codex is just metadata. Give each owner and agent combination its own identity, docketed credential and proxy registration. Restrict each proxy client token to the intended registration. Two clients using one upstream credential share the same actor, permissions and retry history even when each uses a different proxy token.
 
+An existing MCPProxy registration called `docketd` can keep its name. The local endpoint is still `http://127.0.0.1:47831/mcp`. Changing the registration name also changes prefixed tool names and can require updating token restrictions. Keep the registration name when upgrading to preserve those clients.
+
 For renewable connections, see [MCPProxy OAuth setup](credentials.md#configure-mcpproxy) and run `bash tests/delegation/run.sh`. The static bearer contract below covers older registrations and manual rotation.
 
 ## Run the contract

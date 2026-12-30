@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-project=$(node -p "'docketd-audit-' + require('node:crypto').randomBytes(12).toString('hex')")
+project=$(node -p "'docketed-audit-' + require('node:crypto').randomBytes(12).toString('hex')")
 echo "Running isolated audit contracts in $project"
 compose() {
   docker compose --env-file /dev/null -f compose.test.yaml -f tests/audit/compose.yaml -p "$project" "$@"

@@ -1,6 +1,6 @@
 //! Audit metadata is derived from a typed action, never from its serialized
 //! payload or error text. This keeps free text and bearer secrets out of audit.
-use docketd_core::model::Operation;
+use docketed_core::model::Operation;
 use serde::Deserialize;
 
 #[derive(Default, Deserialize)]
@@ -62,7 +62,7 @@ impl Activity {
         match error {
             None => "ok",
             Some(e) if e.is::<crate::auth::Forbidden>() => "denied",
-            Some(e) if e.is::<docketd_core::Conflict>() => "conflict",
+            Some(e) if e.is::<docketed_core::Conflict>() => "conflict",
             Some(_) => "error",
         }
     }

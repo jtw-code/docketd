@@ -246,7 +246,7 @@ async fn get(
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> Result<Vec<u8>> {
     let client = http(Client::builder())
-        .user_agent("docketd-updater")
+        .user_agent("docketed-updater")
         .timeout(timeout)
         .build()
         .map_err(|_| NETWORK)?;
@@ -333,7 +333,7 @@ fn asset_name(channel: &Channel, raw: &Value, installed: &str) -> Result<String>
     if stable(version)? <= stable(installed)? {
         return Err(INVALID);
     }
-    let name = format!("docketd-{version}-{}{}", channel.target, channel.suffix);
+    let name = format!("docketed-{version}-{}{}", channel.target, channel.suffix);
     let entry = &raw["platforms"][channel.target];
     if entry["url"] != format!("{RELEASES}/download/v{version}/{name}") {
         return Err(INVALID);
@@ -372,7 +372,7 @@ fn verify_report(
         || platforms.next().is_some()
         || platform["version"] != version
         || platform["verified"] != true
-        || platform["server_version"] != format!("docketd-server {version}")
+        || platform["server_version"] != format!("docketed-server {version}")
         || !report["commit"].is_string()
         || platform["commit"] != report["commit"]
         || !raw["pub_date"].is_string()

@@ -4,8 +4,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 
 assert.match(
-  process.env.DOCKETD_LOAD_TEST ?? "",
-  /^docketd-load-[0-9a-f]{24}$/,
+  process.env.DOCKETED_LOAD_TEST ?? "",
+  /^docketed-load-[0-9a-f]{24}$/,
   "use tests/load/run.sh",
 );
 const [phase, worker] = process.argv.slice(2);

@@ -150,20 +150,28 @@ async function verifyMonitoring() {
   }
   await request(management + "/ready", 200);
   const metrics = await scrape();
+  const samples = new Set(metrics.split("\n"));
+  for (const line of samples) {
+    if (!line.includes("docketed_")) continue;
+    check(
+      samples.has(line.replace("docketed_", "docketd_")),
+      "A legacy metric differed from the same scrape",
+    );
+  }
   const counters = [
-    "docketd_http_requests_total",
-    "docketd_mcp_calls_total",
-    "docketd_db_operations_total",
-    "docketd_auth_failures_total",
-    "docketd_conflicts_total",
+    "docketed_http_requests_total",
+    "docketed_mcp_calls_total",
+    "docketed_db_operations_total",
+    "docketed_auth_failures_total",
+    "docketed_conflicts_total",
   ];
   for (const kind of ["http", "mcp", "db"]) {
     counters.push(
-      "docketd_" + kind + "_errors_total",
-      "docketd_" + kind + "_duration_seconds_count",
+      "docketed_" + kind + "_errors_total",
+      "docketed_" + kind + "_duration_seconds_count",
     );
     check(
-      metrics.includes("docketd_" + kind + "_duration_seconds_bucket"),
+      metrics.includes("docketed_" + kind + "_duration_seconds_bucket"),
       "Missing histogram",
     );
   }
@@ -181,7 +189,7 @@ async function verifyMonitoring() {
   // Prometheus must parse and ingest the metrics, not merely connect.
   await waitUntil(async () => {
     const q =
-      'up{job="docketd"} == 1 and on(job,instance) (docketd_conflicts_total > 0) and on(job,instance) (docketd_mcp_errors_total > 0)';
+      'up{job="docketed"} == 1 and on(job,instance) (docketed_conflicts_total > 0) and on(job,instance) (docketed_mcp_errors_total > 0)';
     const r = await request(
       prometheus + "/api/v1/query?query=" + encodeURIComponent(q),
       200,
@@ -247,8 +255,8 @@ function verifyLogs() {
 
 try {
   check(
-    /^docketd-monitor-[0-9a-f]{24}$/.test(
-      process.env.DOCKETD_MONITOR_TEST ?? "",
+    /^docketed-monitor-[0-9a-f]{24}$/.test(
+      process.env.DOCKETED_MONITOR_TEST ?? "",
     ),
     "Expected isolated monitoring fixture",
   );

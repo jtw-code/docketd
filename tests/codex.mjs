@@ -9,7 +9,7 @@ export async function codexSearch(dir, url, id) {
     ...process.env,
     CODEX_HOME: mkdtempSync(join(dir, "codex-")),
   };
-  execFileSync("codex", ["mcp", "add", "docketd", "--url", url.href], {
+  execFileSync("codex", ["mcp", "add", "docketed", "--url", url.href], {
     env,
     cwd: dir,
   });
@@ -38,14 +38,14 @@ export async function codexSearch(dir, url, id) {
   const timer = setTimeout(() => child.kill(), 30000);
   try {
     await rpc("initialize", {
-      clientInfo: { name: "docketd_test", version: "1" },
+      clientInfo: { name: "docketed_test", version: "1" },
       capabilities: { experimentalApi: true },
     });
     send({ method: "initialized", params: {} });
     const { thread } = await rpc("thread/start", { ephemeral: true, cwd: dir });
     const result = await rpc("mcpServer/tool/call", {
       threadId: thread.id,
-      server: "docketd",
+      server: "docketed",
       tool: "search_tickets",
       arguments: { query: "circuitbreaker" },
     });

@@ -10,13 +10,13 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use docketd_client::{validate_endpoint, Client, Error, ProjectRef, TicketRef, Workspaces};
-use docketd_core::{
+use docketed_client::{validate_endpoint, Client, Error, ProjectRef, TicketRef, Workspaces};
+use docketed_core::{
     model::{Operation, Relation},
     Caller, Conflict,
 };
-use docketd_sqlite::SqliteStore;
-use docketd_storage::{auth::Access, fault, Service};
+use docketed_sqlite::SqliteStore;
+use docketed_storage::{auth::Access, fault, Service};
 use serde_json::{json, Value};
 use std::{
     convert::Infallible,
@@ -66,7 +66,7 @@ fn api(version: u64, authenticated: bool) -> Router {
             let mut access=Access::local(Caller::Human.into());
             if authenticated {
                 access.credential_id=Some("test-id".into());
-                access.approval=Some(docketd_storage::auth::ApprovalInfo{
+                access.approval=Some(docketed_storage::auth::ApprovalInfo{
                     id:"test-id".into(),expires_at:2000000000,renewable:true
                 });
             }

@@ -15,8 +15,8 @@ services:
       - |
         umask 077
         chmod 700 /enrollment
-        /build/target/debug/docketd-server enroll --database /data/monitor.db --auth-token-file /enrollment/admin --admin-name Alice >/dev/null
-        exec /build/target/debug/docketd-server --auth required --database /data/monitor.db --bind 127.0.0.1:47831 --management-bind 0.0.0.0:9091 --log-format json --log-level trace
+        /build/target/debug/docketed-server enroll --database /data/monitor.db --auth-token-file /enrollment/admin --admin-name Alice >/dev/null
+        exec /build/target/debug/docketed-server --auth required --database /data/monitor.db --bind 127.0.0.1:47831 --management-bind 0.0.0.0:9091 --log-format json --log-level trace
   monitor-prometheus:
     image: prom/prometheus:v3.17.0
     networks: [test]
@@ -28,7 +28,7 @@ services:
     read_only: true
     working_dir: /source
     environment:
-      DOCKETD_MONITOR_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_MONITOR_TEST: ${COMPOSE_PROJECT_NAME}
     volumes:
       - data:/data
       - monitor-secret:/enrollment:ro

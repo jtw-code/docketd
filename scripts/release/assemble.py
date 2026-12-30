@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify one stable docketd release and stage only allowlisted public files."""
+"""Verify one stable docketed release and stage only allowlisted public files."""
 
 import argparse
 import base64
@@ -96,7 +96,7 @@ def pinned_key(version):
             require(member["version"] == {"workspace": True}, f"{path} must inherit the version")
             members.add(member["name"])
     locked = [p for p in tomllib.loads(tracked("Cargo.lock"))["package"] if "source" not in p]
-    require({"docketd", "docketd-server"} <= members
+    require({"docketed", "docketed-server"} <= members
             and sorted(members) == sorted(p["name"] for p in locked)
             and all(p["version"] == version for p in locked), "Cargo.lock or server version mismatch")
     lock = config("package-lock.json")
@@ -165,9 +165,9 @@ def image_evidence(incoming, ref, version, commit):
     # A single image manifest, not a multi-architecture index. Read labels
     # without running a foreign binary or including its config in the release.
     match = re.fullmatch(
-        r"[a-z0-9][a-z0-9.-]*/(?:[a-z0-9._-]+/)*docketd-server:"
+        r"[a-z0-9][a-z0-9.-]*/(?:[a-z0-9._-]+/)*docketed-server:"
         + re.escape(version) + r"@sha256:([0-9a-f]{64})", ref)
-    require(match, "Expected versioned docketd-server image with SHA-256 digest")
+    require(match, "Expected versioned docketed-server image with SHA-256 digest")
     manifest = regular(incoming / "image-manifest.json", 2**22).read_bytes()
     config = regular(incoming / "image-config.json", 2**22).read_bytes()
     require(hashlib.sha256(manifest).hexdigest() == match[1], "Image manifest digest mismatch")
@@ -198,19 +198,19 @@ def check_report(report, tag, commit):
         seen.add(target)
         require(set(item) == {"target", "commit", "version", "server_version", "verified"}
                 and item["commit"] == commit and item["version"] == tag[1:]
-                and item["server_version"] == "docketd-server " + tag[1:]
+                and item["server_version"] == "docketed-server " + tag[1:]
                 and item["verified"] is True, f"Unverified or mismatched native report for {target}")
     require(seen == set(TARGETS), "Missing platform")
 
 
 def artifacts(version):
     for target, (suffix, manual) in TARGETS.items():
-        stem = f"docketd-{version}-{target}"
+        stem = f"docketed-{version}-{target}"
         yield stem + suffix, target
         if manual:
             yield stem + manual, None
         extension = ".exe" if target == "windows-x86_64" else ""
-        yield f"docketd-server-{version}-{target}{extension}", None
+        yield f"docketed-server-{version}-{target}{extension}", None
 
 
 def assemble(incoming, stage, key, tag, commit):
@@ -254,7 +254,7 @@ def assemble(incoming, stage, key, tag, commit):
 
 def draft_command(tag, commit, assets):
     return ["gh", "release", "create", tag, "--repo", "github.com/" + REPO,
-            "--target", commit, "--draft", "--title", "docketd " + tag[1:],
+            "--target", commit, "--draft", "--title", "docketed " + tag[1:],
             "--notes-file", "release-notes.txt", *sorted(assets)]
 
 

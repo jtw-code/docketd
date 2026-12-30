@@ -8,7 +8,7 @@ x-instance: &instance
   tmpfs: [/tmp]
   logging:
     driver: none
-  entrypoint: [/build/target/debug/docketd-server]
+  entrypoint: [/build/target/debug/docketed-server]
 x-client: &client
   image: node:22-bookworm-slim
   networks: [test]
@@ -17,7 +17,7 @@ x-client: &client
   working_dir: /source
   entrypoint: [node, tests/load/check.mjs]
   environment:
-    DOCKETD_LOAD_TEST: ${COMPOSE_PROJECT_NAME}
+    DOCKETED_LOAD_TEST: ${COMPOSE_PROJECT_NAME}
   volumes:
     - ./node_modules:/source/node_modules:ro
     - ./tests/load:/source/tests/load:ro
@@ -33,7 +33,7 @@ services:
           mkdir -p /build/cargo/registry
           cp -R /seed/index /seed/cache /build/cargo/registry/
         fi
-        cargo build --locked --package docketd-server
+        cargo build --locked --package docketed-server
   primary:
     <<: *instance
     volumes:

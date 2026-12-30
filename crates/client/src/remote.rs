@@ -1,6 +1,6 @@
 use crate::{Error, Events, Result};
-use docketd_core::model::{Actor, Operation};
-use docketd_storage::auth::Role;
+use docketed_core::model::{Actor, Operation};
+use docketed_storage::auth::Role;
 use reqwest::{
     header::{HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE},
     redirect::Policy,

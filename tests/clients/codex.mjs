@@ -34,7 +34,7 @@ export async function withCodex(options, report, run) {
   try {
     report("app-server handshake");
     await rpc("initialize", {
-      clientInfo: { name: "docketd_contract", version: "1" },
+      clientInfo: { name: "docketed_contract", version: "1" },
       capabilities: { experimentalApi: true },
     });
     send({ method: "initialized", params: {} });

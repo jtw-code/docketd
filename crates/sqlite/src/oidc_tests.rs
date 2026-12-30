@@ -213,7 +213,7 @@ fn oidc_restart_owner_lease_and_disabling_cover_agent_tokens_and_sessions() -> R
 
 #[test]
 fn oidc_enforcement_fails_closed_and_preserves_offline_recovery() -> Result<()> {
-    use docketd_storage::TransactionalWriter;
+    use docketed_storage::TransactionalWriter;
     let (db, bootstrap) = setup()?;
     let local_child = db.manage(BOOTSTRAP, Manage::StartSession)?;
     let local_bot = add(&db, "Local", Some(&bootstrap.actor.id))?;
@@ -257,7 +257,7 @@ fn oidc_enforcement_fails_closed_and_preserves_offline_recovery() -> Result<()> 
     ] {
         assert!(db.manage(key, attempt).is_err());
     }
-    let save = docketd_core::model::Operation::SaveIdentity(SaveIdentity {
+    let save = docketed_core::model::Operation::SaveIdentity(SaveIdentity {
         id: Some(bootstrap.actor.id.clone()),
         expected_revision: Some(1),
         name: "Renamed".into(),
@@ -335,7 +335,7 @@ fn oidc_no_expiring_recovery_admin_or_stale_initial_provisioning() -> Result<()>
 
 #[test]
 fn managed_membership_and_renewable_devices_preserve_cutoffs() -> Result<()> {
-    use docketd_storage::auth::SyncAction;
+    use docketed_storage::auth::SyncAction;
     let (db, _) = setup()?;
     let configure = |profile: &str| {
         db.oidc_sync(SyncAction::Configure {

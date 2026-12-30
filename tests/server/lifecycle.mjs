@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { connect, toolsFor } from "../mcp.mjs";
 
 const url = new URL("http://server:47831/mcp");
-const dir = "/var/lib/docketd";
+const dir = "/var/lib/docketed";
 const project = { name: "Lifecycle", prefix: "LC" };
 
 async function waitForListener(expected) {

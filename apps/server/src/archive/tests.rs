@@ -1,6 +1,6 @@
 use super::*;
-use docketd_core::{model::Actor, Caller};
-use docketd_storage::Service;
+use docketed_core::{model::Actor, Caller};
+use docketed_storage::Service;
 use serde_json::{json, Value};
 
 fn call(service: &Service, actor: &Actor, op: &str, input: Value) -> Result<Value> {

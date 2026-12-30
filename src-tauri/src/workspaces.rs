@@ -1,6 +1,6 @@
 //! Remote connections are private to the desktop. The anonymous local MCP
 //! listener only receives the embedded service and cannot see this registry.
-use docketd_client::{
+use docketed_client::{
     profiles::{Pairing, Profile, Profiles, Vault},
     BrowserSignIn, Client, Workspaces,
 };
@@ -16,7 +16,7 @@ const VAULT_ERROR: &str = "Cannot access the OS credential store. Unlock it and 
 struct SystemVault;
 impl SystemVault {
     fn entry(slot: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new("app.docketd.workspace", slot).map_err(|_| VAULT_ERROR.into())
+        keyring::Entry::new("app.docketed.workspace", slot).map_err(|_| VAULT_ERROR.into())
     }
 }
 impl Vault for SystemVault {
@@ -52,7 +52,7 @@ impl Live {
     }
 }
 pub struct Registry {
-    pub bridge: Arc<docketd_mcp::Bridge>,
+    pub bridge: Arc<docketed_mcp::Bridge>,
     saved: Arc<Mutex<Profiles<SystemVault>>>,
     live: Mutex<Live>,
     // Never let a slow handshake reinsert a connection after removal.
@@ -66,7 +66,7 @@ impl Registry {
             .insert("local", local)
             .expect("reserved local workspace");
         let registry = Self {
-            bridge: Arc::new(docketd_mcp::Bridge::default()),
+            bridge: Arc::new(docketed_mcp::Bridge::default()),
             saved: Arc::new(Mutex::new(Profiles::new(path, SystemVault))),
             live: Mutex::new(live),
             edit: Default::default(),
@@ -204,7 +204,7 @@ pub async fn workspace_pair(
         write!(s, "{b:02x}").unwrap();
         s
     });
-    let digest = docketd_mcp::local_digest(&secret).map_err(|e| e.to_string())?;
+    let digest = docketed_mcp::local_digest(&secret).map_err(|e| e.to_string())?;
     let pair = Pairing {
         agent: agent.clone(),
         digest,
@@ -253,7 +253,7 @@ pub async fn workspace_open(
                 .or_else(|| prior.as_ref().map(|p| p.endpoint.clone()))
                 .ok_or("Enter the server URL")?;
             let endpoint =
-                docketd_client::validate_endpoint(&endpoint).map_err(|e| e.to_string())?;
+                docketed_client::validate_endpoint(&endpoint).map_err(|e| e.to_string())?;
             if prior.as_ref().is_some_and(|p| p.endpoint != endpoint) {
                 return Err("Use a new workspace for a different server".into());
             }
@@ -380,7 +380,7 @@ pub async fn workspace_sign_in_start(
     endpoint: String,
 ) -> Result<String, String> {
     let _edit = state.edit.lock().await;
-    let endpoint = docketd_client::validate_endpoint(&endpoint).map_err(|e| e.to_string())?;
+    let endpoint = docketed_client::validate_endpoint(&endpoint).map_err(|e| e.to_string())?;
     if !endpoint.starts_with("https://") {
         return Err("Browser sign-in requires an HTTPS workspace".into());
     }

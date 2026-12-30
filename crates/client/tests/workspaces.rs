@@ -1,9 +1,9 @@
 //! A real authenticated multi-server integration run by tests/workspaces/run.sh.
 //! The ordinary unit suite has no server binaries or enrollment files.
-use docketd_client::{Client, Error, TicketRef, Workspaces};
-use docketd_core::model::Operation;
-use docketd_sqlite::SqliteStore;
-use docketd_storage::Service;
+use docketed_client::{Client, Error, TicketRef, Workspaces};
+use docketed_core::model::Operation;
+use docketed_sqlite::SqliteStore;
+use docketed_storage::Service;
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -19,7 +19,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-const SERVER: &str = "/build/target/debug/docketd-server";
+const SERVER: &str = "/build/target/debug/docketed-server";
 const WAIT: Duration = Duration::from_secs(12);
 
 struct Instance {
@@ -216,7 +216,7 @@ async fn editor(server: &Instance, owner: &Client) -> (Client, String) {
 #[ignore = "Run tests/workspaces/run.sh inside a disposable, networkless Docker container"]
 async fn two_real_servers_recover_missed_assignments_without_replaying_writes() {
     let marker = std::env::var("WORKSPACES_DOCKER_RUN_ID").expect("Use tests/workspaces/run.sh");
-    let suffix = marker.strip_prefix("docketd-workspaces-").unwrap();
+    let suffix = marker.strip_prefix("docketed-workspaces-").unwrap();
     assert!(suffix.len() == 24 && suffix.bytes().all(|b| b.is_ascii_hexdigit()));
 
     let mut first = Instance::new("127.0.0.1:47911").await;

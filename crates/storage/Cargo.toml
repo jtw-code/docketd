@@ -1,11 +1,11 @@
 [package]
-name = "docketd-storage"
+name = "docketed-storage"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
 anyhow.workspace = true
-docketd-query.workspace = true
-docketd-core.workspace = true
+docketed-query.workspace = true
+docketed-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true

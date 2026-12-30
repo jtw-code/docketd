@@ -13,7 +13,7 @@ npm test
 Each invocation prints a random Compose project name. Its build files, network and SQLite volume belong to that project. No host ports are published. No application directory, user profile, Docker socket, npm configuration or Cargo credentials are mounted.
 
 - A Node 22 container builds TypeScript against the checkout's read-only `node_modules`.
-- A Rust builder compiles the locked headless workspace and `docketd-server`. Only preparation may contact the package registry. Where available it seeds its disposable Cargo registry from the public crates.io index and archive cache mounted read-only. Docker may need to pull the Rust and Node images.
+- A Rust builder compiles the locked headless workspace and `docketed-server`. Only preparation may contact the package registry. Where available it seeds its disposable Cargo registry from the public crates.io index and archive cache mounted read-only. Docker may need to pull the Rust and Node images.
 - A network-disabled container runs the headless Rust tests offline, including SQLite migration fixtures. The Tauri package needs native platform libraries and is excluded.
 - The server and a separate Node MCP client communicate on an internal Compose network. The endpoint is `http://server:47831/mcp`. The test configuration explicitly allows unauthenticated access there. The client checks origin rejection, initializes through a proxy, verifies an empty project list and creates tickets, research and revisions.
 - Compose replaces the server container while retaining its SQLite volume. A fresh client connects directly, verifies the run-specific project name and persisted history, and checks retries, filters, commits and both directions of ticket links.
@@ -39,7 +39,7 @@ For other native checks, only run these commands in a disposable VM with a graph
 ```sh
 npm ci
 npm run tauri build -- --debug --no-bundle --ci
-DOCKETD_DISPOSABLE_VM=1 npm run smoke:native
+DOCKETED_DISPOSABLE_VM=1 npm run smoke:native
 ```
 
 The harness launches the checkout's debug executable in a temporary profile with a separate loopback port. It requires both listener and webview readiness markers from that process before sending MCP requests. It checks the native ticket workflow, review, rendering, filters, settings, tray and port collision behavior. Test hooks are excluded from release builds.
@@ -59,7 +59,7 @@ The original 15 suites passed together at `9f2b43f` and `eb09c9b`. Earlier testi
 The security matrix also runs `bash tests/delegation/run.sh`. It uses a fresh TLS server, two members with agents named Codex, MCPProxy 0.79.1 and Codex 0.180.0. The isolated Codex app server uses a disposable profile and no model turn. Check the two different agent IDs, four authors, scoped reads and writes, replay handling, restart and automatic renewal. The default run waits 81 seconds for 75-second access tokens. For a longer unattended exercise, run the following on an isolated runner.
 
 ```sh
-DOCKETD_SOAK_CYCLES=360 bash tests/delegation/run.sh
+DOCKETED_SOAK_CYCLES=360 bash tests/delegation/run.sh
 ```
 
 This runs for at least eight hours. The default run tests expiry boundaries only. The real proxy fixture uses a loopback callback for one owner and an owner-bound HTTPS callback through a disposable TLS forwarder for the other. Test the deployed ingress, proxy token storage and downstream expiry before enabling a central service.

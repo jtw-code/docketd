@@ -1696,12 +1696,12 @@ async function connection() {
       node("p", c.error || "Listener stopped"),
       node(
         "p",
-        "Free port 47831 and restart docketd before connecting. Tickets remain available locally.",
+        "Free port 47831 and restart docketed before connecting. Tickets remain available locally.",
       ),
     );
     return;
   }
-  const config = '[mcp_servers.docketd]\nurl = "' + c.url + '"';
+  const config = '[mcp_servers.docketed]\nurl = "' + c.url + '"';
   el("connection").replaceChildren(
     node("h3", c.running ? "MCP listening" : "MCP offline"),
     node("p", c.error || c.url),

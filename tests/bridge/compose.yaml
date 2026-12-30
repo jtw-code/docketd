@@ -10,8 +10,8 @@ services:
           mkdir -p /build/cargo/registry
           cp -R /seed/index /seed/cache /build/cargo/registry/
         fi
-        cargo build --locked --package docketd-server
-        cargo test --locked --package docketd-mcp --test bridge --no-run --message-format=json-render-diagnostics > /build/artifacts
+        cargo build --locked --package docketed-server
+        cargo test --locked --package docketed-mcp --test bridge --no-run --message-format=json-render-diagnostics > /build/artifacts
         binary=$$(sed -n 's/.*"executable":"\([^"]*\/bridge-[a-z0-9]*\)".*/\1/p' /build/artifacts)
         cp "$$binary" /build/bridge
         test -x /build/bridge
@@ -25,7 +25,7 @@ services:
     read_only: true
     tmpfs: [/tmp]
     environment:
-      DOCKETD_BRIDGE_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_BRIDGE_TEST: ${COMPOSE_PROJECT_NAME}
     logging:
       driver: none
     volumes:

@@ -5,11 +5,11 @@ pub(super) mod tokenizer;
 
 use crate::dql;
 use anyhow::{bail, ensure, Result};
-use docketd_core::{
+use docketed_core::{
     model::{Aggregate, Bucket, Direction, GroupBy, Hit, Search, Sort},
     priority, status, target_version,
 };
-use docketd_query::Query;
+use docketed_query::Query;
 use rusqlite::{Connection, ErrorCode, Row, ToSql};
 use std::time::{Duration, Instant};
 
@@ -327,7 +327,7 @@ mod tests {
     fn ids(db: &Connection, dql: &str, filters: Value) -> Result<Vec<String>> {
         let people = crate::identities::list(db)?;
         let query = (!dql.is_empty())
-            .then(|| docketd_query::parse_for(dql, docketd_core::Caller::DEFAULT_OWNER, &people))
+            .then(|| docketed_query::parse_for(dql, docketed_core::Caller::DEFAULT_OWNER, &people))
             .transpose()?;
         let hits = search(db, serde_json::from_value(filters)?, query, None)?;
         Ok(hits.into_iter().map(|hit| hit.id).collect())
@@ -457,7 +457,7 @@ mod tests {
             json!({"dql":"note.kind = link AND note.text IS NOT EMPTY"}),
         ] {
             let s: Search = serde_json::from_value(filters.clone())?;
-            let q = s.dql.as_deref().map(docketd_query::parse).transpose()?;
+            let q = s.dql.as_deref().map(docketed_query::parse).transpose()?;
             assert!(
                 search(&db, s.clone(), q.clone(), scope)?.is_empty(),
                 "{filters}"

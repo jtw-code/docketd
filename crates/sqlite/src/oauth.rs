@@ -1,7 +1,7 @@
 //! All OAuth state transitions are atomic with grant and owner checks.
 //! No incoming tool operation can construct these protocol commands.
 use super::*;
-use docketd_storage::auth::{OAuth, Registration};
+use docketed_storage::auth::{OAuth, Registration};
 
 fn registration(db: &Connection, client: &str) -> Result<Registration> {
     let raw: String = db.query_row(

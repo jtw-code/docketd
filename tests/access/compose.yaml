@@ -19,10 +19,10 @@ services:
         umask 077
         chmod 700 /enrollment
         if test -f /enrollment/recovery; then
-          exec /build/target/debug/docketd-server --auth required --database /data/recovered.db --bind 127.0.0.1:47831
+          exec /build/target/debug/docketed-server --auth required --database /data/recovered.db --bind 127.0.0.1:47831
         fi
-        /build/target/debug/docketd-server enroll --database /data/test.db --auth-token-file /enrollment/admin --admin-name Alice
-        exec /build/target/debug/docketd-server --auth required --database /data/test.db --bind 127.0.0.1:47831
+        /build/target/debug/docketed-server enroll --database /data/test.db --auth-token-file /enrollment/admin --admin-name Alice
+        exec /build/target/debug/docketed-server --auth required --database /data/test.db --bind 127.0.0.1:47831
   access-client:
     image: node:22-bookworm-slim
     # Loopback belongs to the disposable server. Nothing listens on the host.
@@ -30,7 +30,7 @@ services:
     read_only: true
     working_dir: /source
     environment:
-      DOCKETD_ACCESS_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_ACCESS_TEST: ${COMPOSE_PROJECT_NAME}
     volumes:
       - enrollment:/enrollment:ro
       - ./node_modules:/source/node_modules:ro

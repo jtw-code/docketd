@@ -1,10 +1,10 @@
 //! Only tests/bridge/run.sh launches this listener, on private Docker loopback.
 //! The handoff contains disposable credentials and must never be logged.
 use anyhow::{ensure, Result};
-use docketd_client::Client;
-use docketd_mcp::{desktop_router, Bridge};
-use docketd_sqlite::SqliteStore;
-use docketd_storage::Service;
+use docketed_client::Client;
+use docketed_mcp::{desktop_router, Bridge};
+use docketed_sqlite::SqliteStore;
+use docketed_storage::Service;
 use serde_json::Value;
 use std::{fs, net::SocketAddr, path::Path, sync::Arc, time::Duration};
 
@@ -14,10 +14,10 @@ const PORT: u16 = 47832;
 #[tokio::test]
 #[ignore = "needs isolated tests/bridge/run.sh containers"]
 async fn desktop_bridge() -> Result<()> {
-    let project = std::env::var("DOCKETD_BRIDGE_TEST")?;
+    let project = std::env::var("DOCKETED_BRIDGE_TEST")?;
     ensure!(
         project
-            .strip_prefix("docketd-bridge-")
+            .strip_prefix("docketed-bridge-")
             .is_some_and(|id| { id.len() == 24 && id.bytes().all(|c| c.is_ascii_hexdigit()) }),
         "use tests/bridge/run.sh"
     );

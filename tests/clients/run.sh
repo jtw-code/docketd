@@ -5,7 +5,7 @@ test -d node_modules/@modelcontextprotocol/sdk || {
   echo "Run npm ci first." >&2
   exit 1
 }
-project=$(node -p "'docketd-clients-' + require('node:crypto').randomBytes(12).toString('hex')")
+project=$(node -p "'docketed-clients-' + require('node:crypto').randomBytes(12).toString('hex')")
 echo "Running isolated Codex, MCP Inspector and SDK contracts in $project"
 compose() {
   docker compose --env-file /dev/null -f compose.test.yaml -f tests/events/compose.yaml -f tests/mcpproxy/compose.yaml -f tests/clients/compose.yaml -p "$project" "$@"

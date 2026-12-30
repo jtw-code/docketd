@@ -1,6 +1,6 @@
 use anyhow::{bail, ensure, Context, Result};
-use docketd_sqlite::SqliteStore;
-use docketd_storage::auth::AuthStore;
+use docketed_sqlite::SqliteStore;
+use docketed_storage::auth::AuthStore;
 use std::{io::Write, path::Path};
 
 pub(super) fn run(args: &[String]) -> Result<()> {

@@ -25,7 +25,7 @@ impl Series {
     }
 
     fn encode(self, text: &mut String, group: &str, unit: &str) {
-        let name = format!("docketd_{group}");
+        let name = format!("docketed_{group}");
         counter(text, &format!("{name}_{unit}_total"), self.count);
         counter(text, &format!("{name}_errors_total"), self.errors);
         let histogram = format!("{name}_duration_seconds");
@@ -85,10 +85,13 @@ pub(super) async fn render() -> ([(header::HeaderName, &'static str); 1], String
     snapshot.db.encode(&mut text, "db", "operations");
     counter(
         &mut text,
-        "docketd_auth_failures_total",
+        "docketed_auth_failures_total",
         snapshot.auth_failures,
     );
-    counter(&mut text, "docketd_conflicts_total", snapshot.conflicts);
+    counter(&mut text, "docketed_conflicts_total", snapshot.conflicts);
+    // Serve existing dashboards from exactly the same snapshot and bucket boundaries.
+    let legacy = text.replace("docketed_", "docketd_");
+    text.push_str(&legacy);
     (
         [(
             header::CONTENT_TYPE,
@@ -108,11 +111,11 @@ mod tests {
         series.observe(Duration::from_secs(20), true);
         let mut body = String::new();
         series.encode(&mut body, "http", "requests");
-        assert!(body.contains("docketd_http_requests_total 2\n"));
-        assert!(body.contains("docketd_http_errors_total 1\n"));
-        assert!(body.contains("docketd_http_duration_seconds_bucket{le=\"0.001\"} 0\n"));
-        assert!(body.contains("docketd_http_duration_seconds_bucket{le=\"0.005\"} 1\n"));
-        assert!(body.contains("docketd_http_duration_seconds_bucket{le=\"+Inf\"} 2\n"));
-        assert!(body.contains("docketd_http_duration_seconds_count 2\n"));
+        assert!(body.contains("docketed_http_requests_total 2\n"));
+        assert!(body.contains("docketed_http_errors_total 1\n"));
+        assert!(body.contains("docketed_http_duration_seconds_bucket{le=\"0.001\"} 0\n"));
+        assert!(body.contains("docketed_http_duration_seconds_bucket{le=\"0.005\"} 1\n"));
+        assert!(body.contains("docketed_http_duration_seconds_bucket{le=\"+Inf\"} 2\n"));
+        assert!(body.contains("docketed_http_duration_seconds_count 2\n"));
     }
 }

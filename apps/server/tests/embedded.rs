@@ -1,5 +1,5 @@
-use docketd_sqlite::SqliteStore;
-use docketd_storage::Service;
+use docketed_sqlite::SqliteStore;
+use docketed_storage::Service;
 use std::{path::Path, sync::Arc};
 use tokio::net::TcpListener;
 
@@ -12,9 +12,9 @@ async fn embedded_listener_releases_port_on_exit() {
     ));
     let reservation = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = reservation.local_addr().unwrap();
-    assert!(docketd_mcp::start(store.clone(), addr).await.is_err());
+    assert!(docketed_mcp::start(store.clone(), addr).await.is_err());
     drop(reservation);
-    let task = docketd_mcp::start(store, addr).await.unwrap();
+    let task = docketed_mcp::start(store, addr).await.unwrap();
     assert!(TcpListener::bind(addr).await.is_err());
     task.abort();
     let _ = task.await;

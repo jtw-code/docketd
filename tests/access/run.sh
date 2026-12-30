@@ -5,7 +5,7 @@ test -d node_modules/@modelcontextprotocol/sdk || {
   echo "Run npm ci first." >&2
   exit 1
 }
-project=$(node -p "'docketd-access-' + require('node:crypto').randomBytes(12).toString('hex')")
+project=$(node -p "'docketed-access-' + require('node:crypto').randomBytes(12).toString('hex')")
 echo "Running isolated authentication contracts in $project"
 compose() {
   docker compose --env-file /dev/null -f compose.test.yaml -f tests/access/compose.yaml -p "$project" "$@"
@@ -36,7 +36,7 @@ compose run --rm --no-deps -T access-client
 # on the server volume and the operator uses a fresh enrollment handoff.
 compose exec -T access-server sh -ec '
   umask 077
-  server=/build/target/debug/docketd-server
+  server=/build/target/debug/docketed-server
   "$server" backup /tmp/portable.json --database /data/test.db
   "$server" verify /tmp/portable.json
   "$server" restore /tmp/portable.json --database /data/recovered.db

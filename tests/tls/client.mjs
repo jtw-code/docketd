@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { toolsFor } from "../mcp.mjs";
 
-assert.match(process.env.DOCKETD_TLS_TEST, /^docketd-tls-[0-9a-f]{24}$/);
+assert.match(process.env.DOCKETED_TLS_TEST, /^docketed-tls-[0-9a-f]{24}$/);
 const direct = new URL("https://server:47831/mcp");
 const edge = new URL("https://proxy:8443/mcp");
 const backend = new URL("http://backend:47831/mcp");
@@ -122,7 +122,7 @@ for (const [url, prefix] of [
   [direct, "NATIVE"],
   [edge, "EDGE"],
 ]) {
-  const client = new Client({ name: "docketd-tls", version: "1" });
+  const client = new Client({ name: "docketed-tls", version: "1" });
   try {
     await client.connect(
       new StreamableHTTPClientTransport(url, {

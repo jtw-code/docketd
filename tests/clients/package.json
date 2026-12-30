@@ -1,5 +1,5 @@
 {
-  "name": "docketd-client-contracts",
+  "name": "docketed-client-contracts",
   "private": true,
   "dependencies": {
     "@modelcontextprotocol/inspector": "2.21.0",

@@ -5,7 +5,7 @@ use axum::{
     response::sse::{Event, KeepAlive, Sse},
     Extension,
 };
-use docketd_storage::{
+use docketed_storage::{
     auth::{Access, AuthStore},
     Change, Service,
 };

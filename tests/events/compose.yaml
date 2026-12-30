@@ -19,16 +19,16 @@ services:
         umask 077
         if ! test -e /enrollment/admin; then
           chmod 700 /enrollment
-          /build/target/debug/docketd-server enroll --database /data/test.db --auth-token-file /enrollment/admin --admin-name Alice
+          /build/target/debug/docketed-server enroll --database /data/test.db --auth-token-file /enrollment/admin --admin-name Alice
         fi
-        exec /build/target/debug/docketd-server --auth required --database /data/test.db --bind 127.0.0.1:47831
+        exec /build/target/debug/docketed-server --auth required --database /data/test.db --bind 127.0.0.1:47831
   events-client:
     image: node:22-bookworm-slim
     network_mode: service:events-server
     read_only: true
     working_dir: /source
     environment:
-      DOCKETD_EVENTS_TEST: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_EVENTS_TEST: ${COMPOSE_PROJECT_NAME}
     volumes:
       - enrollment:/enrollment:ro
       - signals:/signals

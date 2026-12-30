@@ -5,7 +5,7 @@ test -d node_modules/@modelcontextprotocol/sdk || {
   echo "Install the locked JavaScript dependencies with npm ci first." >&2
   exit 1
 }
-COMPOSE_PROJECT_NAME="docketd-tls-$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
+COMPOSE_PROJECT_NAME="docketed-tls-$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')"
 export COMPOSE_PROJECT_NAME
 compose() {
   deploy/compose.sh -f tests/tls/compose.yaml "$@"
@@ -41,7 +41,7 @@ compose run --rm --no-deps -T client node tests/tls/client.mjs seed
 compose exec -T server sh -ec '
   printf "invalid-private-content" >/tmp/invalid.pem
   for key in /keys/wrong-key.pem /tmp/invalid.pem /keys/server.pem; do
-    if timeout 5 docketd-server --database /tmp/unused.sqlite3 --tls-cert-file /keys/chain.pem --tls-key-file "$key" 2>/tmp/error; then exit 1; fi
+    if timeout 5 docketed-server --database /tmp/unused.sqlite3 --tls-cert-file /keys/chain.pem --tls-key-file "$key" 2>/tmp/error; then exit 1; fi
     if [ "$key" = /keys/server.pem ]; then
       grep -qi "bind.*127.0.0.1:47831" /tmp/error
     else

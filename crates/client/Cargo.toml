@@ -1,11 +1,11 @@
 [package]
-name = "docketd-client"
+name = "docketed-client"
 version.workspace = true
 edition = "2021"
 
 [dependencies]
-docketd-core.workspace = true
-docketd-storage.workspace = true
+docketed-core.workspace = true
+docketed-storage.workspace = true
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
@@ -16,6 +16,6 @@ tempfile = "3"
 axum.workspace = true
 
 [dev-dependencies]
-docketd-sqlite.workspace = true
+docketed-sqlite.workspace = true
 tokio-stream = "0.1"
 tokio = { workspace = true, features = ["test-util"] }

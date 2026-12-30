@@ -1,5 +1,5 @@
 [package]
-name = "docketd"
+name = "docketed"
 version.workspace = true
 edition = "2021"
 
@@ -22,11 +22,11 @@ minisign-verify = "0.3.2"
 anyhow.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
-docketd-core.workspace = true
-docketd-storage.workspace = true
-docketd-sqlite.workspace = true
-docketd-mcp.workspace = true
-docketd-client = {path = "../crates/client"}
+docketed-core.workspace = true
+docketed-storage.workspace = true
+docketed-sqlite.workspace = true
+docketed-mcp.workspace = true
+docketed-client = {path = "../crates/client"}
 keyring = {version = "3.6.3", features= ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 getrandom = "0.4"
 open = "5"

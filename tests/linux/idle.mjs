@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
-assert.equal(process.env.DOCKETD_DISPOSABLE_VM, "1");
+assert.equal(process.env.DOCKETED_DISPOSABLE_VM, "1");
 const root = Number(process.argv[2]);
 const hz = Number(execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }));
 function snapshot() {

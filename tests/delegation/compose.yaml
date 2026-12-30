@@ -4,7 +4,7 @@ services:
       - ingress:/ingress
   oidc-server:
     environment:
-      DOCKETD_OAUTH_CONFIG: /registrations/clients.toml
+      DOCKETED_OAUTH_CONFIG: /registrations/clients.toml
     volumes:
       - registrations:/registrations:ro
     command: [/conf/recovery.toml]
@@ -36,7 +36,7 @@ services:
     working_dir: /source
     environment:
       NODE_EXTRA_CA_CERTS: /roots/root.pem
-      DOCKETD_LAB: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_LAB: ${COMPOSE_PROJECT_NAME}
     volumes: &files
       - cli:/clients/node_modules:ro
       - ./tests/clients/codex.mjs:/source/tests/clients/codex.mjs:ro
@@ -56,7 +56,7 @@ services:
     working_dir: /source
     environment:
       NODE_EXTRA_CA_CERTS: /roots/root.pem
-      DOCKETD_LAB: ${COMPOSE_PROJECT_NAME}
+      DOCKETED_LAB: ${COMPOSE_PROJECT_NAME}
     tmpfs: [/tmp]
     volumes: *files
     entrypoint: [node, tests/delegation/check.mjs]
