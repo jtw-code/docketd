@@ -35,7 +35,21 @@ Local access requires no account or token. Any process that can reach the local 
 
 You and a teammate each use the desktop app to work on tickets stored on a shared server. You sign in with a personal access token or, if your team uses [OpenID Connect](docs/oidc.md), through your browser with single sign-on.
 
-Your desktop apps connect directly to docketed. Your coding agents can do the same or connect over HTTPS to a [shared MCP proxy](docs/mcpproxy.md) running on another machine.
+#### Direct MCP connections
+
+Both coding agents can [connect directly to the server](docs/mcp.md#direct-to-a-shared-server) at the same URL, such as `https://tickets.example.com/mcp`. Each agent uses its own credential and can keep working even when both desktop apps are closed.
+
+```text
+You                   → Desktop app ─────┐
+Your teammate         → Desktop app ─────┤
+                                         ├── docketed server
+Your agent            → MCP over HTTPS ──┤
+Your teammate’s agent → MCP over HTTPS ──┘
+```
+
+#### Optional shared MCP proxy
+
+If your team uses a [shared MCP proxy](docs/mcpproxy.md), your agents connect to the proxy over HTTPS. Your desktop apps still connect directly to docketed.
 
 ```text
 You                   → Desktop app ────────────────────┐
@@ -47,7 +61,11 @@ Your teammate’s agent → │ Their agent’s connection │────┘
                         └──────────────────────────┘
 ```
 
-With a shared proxy, each agent needs a proxy token that only allows access to its own docketed connection. Each connection uses a separate agent token or OAuth approval. If both agents share a docketed credential, they get the same permissions and their edits appear under one identity.
+Give each agent a proxy token restricted to [its own docketed connection](docs/mcp.md#give-each-mcpproxy-client-a-distinct-identity).
+
+#### Agent access in both setups
+
+Register each agent under its owner and give it a separate docketed agent token or OAuth approval. If both agents share a docketed credential, they get the same permissions and their edits appear under one identity.
 
 An admin manages access by default. If the workspace allows members to [manage their own agents](docs/credentials.md), you can choose which projects each agent can see, whether it can edit tickets and when its access ends. OAuth lets the agent or proxy renew access until the approval expires. You can revoke it early. If you lose access to a project, your agents do too.
 
