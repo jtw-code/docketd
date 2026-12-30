@@ -8,7 +8,7 @@
 
 Use Python 3.11 or newer, Git and [minisign](https://jedisct1.github.io/minisign/) with Ed25519 support on the collecting machine. The optional upload also needs an authenticated GitHub CLI on that machine. For a Homebrew setup, install the tools with `brew install python git minisign` and add `gh` only for maintainers making drafts. No desktop client needs these tools or a GitHub login.
 
-- Choose one stable tag such as `v1.2.3`. Synchronize the workspace version, all inherited Rust package versions including `docketd-server`, Cargo.lock, package.json, both npm lockfile version fields and the Tauri version.
+- Choose one stable tag such as `v1.2.3`. Synchronize the workspace version, all inherited Rust package versions including `docketed-server`, Cargo.lock, package.json, both npm lockfile version fields and the Tauri version.
 - In the committed `src-tauri/tauri.conf.json`, require `bundle.createUpdaterArtifacts` to be `true`. The only supported updater settings are `pubkey` and `endpoints`. Set `plugins.updater.pubkey` to the complete Tauri public key text. Set `plugins.updater.endpoints` to the single anonymous HTTPS feed `https://github.com/jtw-code/docketed/releases/latest/download/latest.json`. Keep the private key and its password out of the checkout, command line and logs. See the [Tauri updater guide](https://v2.tauri.app/plugin/updater/).
 - Use a clean checkout of the pushed main commit on every builder. Record the full `git rev-parse HEAD` at build time. Keep that commit at the tip of public main until assembly completes. Leave the proposed tag uncreated. Existing tags and versions at or below any stable remote tag are refused.
 - Build and test each native artifact on the corresponding OS and architecture. Confirm installer trust, clean installation, launch, tray behavior, permission prompts, a signed upgrade from the prior supported release, data retention and MCP reconnection. Verify Developer ID signing and notarization for macOS and Authenticode for Windows. For each server binary record its actual `--version` output on the builder. Keep the build reports and original SHA-256 values for comparison.
@@ -19,15 +19,15 @@ Use a private staging directory outside the checkout. These canonical names use 
 
 | Target | Updater payload | Manual installer | Standalone server |
 |---|---|---|---|
-| darwin-aarch64 | `docketd-1.2.3-darwin-aarch64.app.tar.gz` | `docketd-1.2.3-darwin-aarch64.dmg` | `docketd-server-1.2.3-darwin-aarch64` |
-| windows-x86_64 | `docketd-1.2.3-windows-x86_64-setup.exe` | Same NSIS installer | `docketd-server-1.2.3-windows-x86_64.exe` |
-| linux-x86_64 | `docketd-1.2.3-linux-x86_64.AppImage` | `docketd-1.2.3-linux-x86_64.deb` | `docketd-server-1.2.3-linux-x86_64` |
+| darwin-aarch64 | `docketed-1.2.3-darwin-aarch64.app.tar.gz` | `docketed-1.2.3-darwin-aarch64.dmg` | `docketed-server-1.2.3-darwin-aarch64` |
+| windows-x86_64 | `docketed-1.2.3-windows-x86_64-setup.exe` | Same NSIS installer | `docketed-server-1.2.3-windows-x86_64.exe` |
+| linux-x86_64 | `docketed-1.2.3-linux-x86_64.AppImage` | `docketed-1.2.3-linux-x86_64.deb` | `docketed-server-1.2.3-linux-x86_64` |
 
 The server image must have a version tag, immutable SHA-256 manifest digest and OCI labels `org.opencontainers.image.version` and `org.opencontainers.image.revision` matching the release. Build `Dockerfile.server` with `--build-arg VERSION=1.2.3 --build-arg REVISION="$(git rev-parse HEAD)"` to populate both labels. Verify the version inside the image too. The assembler accepts a single image manifest. For a multi-architecture index choose a specific platform manifest and identify that platform in the notes. Obtain its unmodified manifest and configuration blobs from the image builder or registry. For an existing image, [Skopeo inspect](https://github.com/containers/skopeo/blob/main/docs/skopeo-inspect.1.md) supports raw output.
 
 ```sh
 IN=/absolute/path/to/incoming
-IMAGE=registry.example/team/docketd-server@sha256:REPLACE_WITH_MANIFEST_DIGEST
+IMAGE=registry.example/team/docketed-server@sha256:REPLACE_WITH_MANIFEST_DIGEST
 skopeo inspect --raw "docker://$IMAGE" > "$IN/image-manifest.json"
 skopeo inspect --config --raw "docker://$IMAGE" > "$IN/image-config.json"
 ```
@@ -44,11 +44,11 @@ Prepare `$IN/release.json` as UTF-8 JSON. Replace every placeholder with the rec
   "commit": "FULL_COMMIT",
   "pub_date": "2026-12-28T21:00:00Z",
   "notes": "Describe the changes, upgrade steps and image architecture.",
-  "image": "registry.example/team/docketd-server:1.2.3@sha256:REPLACE_WITH_MANIFEST_DIGEST",
+  "image": "registry.example/team/docketed-server:1.2.3@sha256:REPLACE_WITH_MANIFEST_DIGEST",
   "platforms": [
-    {"target":"darwin-aarch64","version":"1.2.3","commit":"MAC_COMMIT","server_version":"docketd-server 1.2.3","verified":false},
-    {"target":"windows-x86_64","version":"1.2.3","commit":"WINDOWS_COMMIT","server_version":"docketd-server 1.2.3","verified":false},
-    {"target":"linux-x86_64","version":"1.2.3","commit":"LINUX_COMMIT","server_version":"docketd-server 1.2.3","verified":false}
+    {"target":"darwin-aarch64","version":"1.2.3","commit":"MAC_COMMIT","server_version":"docketed-server 1.2.3","verified":false},
+    {"target":"windows-x86_64","version":"1.2.3","commit":"WINDOWS_COMMIT","server_version":"docketed-server 1.2.3","verified":false},
+    {"target":"linux-x86_64","version":"1.2.3","commit":"LINUX_COMMIT","server_version":"docketed-server 1.2.3","verified":false}
   ],
   "sha256": {}
 }

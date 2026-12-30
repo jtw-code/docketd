@@ -4,7 +4,7 @@ members = ["src-tauri", "apps/server", "crates/*"]
 default-members = ["apps/server", "crates/*"]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.1.4"
 
 [workspace.dependencies]
 docketed-core = { path = "crates/core" }

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
-image=docketd-release-tests-$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')
+image=docketed-release-tests-$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')
 # Only tool installation has network access. Its build context is empty.
 docker build --quiet --tag "$image" - <<'DOCKER'
 FROM debian:bookworm-slim
